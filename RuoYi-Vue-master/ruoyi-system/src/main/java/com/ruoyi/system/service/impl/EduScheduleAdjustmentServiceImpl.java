@@ -169,25 +169,30 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
     public int deleteEduScheduleAdjustmentByIds(Long[] adjustmentIds)
     {
         Set<Long> schedules = new java.util.TreeSet<>();
+        Set<Long> conflictChecks = new java.util.TreeSet<>();
         for (Long id : java.util.Arrays.stream(adjustmentIds).distinct().sorted().toList())
         {
             var record = eduScheduleAdjustmentMapper.selectEduScheduleAdjustmentByAdjustmentId(id);
             if (record == null) continue;
+            Set<Long> affected = new java.util.TreeSet<>();
             if (record.getScheduleId() != null && record.getScheduleId() == 0L)
             {
-                // 日期级记录：影响该学期期次下的全部排课，都要重新校验
+                // 日期级记录影响该学期期次下的全部排课，保留锁定和点名历史保护。
                 for (var row : singleDb.rows("SELECT schedule_id FROM edu_course_schedule WHERE term_name=? AND period_name=? AND del_flag='0'",
                         record.getTermName(), record.getPeriodName()))
                 {
                     // ShopRepository 会把以 Id 结尾的列转成字符串，这里统一按字符串再转数字
                     Object value = row.get("scheduleId");
-                    if (value != null) schedules.add(Long.valueOf(String.valueOf(value)));
+                    if (value != null) affected.add(Long.valueOf(String.valueOf(value)));
                 }
             }
             else
             {
-                schedules.add(record.getScheduleId());
+                affected.add(record.getScheduleId());
             }
+            schedules.addAll(affected);
+            // 删除停课记录按原课表恢复，不以资源冲突拦截；撤销实际调课仍需检查。
+            if (record.getAdjustedDate() != null) conflictChecks.addAll(affected);
         }
         availability.lockResources(schedules.stream().map(singleSchedules::selectEduCourseScheduleByScheduleId).toList());
         schedules.forEach(this::protectSingle);
@@ -197,7 +202,7 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
                     record.getOriginalDate(),record.getAdjustedDate());
         }
         int count = eduScheduleAdjustmentMapper.deleteEduScheduleAdjustmentByIds(adjustmentIds);
-        schedules.forEach(this::checkResult);
+        conflictChecks.forEach(this::checkResult);
         return count;
     }
 
