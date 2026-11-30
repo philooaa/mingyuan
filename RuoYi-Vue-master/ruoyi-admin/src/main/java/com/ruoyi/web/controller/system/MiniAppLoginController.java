@@ -23,6 +23,16 @@ public class MiniAppLoginController
 
     public record PhoneCodeRequest(String phone) {}
     public record PhoneLoginRequest(String phone, String code) {}
+    public record PasswordLoginRequest(String phone, String password) {}
+
+    @Anonymous
+    @com.ruoyi.common.annotation.RateLimiter(time=60, count=30, limitType=com.ruoyi.common.enums.LimitType.IP)
+    @PostMapping("/miniapp/auth/password-login")
+    public AjaxResult passwordLogin(@RequestBody PasswordLoginRequest body) {
+        AjaxResult result = AjaxResult.success();
+        result.put(Constants.TOKEN, miniAppLoginService.loginWithPassword(body.phone(), body.password()));
+        return result;
+    }
 
     @Anonymous
     @GetMapping("/miniapp/auth/config")

@@ -101,6 +101,8 @@ roleProfiles.education = {
 
 roleProfiles.education.actions.push({title:'补录学员',icon:'班',tone:'green',route:'/pages/attendance-roster/attendance-roster'})
 roleProfiles.admin.actions.push({title:'补录学员',icon:'班',tone:'green',route:'/pages/attendance-roster/attendance-roster'})
+roleProfiles.admin.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})
+roleProfiles.education.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})
 
 function normalizeRole(roleKey) {
   return roleProfiles[roleKey] ? roleKey : 'parent'
@@ -263,6 +265,7 @@ Page({
     this._visible = false
     this.detectDevelopment()
   },
+  openPassword() { wx.navigateTo({ url: '/pages/account-password/account-password' }) },
 
   // 探测本机后端的开发会话，用于显示「切换预览身份」入口。真机 baseUrl 是线上地址，不会触发。
   async detectDevelopment() {
@@ -641,7 +644,7 @@ Page({
     this.stopCoursePendingRefresh(); this.stopAccountRefresh()
     ;['token', 'roles', 'userInfo', 'devSessionVersion'].forEach(k => wx.removeStorageSync(k))
     Object.assign(getApp().globalData, { token: '', roles: [], permissions: [], userInfo: null })
-    wx.reLaunch({ url: '/pages/register/register' })
+    wx.reLaunch({ url: '/pages/register/register?manualLogin=1' })
   },
 
   switchTeacher() {

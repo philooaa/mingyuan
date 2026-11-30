@@ -86,6 +86,8 @@ public class MiniAppLoginService
 
     @Autowired
     private TokenService tokenService;
+    @Autowired private com.ruoyi.system.service.MiniAppPasswordService miniAppPasswords;
+    @Autowired private MiniAppPasswordAttempts passwordAttempts;
 
     public String login(String loginCode, String phoneCode, String nickName, String devRole)
     {
@@ -167,6 +169,31 @@ public class MiniAppLoginService
             user = userService.selectUserById(user.getUserId());
         }
         else user = userService.selectUserById(ids.get(0));
+        return loginResolvedUser(user);
+    }
+
+    /** 仅校验独立的小程序密码，不使用网页认证器，也不为未验证手机号注册账号。 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public String loginWithPassword(String value, String password) {
+        String phone = MiniAppPhoneCodeService.phone(value);
+        passwordAttempts.check(phone);
+        List<Long> ids = userMapper.selectUserIdsByPhone(phone);
+        if (ids.size() != 1) {
+            passwordAttempts.failed(phone);
+            throw new ServiceException("手机号或小程序密码错误；首次使用请先通过手机号快捷登录注册");
+        }
+        SysUser user = userService.selectUserById(ids.get(0));
+        if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag())
+                || !miniAppPasswords.matches(user.getUserId(), password)) {
+            passwordAttempts.failed(phone);
+            throw new ServiceException("手机号或小程序密码错误，或账号已停用");
+        }
+        String token = loginResolvedUser(user);
+        passwordAttempts.succeeded(phone);
+        return token;
+    }
+
+    private String loginResolvedUser(SysUser user) {
         if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag()))
             throw new ServiceException("账号已停用，请联系管理员");
         List<SysRole> activeRoles = roleMapper.selectRolePermissionByUserId(user.getUserId()).stream()

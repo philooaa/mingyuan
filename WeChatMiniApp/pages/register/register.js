@@ -11,6 +11,7 @@ const devRoles = [
 Page({
   data: {
     submitting: false,
+    loginMode: 'quick', phonePassword: '',
     privacyAgreed: false,
     localPreviewEnabled: false,
     autoPreview: true,
@@ -42,6 +43,8 @@ Page({
 
   async onLoad(options = {}) {
     this._unloaded = false
+    if (options.manualLogin === '1') this.setData({ autoPreview: false })
+    if (options.loginMode === 'password') this.setData({ loginMode: 'password', autoPreview: false })
     this._homeworkShare = options.next === 'homework'
     if (this._homeworkShare) this.setData({ autoPreview: false })
     this.setData({ privacyAgreed: false })
@@ -221,6 +224,42 @@ Page({
     if (phone !== this.data.phone) { clearInterval(this._codeTimer); this.setData({ phone, verificationCode: '', developmentCode: '', codePhone: '', cooldown: 0 }) }
   },
   verificationInput(e) { if (!this.data.submitting) this.setData({ verificationCode: e.detail.value }) },
+  switchLoginMode(e) {
+    if (this.data.submitting) return
+    const mode = e.currentTarget.dataset.mode
+    if (['quick', 'password'].includes(mode)) this.setData({ loginMode: mode, phonePassword: '', loginError: '' })
+  },
+  passwordInput(e) { if (!this.data.submitting) this.setData({ phonePassword: e.detail.value }) },
+  async handlePasswordLogin() {
+    if (this._unloaded || this.data.submitting || !this.requirePrivacyConsent()) return
+    const phone = this.data.phone.trim(), password = this.data.phonePassword, previousToken = wx.getStorageSync('token')
+    if (!/^1[3-9][0-9]{9}$/.test(phone) || !/^[0-9]{6,72}$/.test(password)) {
+      this.setData({ loginError: '请填写11位手机号和6位及以上数字密码' }); return
+    }
+    this.setData({ submitting: true, loginError: '' })
+    try {
+      const login = await request({ url: '/miniapp/auth/password-login', method: 'POST', data: { phone, password } })
+      if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
+      const info = await request({ url: '/getInfo', header: { Authorization: 'Bearer ' + login.token } })
+      if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
+      await this.finishMiniAppLogin(login.token, info, previousToken)
+    } catch (e) { if (!this._unloaded) this.setData({ loginError: e.message || '登录失败，请重试' }) }
+    finally { if (!this._unloaded) this.setData({ submitting: false, phonePassword: '' }) }
+  },
+  async finishMiniAppLogin(token, info, previousToken) {
+    const status = await request({ url: '/miniapp/account/password', header: { Authorization: 'Bearer ' + token } })
+    if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
+    this.activateAccount(token, info)
+    let destination = this.loginDestination()
+    if (status.data && status.data.needsPasswordChange && typeof wx.showModal === 'function') {
+      const result = await new Promise(resolve => wx.showModal({ title: '请修改小程序密码',
+        content: '你尚未修改本人小程序密码，建议现在修改。稍后修改仍可继续使用，下次登录会再次提醒。',
+        confirmText: '修改密码', cancelText: '稍后修改', success: resolve, fail: () => resolve({}) }))
+      if (this._unloaded || wx.getStorageSync('token') !== token) return
+      if (result.confirm) destination = '/pages/account-password/account-password?next=' + encodeURIComponent(destination)
+    }
+    wx.reLaunch({ url: destination })
+  },
   async sendCode() {
     if (this._unloaded || this.data.codeSending || this.data.submitting || this.data.cooldown || !this.data.phoneLoginEnabled) return
     const phone = this.data.phone.trim()
@@ -249,8 +288,8 @@ Page({
       if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
       const info = await request({ url: '/getInfo', header: { Authorization: 'Bearer ' + login.token } })
       if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
-      this.activateAccount(login.token, info)
-      this.setData({ verificationCode: '', developmentCode: '' }); wx.reLaunch({ url: this.loginDestination() })
+      await this.finishMiniAppLogin(login.token, info, previousToken)
+      this.setData({ verificationCode: '', developmentCode: '' })
     } catch (e) { if (!this._unloaded) this.setData({ loginError: e.message || '登录失败，请重新获取验证码' }) }
     finally { if (!this._unloaded) this.setData({ submitting: false }) }
   },
@@ -278,19 +317,7 @@ Page({
     Object.assign(getApp().globalData, { token, roles: info.roles || [], permissions: info.permissions || [], userInfo: info.user })
   },
   async handleAccountLogin() {
-    if (this._unloaded || this.data.submitting) return
-    if (!this.data.username.trim() || !this.data.password) { this.setData({ loginError: '请填写账号和密码' }); return }
-    this.setData({ submitting: true, loginError: '' })
-    const previousToken = wx.getStorageSync('token')
-    try {
-      const login = await request({ url: '/login', method: 'POST', data: { username: this.data.username.trim(), password: this.data.password, code: this.data.code, uuid: this.data.uuid } })
-      if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
-      const info = await request({ url: '/getInfo', header: { Authorization: 'Bearer ' + login.token } })
-      if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
-      this.activateAccount(login.token, info)
-      this.setData({ password: '', code: '' }); wx.reLaunch({ url: this.loginDestination() })
-    } catch (e) { if (!this._unloaded) { this.setData({ loginError: e.message || '登录失败' }); this.loadCaptcha() } }
-    finally { if (!this._unloaded) this.setData({ submitting: false }) }
+    return this.handlePasswordLogin()
   },
 
   onUnload() {
@@ -454,10 +481,10 @@ Page({
         throw new Error('教师身份不匹配，请重新选择')
       }
       if(devParentId && String(infoRes.user && infoRes.user.userId)!==devParentId)throw new Error('家长身份不匹配，请重新选择')
-      if (phoneCode === 'mock') devSession.activate(devRole, loginRes.token, infoRes, loginRes.devSessionVersion)
-      else this.activateAccount(loginRes.token, infoRes)
-
-      wx.reLaunch({ url: this.loginDestination() })
+      if (phoneCode === 'mock') {
+        devSession.activate(devRole, loginRes.token, infoRes, loginRes.devSessionVersion)
+        wx.reLaunch({ url: this.loginDestination() })
+      } else await this.finishMiniAppLogin(loginRes.token, infoRes, previousToken)
     } catch (error) {
       if (!this._unloaded) this.setData({ loginError: error.message || '登录失败，请重试' })
     } finally {
