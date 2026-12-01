@@ -1,6 +1,6 @@
 <template>
   <div class="app-container">
-    <el-alert title="此处仅修改小程序登录密码，不影响网页端登录密码。代设后用户仍会收到本人改密提醒。" type="info" :closable="false" style="margin-bottom:20px" />
+    <el-alert title="教务可修改家长和老师的密码，管理员可修改所有小程序用户的密码。仅修改小程序登录密码，不影响网页登录密码；代设后仍提醒用户本人改密。" type="info" :closable="false" style="margin-bottom:20px" />
     <el-form :inline="true" @submit.native.prevent="search"><el-form-item label="用户"><el-input v-model="keyword" placeholder="姓名、手机号或账号" clearable @keyup.enter.native="search" /></el-form-item><el-form-item><el-button type="primary" icon="el-icon-search" @click="search">搜索</el-button></el-form-item></el-form>
     <el-table v-loading="loading" :data="users"><el-table-column prop="nickName" label="姓名" /><el-table-column prop="userName" label="账号" /><el-table-column prop="phonenumber" label="手机号" /><el-table-column prop="roleNames" label="身份" /><el-table-column label="状态"><template slot-scope="s">{{ s.row.status === '0' ? '正常' : '已停用' }}</template></el-table-column><el-table-column label="操作" width="190"><template slot-scope="s"><el-button type="text" @click="edit(s.row)">修改小程序密码</el-button></template></el-table-column></el-table>
     <pagination v-show="total > 0" :total="total" :page.sync="pageNum" :limit.sync="pageSize" @pagination="load" />

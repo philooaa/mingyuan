@@ -18,11 +18,11 @@ Page({
     } catch (e) { if (this._active && generation === this._generation) this.setData({ error: e.message || '加载失败' }) }
     finally { if (this._active && generation === this._generation) this.setData({ loading: false }) }
   },
-  edit(e) { const user = this.data.users.find(u => String(u.userId) === String(e.currentTarget.dataset.id)); if (user) this.setData({ editing: user, newPassword: '', confirmPassword: '', formError: '' }) },
+  edit(e) { if(!access.staff()||!this._active||this.data.saving)return;const user = this.data.users.find(u => String(u.userId) === String(e.currentTarget.dataset.id)); if (user) this.setData({ editing: user, newPassword: '', confirmPassword: '', formError: '' }) },
   close() { if (!this.data.saving) this.setData({ editing: null, newPassword: '', confirmPassword: '', formError: '' }) },
   noop() {},
   async save() {
-    if (this.data.saving || !this.data.editing) return
+    if (!access.staff() || !this._active || this.data.saving || !this.data.editing) return
     const { newPassword, confirmPassword, editing } = this.data
     if (!/^[0-9]{6,72}$/.test(newPassword)) return this.setData({ formError: '密码须为6位及以上数字，最长72位' })
     if (newPassword !== confirmPassword) return this.setData({ formError: '两次输入的密码不一致' })

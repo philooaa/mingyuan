@@ -86,9 +86,45 @@ class MiniAppPasswordMysqlTest {
         assertEquals(true,service.status().get("needsPasswordChange"));assertTrue(service.matches(2L,"12341234"));
         assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
     }
-    @Test void superAdminCannotBeResetThroughStaffManagement() {
-        for (long actor : new long[]{1,12,13}) { actor(actor);assertThrows(ServiceException.class, () -> tx(() -> { service.reset(1L,"654321");return null; })); }
-        actor(1);tx(() -> { service.change("12341234","654321");return null; });assertFalse((Boolean)service.status().get("needsPasswordChange"));
+    @Test void administratorsCanResetAllMiniappRolesIncludingSuperAdmin() {
+        for(long administrator:new long[]{1,4,13}) {
+            actor(administrator);
+            for(long target:new long[]{1,2,4,11,12,13,14}) {
+                tx(()->{service.reset(target,"654321");return null;});assertTrue(service.matches(target,"654321"));
+                assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=?",target).get("password"));
+                assertNull(credential(target).get("changedAt"));
+            }
+            var users=service.users("",1,50);assertEquals(true,users.get("canManageAll"));
+            assertTrue(((List<Map<String,Object>>)users.get("rows")).stream().anyMatch(u->"1".equals(u.get("userId"))));
+        }
+        actor(1);tx(() -> { service.change("654321","111222");return null; });assertFalse((Boolean)service.status().get("needsPasswordChange"));
+    }
+    @Test void educationCanOnlyResetParentsAndTeachersAndCannotSearchPrivilegedTargets() {
+        actor(12);
+        for(long target:new long[]{1,4,12,13})assertThrows(ServiceException.class,()->tx(()->{service.reset(target,"654321");return null;}));
+        assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password",Long.class));
+        for(long target:new long[]{2,11,14}){tx(()->{service.reset(target,"654321");return null;});assertTrue(service.matches(target,"654321"));}
+        var result=service.users("",1,50);assertEquals(false,result.get("canManageAll"));
+        var ids=((List<Map<String,Object>>)result.get("rows")).stream().map(u->u.get("userId")).toList();
+        assertTrue(ids.containsAll(List.of("2","3","11","14")));assertTrue(Collections.disjoint(ids,List.of("1","4","12","13")));
+    }
+    @Test void multiRoleTeacherWithEducationOrAdministratorIdentityIsProtectedFromEducationReset() {
+        actor(12);
+        for(String role:List.of("education","admin","business_admin")) {
+            fixture.db.jdbc().update("INSERT INTO sys_user_role SELECT 11,role_id FROM sys_role WHERE role_key=?",role);
+            try {
+                assertEquals(0L,((Number)service.users("13900000011",1,20).get("total")).longValue());
+                assertThrows(ServiceException.class,()->tx(()->{service.reset(11L,"654321");return null;}));
+            } finally {fixture.db.jdbc().update("DELETE ur FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=11 AND r.role_key=?",role);}
+        }
+        assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password",Long.class));
+    }
+    @Test void teacherCanChangeOnlyOwnPasswordAndCannotUseManagementEvenForSelf() {
+        service.initialize(2L);var parentBefore=credential(2);actor(11);
+        assertThrows(ServiceException.class,()->tx(()->{service.reset(11L,"654321");return null;}));
+        tx(()->{service.change("12341234","000012");return null;});assertTrue(service.matches(11L,"000012"));
+        assertEquals(false,service.status().get("needsPasswordChange"));assertEquals(parentBefore,credential(2));
+        assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=11").get("password"));
     }
     @Test void disabledAccountsRemainDisabledAndCannotChangeOwnPassword() {
         actor(14);assertThrows(ServiceException.class, service::status);

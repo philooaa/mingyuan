@@ -62,3 +62,9 @@ test('教务管理改密仅写小程序接口，防止重复提交',async()=>{
   assert.equal(h.calls[0].url,'/miniapp/admin/password-users/8');assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].data)),{newPassword:'654321'})
   assert.equal(h.p.data.editing,null);assert.equal(h.p.data.newPassword,'')
 })
+
+test('老师和家长不能打开他人密码编辑或提交管理改密',async()=>{
+  const h=load('admin-passwords/admin-passwords.js',{staff:false});h.p.setData({users:[{userId:'8'}]})
+  h.p.edit({currentTarget:{dataset:{id:'8'}}});assert.equal(h.p.data.editing,null)
+  h.p.setData({editing:{userId:'8'},newPassword:'654321',confirmPassword:'654321'});await h.p.save();assert.equal(h.calls.length,0)
+})

@@ -41,24 +41,34 @@ class UnpaidEnrollmentMysqlTest {
         assertEquals("AVAILABLE",db.one("SELECT coupon_status FROM edu_user_coupon").get("couponStatus"));assertEquals(0,db.jdbc().queryForObject("SELECT end_lesson FROM edu_attendance_membership",Integer.class));
         assertEquals(0,service.delete(100,2,false).get("count"));assertEquals(9,db.jdbc().queryForObject("SELECT enrolled_count FROM edu_course_schedule WHERE schedule_id=1",Integer.class));
     }
-    @Test void historicalOrdersExpireAt72HoursWhileNewQuoteUnpricedFreeAndCreditOrdersRemain(){
-        for(long id=1;id<=7;id++)bill(id);
-        db.jdbc().update("UPDATE edu_enrollment SET price_confirmed_time=? WHERE enrollment_id=1",Timestamp.valueOf(at.toLocalDateTime().minusHours(72)));
-        db.jdbc().update("UPDATE edu_enrollment SET price_confirmed_time=? WHERE enrollment_id=2",Timestamp.valueOf(at.toLocalDateTime().minusHours(72).plusSeconds(1)));
-        db.jdbc().update("UPDATE edu_enrollment SET price_confirmed_time=? WHERE enrollment_id=3",Timestamp.valueOf(at.toLocalDateTime().minusHours(1)));
-        db.jdbc().update("UPDATE edu_enrollment SET billing_status='PENDING_PRICE' WHERE enrollment_id=4");db.jdbc().update("UPDATE edu_enrollment SET payable_amount=0 WHERE enrollment_id=5");db.jdbc().update("UPDATE edu_enrollment SET settlement_method='P' WHERE enrollment_id=6");db.jdbc().update("UPDATE edu_enrollment SET bill_type='CREDIT_PACKAGE' WHERE enrollment_id=7");
-        assertEquals(1,service.expireBatch(at,100));assertEquals("2",db.one("SELECT del_flag FROM edu_enrollment WHERE enrollment_id=1").get("delFlag"));assertEquals(6,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE del_flag='0'",Integer.class));assertEquals(0,service.expireBatch(at,100));
+    @Test void manualDeletionDoesNotDependOnQuoteAge(){
+        for(long id=1;id<=3;id++)bill(id);
+        db.jdbc().update("UPDATE edu_enrollment SET price_confirmed_time=? WHERE enrollment_id=1",Timestamp.valueOf(at.toLocalDateTime().minusHours(1)));
+        db.jdbc().update("UPDATE edu_enrollment SET price_confirmed_time=? WHERE enrollment_id=2",Timestamp.valueOf(at.toLocalDateTime().minusDays(365)));
+        db.jdbc().update("UPDATE edu_enrollment SET billing_status='PENDING_PRICE',price_confirmed_time=NULL WHERE enrollment_id=3");
+        assertEquals(3,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE del_flag='0' AND billing_status IN ('OPEN','PENDING_PRICE')",Integer.class));
+        for(long id=1;id<=3;id++)assertEquals(1,service.delete(id,2,false).get("count"));
+        assertEquals(3,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE del_flag='2' AND billing_close_reason=?",Integer.class,UnpaidEnrollmentService.MANUAL_REASON));
     }
-    @Test void receiptsPaymentsAndAttendanceAlwaysProtectUnpaidOrdersAndCursorMakesProgress(){
+    @Test void receiptsPaymentsAndAttendanceAlwaysProtectUnpaidOrders(){
         for(long id=1;id<=8;id++)bill(id);
         db.jdbc().update("INSERT INTO edu_tuition_payment VALUES(1,1,'SUCCESS'),(2,2,'PENDING'),(3,3,'UNKNOWN')");db.jdbc().update("INSERT INTO edu_tuition_payment VALUES(4,4,'CLOSED')");db.jdbc().update("INSERT INTO edu_tuition_receipt VALUES(1,4)");
         db.jdbc().update("INSERT INTO edu_attendance(attendance_id,enrollment_id,attendance_status) VALUES(1,5,'1')");db.jdbc().update("INSERT INTO edu_class_sign_in(sign_in_id,enrollment_id,schedule_id,student_id) VALUES(1,6,1,NULL)");
         db.jdbc().update("UPDATE edu_enrollment SET schedule_id=2,student_id=11 WHERE enrollment_id=7");db.jdbc().update("INSERT INTO edu_class_sign_in(sign_in_id,enrollment_id,schedule_id,student_id) VALUES(2,NULL,2,11)");
         // Isolate the eligible student from another student's attendance in this course.
         db.jdbc().update("UPDATE edu_enrollment SET student_id=12 WHERE enrollment_id IN (1,2,3,4,5,6,8)");
-        assertEquals(0,service.expireBatch(at,3));assertEquals(0,service.expireBatch(at,3));assertEquals(1,service.expireBatch(at,3));assertEquals("2",db.one("SELECT del_flag FROM edu_enrollment WHERE enrollment_id=8").get("delFlag"));
+        assertEquals(1,service.delete(8,1,true).get("count"));assertEquals("2",db.one("SELECT del_flag FROM edu_enrollment WHERE enrollment_id=8").get("delFlag"));
         for(long id=1;id<=7;id++){final long selected=id;assertThrows(ServiceException.class,()->service.delete(selected,1,true));}
         assertEquals(7,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE del_flag='0'",Integer.class));
+    }
+    @Test void formerAutomaticallyCancelledOrdersStayArchivedAndAreNotCancelledTwice(){
+        bill(1);db.jdbc().update("INSERT INTO edu_tuition_payment VALUES(1,1,'FAILED')");
+        db.jdbc().update("UPDATE edu_enrollment SET billing_status='CLOSED',enrollment_status='已取消',billing_close_reason=? WHERE enrollment_id=1",UnpaidEnrollmentService.LEGACY_EXPIRED_REASON);
+        assertEquals(0,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment e WHERE "+UnpaidEnrollmentService.visibleSql("e"),Integer.class));
+        assertEquals(0,service.delete(1,2,false).get("count"));
+        assertEquals(10,db.jdbc().queryForObject("SELECT enrolled_count FROM edu_course_schedule WHERE schedule_id=1",Integer.class));
+        assertEquals("CLOSED",db.one("SELECT billing_status FROM edu_enrollment WHERE enrollment_id=1").get("billingStatus"));
+        assertEquals(1,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_tuition_payment",Integer.class));
     }
     @Test void ownershipAndStaffRolesAreCheckedBeforeIdempotentReturns(){bill(1);assertThrows(ServiceException.class,()->service.delete(1,3,false));assertThrows(ServiceException.class,()->service.delete(1,2,true));assertEquals(1,service.delete(1,4,true).get("count"));assertThrows(ServiceException.class,()->service.delete(1,3,false));}
     @Test void failedPaymentHistoryIsRetainedAndArchivedWithoutViolatingFinancialTriggers(){bill(1);db.jdbc().update("INSERT INTO edu_tuition_payment VALUES(1,1,'FAILED')");assertEquals(1,service.delete(1,1,true).get("count"));var row=db.one("SELECT * FROM edu_enrollment WHERE enrollment_id=1");assertEquals("0",row.get("delFlag"));assertEquals("CLOSED",row.get("billingStatus"));assertEquals(0,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment e WHERE "+UnpaidEnrollmentService.visibleSql("e"),Integer.class));assertEquals(1,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_tuition_payment",Integer.class));assertEquals(0,service.delete(1,1,true).get("count"));assertEquals(9,db.jdbc().queryForObject("SELECT enrolled_count FROM edu_course_schedule WHERE schedule_id=1",Integer.class));}
