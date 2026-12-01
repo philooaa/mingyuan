@@ -1,10 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
+const { courseDisplay } = require('../src/utils/course-display.js')
 const source=fs.readFileSync(path.join(__dirname,'../src/views/system/signReview/index.vue'),'utf8')
 const course={scheduleId:'10',courseClassName:'化学',teacherName:'刘老师全名'},child={studentKey:'S:1',studentName:'同名学生',parentPhone:'12345678901',linked:true,stats:{attended:1},cells:[{recorded:true,text:'到课',status:'1',review:'0'}]}
 const grid={course,dates:['2030-10-12'],rows:[child,{...child,studentKey:'S:2'}],stats:{attended:2},occurrenceCount:1}
 function harness(overrides={}){
  const storage={token:'session'},calls=[];const api={listReview:()=>Promise.resolve({data:[]}),getDetail:()=>Promise.resolve({data:{details:[],review:{}}}),confirmReview:()=>Promise.resolve({}),attendanceCourses:()=>Promise.resolve({data:[course]}),attendanceOverview:()=>Promise.resolve({data:grid}),attendanceStudent:p=>{calls.push(p);return Promise.resolve({data:{stats:{attended:2},rows:[],total:0}})},...overrides}
- const module={exports:{}};vm.runInNewContext(source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'').replace('export default','module.exports ='),{module,LeaveReport:{},...api,getToken:()=>storage.token,console});const def=module.exports,p={...def.data(),...def.methods,_alive:true,_token:'session'};for(const [k,get] of Object.entries(def.computed))Object.defineProperty(p,k,{get:()=>get.call(p)});return {p,storage,calls}
+ const module={exports:{}};vm.runInNewContext(source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'').replace('export default','module.exports ='),{module,LeaveReport:{},...api,getToken:()=>storage.token,console});const def=module.exports,p={$courseDisplay:courseDisplay,...def.data(),...def.methods,_alive:true,_token:'session'};for(const [k,get] of Object.entries(def.computed))Object.defineProperty(p,k,{get:()=>get.call(p)});return {p,storage,calls}
 }
 test('web attendance starts with overview, retains stable same-name rows and full teacher name',async()=>{
  const {p}=harness();assert.equal(p.mode,'overview');await p.loadCourses();assert.equal(p.courseId,'10');assert.equal(p.visibleStudents.length,2);assert.equal(p.visibleStudents[0].studentKey,'S:1');assert.equal(p.visibleStudents[1].studentKey,'S:2');assert.match(p.courseLabel(course),/刘老师全名/);p.studentKeyword='6789';assert.equal(p.visibleStudents.length,2)

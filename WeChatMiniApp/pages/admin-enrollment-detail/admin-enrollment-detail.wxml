@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view wx:if="{{error}}" class="empty">{{error}}</view><view wx:if="{{loading}}" class="empty">加载中…</view>
   <block wx:if="{{enrollment}}">
@@ -10,7 +11,7 @@
     </view>
     <view class="card" bindtap="openClass"><view class="title">所属班次 ›</view>
       <block wx:if="{{schedule}}"><view>{{schedule.course}}</view><view>{{schedule.teacherName}} · {{schedule.time}}</view><view>{{schedule.room}}</view>
-        <view>{{schedule.courseYear}} {{schedule.termName}} · {{schedule.startDate}} 至 {{schedule.endDate}}</view><view>已报名 {{schedule.enrolledCount}} 人 · {{schedule.recruitText}}</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(schedule)}}">{{courseMeta.label(schedule)}}</view><view>{{schedule.startDate}} 至 {{schedule.endDate}}</view><view>已报名 {{schedule.enrolledCount}} 人 · {{schedule.recruitText}}</view>
       </block><view wx:else>班次 {{enrollment.scheduleId}}（排课已删除或不可用）</view>
     </view>
     <view class="card" wx:if="{{!enrollment.classDate && !enrollment.cancelled}}">
@@ -24,7 +25,7 @@
       <view wx:if="{{transferError}}" class="transfer-error">{{transferError}}</view>
       <view class="transfer-choice {{transferTargetId === item.scheduleId ? 'chosen' : ''}}" wx:for="{{transferRows}}" wx:key="scheduleId" data-id="{{item.scheduleId}}" bindtap="chooseTransfer">
         <view>{{transferTargetId === item.scheduleId ? '✓ ' : ''}}{{item.course}}</view>
-        <view class="muted">{{item.gradeName}} · {{item.subjectName}} · {{item.teacherName}}</view><view class="muted">{{item.courseYear}} {{item.termName}} · {{item.time}}</view><view class="muted">{{item.room}}</view>
+        <view class="muted">{{item.gradeName}} · {{item.subjectName}} · {{item.teacherName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="muted">{{item.time}}</view><view class="muted">{{item.room}}</view>
         <view class="muted" wx:if="{{item.startDate}}">{{item.startDate}} 至 {{item.endDate}}</view>
       </view>
       <view class="muted" wx:if="{{transferLoading}}">正在加载课程…</view>

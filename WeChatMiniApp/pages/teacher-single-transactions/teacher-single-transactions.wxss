@@ -53,6 +53,7 @@
 .tab-badge { top:4rpx; right:0; }
 .calendar-filter { display:flex; align-items:center; justify-content:space-between; gap:12rpx; margin:0 24rpx 8rpx; padding:4rpx 0; background:transparent; }
 .calendar-filter picker { padding:12rpx 18rpx; border:1rpx solid #e8edf4; background:white; border-radius:10rpx; font-size:25rpx; }
+.course-filters { justify-content:flex-start; flex-wrap:wrap; }
 .calendar-help { color:#68778c; font-size:23rpx; }
 .module-section { margin:20rpx 24rpx; }
 .module-card { border:1rpx solid #e8edf4; border-radius:18rpx; margin:16rpx 0; padding:24rpx; word-break:break-word; }

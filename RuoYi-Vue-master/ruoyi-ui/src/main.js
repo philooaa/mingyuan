@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { courseDisplay } from '@/utils/course-display'
 
 import Cookies from 'js-cookie'
 
@@ -37,6 +38,7 @@ import DictTag from '@/components/DictTag'
 import DictData from '@/components/DictData'
 
 // 全局方法挂载
+Vue.prototype.$courseDisplay = courseDisplay
 Vue.prototype.getDicts = getDicts
 Vue.prototype.getConfigKey = getConfigKey
 Vue.prototype.parseTime = parseTime

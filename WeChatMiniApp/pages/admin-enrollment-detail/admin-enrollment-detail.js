@@ -1,8 +1,14 @@
 const { request, root, guard, decorateEnrollment, decorateSchedule, label } = require('../../utils/admin-enrollment')
+const access = require('../../utils/access')
 Page({
   data: { id: '', enrollment: null, schedule: null, history: [], loading: false, cancelling: false, canCancel: false, transfers: [], transferOpen: false, transferRows: [], transferKeyword: '', transferQuery: '', transferPage: 1, transferTotal: 0, transferLoading: false, transferSaving: false, transferError: '', transferSelected: null, transferTargetId: '', transferReason: '', error: '' },
   onLoad(options) { this.setData({ id: options.id || '' }) },
-  onShow() { if (guard()) { this.setData({canCancel: (wx.getStorageSync('roles') || []).includes('admin')}); this.load() } },
+  onShow() {
+    if (!guard()) return
+    const roles = wx.getStorageSync('roles') || []
+    this.setData({canCancel: roles.includes('admin') || (roles.includes('education') && access.can('system:enrollment:remove'))})
+    this.load()
+  },
   async load() {
     this.setData({ loading: true, error: '' })
     try {

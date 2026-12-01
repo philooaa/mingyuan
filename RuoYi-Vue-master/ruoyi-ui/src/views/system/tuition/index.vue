@@ -217,7 +217,7 @@
                 <template slot-scope="s">{{ s.row.gradeName }} · {{ s.row.subjectName }}</template>
               </el-table-column>
               <el-table-column label="学期 / 期次" width="140">
-                <template slot-scope="s">{{ s.row.termName }} · {{ s.row.periodName }}</template>
+                <template slot-scope="s">{{ $courseDisplay(s.row) || '—' }}</template>
               </el-table-column>
               <el-table-column label="课次" width="70" align="center" prop="lessonCount" />
               <el-table-column label="单价" width="90" align="right">

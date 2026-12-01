@@ -453,7 +453,7 @@ public class AttendanceLessonRosterService {
     /** Review queues come from submitted sheets, not the full school calendar. */
     private List<Map<String,Object>> pendingReviewSheets(String role) {
         var stages="education".equals(role)?List.of("PENDING_FIRST"):"business_admin".equals(role)?List.of("PENDING_FINAL"):List.of("PENDING_FIRST","PENDING_FINAL");
-        return db.rows("SELECT sheet.schedule_id,DATE_FORMAT(sheet.class_date,'%Y-%m-%d') class_date,l.lesson_id,l.lesson_no,COALESCE(l.course_year,c.course_year) year,COALESCE(l.term_name,c.term_name) term_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id,c.grade_name,c.subject_name,COALESCE(NULLIF(TRIM(u.nick_name),''),u.user_name) teacher_name,COALESCE(r.review_stage,CASE WHEN r.review_status='1' THEN 'FINAL' WHEN r.review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) stage,l.locked,l.roster_snapshot,c.class_mode,c.del_flag course_deleted,sheet.record_count "
+        return db.rows("SELECT sheet.schedule_id,DATE_FORMAT(sheet.class_date,'%Y-%m-%d') class_date,l.lesson_id,l.lesson_no,COALESCE(l.course_year,c.course_year) year,COALESCE(l.term_name,c.term_name) term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id,c.grade_name,c.subject_name,COALESCE(NULLIF(TRIM(u.nick_name),''),u.user_name) teacher_name,COALESCE(r.review_stage,CASE WHEN r.review_status='1' THEN 'FINAL' WHEN r.review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) stage,l.locked,l.roster_snapshot,c.class_mode,c.del_flag course_deleted,sheet.record_count "
                 +"FROM (SELECT schedule_id,class_date,MIN(sign_in_id) first_id,COUNT(*) record_count FROM edu_class_sign_in WHERE del_flag='0' GROUP BY schedule_id,class_date) sheet "
                 +"JOIN edu_class_sign_in r ON r.sign_in_id=sheet.first_id JOIN edu_course_schedule c ON c.schedule_id=sheet.schedule_id "
                 +"LEFT JOIN edu_attendance_lesson l ON l.lesson_id=(SELECT MIN(z.lesson_id) FROM edu_attendance_lesson z WHERE z.schedule_id=sheet.schedule_id AND z.class_date=sheet.class_date) "
@@ -484,7 +484,7 @@ public class AttendanceLessonRosterService {
         for(var c:courses)for(var l:sync(id(c.get("scheduleId")))) { l.put("scheduleStatus",c.get("status"));candidates.add(l); }
         // Existing sheets, including pre-migration dates and single lessons, remain actionable.
         String teacherFilter="teacher".equals(role)?" AND COALESCE(l.teacher_id,c.teacher_id)=?":"";
-        var historical=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(r.class_date,'%Y-%m-%d') class_date,l.lesson_no,l.course_year year,l.term_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.del_flag='0'"+teacherFilter,"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
+        var historical=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(r.class_date,'%Y-%m-%d') class_date,l.lesson_no,l.course_year year,l.term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.del_flag='0'"+teacherFilter,"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
         // A one-to-one reservation keeps its established booking/credit behavior and still gets a local reminder.
         var bookings=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(e.class_date,'%Y-%m-%d') class_date,c.course_class_name course_name,TIME_FORMAT(c.start_time,'%H:%i') start_time,TIME_FORMAT(c.end_time,'%H:%i') end_time,c.status schedule_status,c.teacher_id FROM edu_enrollment e JOIN edu_course_schedule c ON c.schedule_id=e.schedule_id WHERE c.del_flag='0' AND c.status='0' AND c.class_mode='2' AND e.del_flag='0' AND e.enrollment_status='1' AND e.class_date IS NOT NULL"+("teacher".equals(role)?" AND c.teacher_id=?":""),"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
         historical.addAll(bookings);
@@ -492,7 +492,7 @@ public class AttendanceLessonRosterService {
         for(var l:historical)if(keys.add(l.get("scheduleId")+":"+l.get("classDate")))candidates.add(l);
         // Metadata supports filters without sending unrelated rosters or user records to the client.
         var courseMetadata=new HashMap<String,Map<String,Object>>();
-        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name FROM edu_course_schedule"))courseMetadata.put(text(c.get("scheduleId")),c);
+        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name,period_name FROM edu_course_schedule"))courseMetadata.put(text(c.get("scheduleId")),c);
         var teacherNames=new HashMap<String,String>();
         for(var t:db.rows("SELECT user_id,COALESCE(NULLIF(TRIM(nick_name),''),user_name) teacher_name FROM sys_user"))teacherNames.put(text(t.get("userId")),text(t.get("teacherName")));
         for(var l:candidates) {
@@ -512,6 +512,7 @@ public class AttendanceLessonRosterService {
             var item=new LinkedHashMap<String,Object>(l);if(l.get("lessonId")!=null)item.put("expectedCount",rosterFor(db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",l.get("lessonId"))).size());else if("UNSUBMITTED".equals(stage))item.put("expectedCount",db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status='1' AND del_flag='0'",Long.class,l.get("scheduleId"),l.get("classDate")));else item.put("expectedCount",db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0'",Long.class,l.get("scheduleId"),l.get("classDate")));var metadata=courseMetadata.getOrDefault(text(l.get("scheduleId")),Map.of());
             item.putIfAbsent("year", metadata.get("courseYear"));
             item.putIfAbsent("termName", metadata.get("termName"));
+            item.putIfAbsent("periodName", metadata.get("periodName"));
             item.put("gradeName",metadata.get("gradeName"));item.put("subjectName",metadata.get("subjectName"));
             Object lessonTeacher=l.get("teacherId")!=null?l.get("teacherId"):metadata.get("teacherId");
             item.put("teacherName",teacherNames.getOrDefault(text(lessonTeacher),""));
@@ -529,6 +530,7 @@ public class AttendanceLessonRosterService {
         require(!yes(row.get("cancelled"))&&row.get("classDate")!=null,"该讲已停课，请刷新课次列表");
         require(assigned.contains("admin")||text(row.get("teacherId")).equals(text(SecurityUtils.getUserId())),
                 "只能查看自己负责的课次");
+        row.put("periodName", course(schedule).get("periodName"));
         row.put("upcoming",!started(row));
         return row;
     }

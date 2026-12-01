@@ -49,14 +49,14 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false"/>
     <div class="attendance-table-toolbar review-list-title"><div><h3>课次审核</h3><p>共 {{displayList.length}} 个符合条件的课次</p></div><span class="table-guidance">初审核对截图，终审核对结果</span></div>
     <el-table class="attendance-table" :data="displayList" v-loading="loading" border empty-text="暂无符合条件的课次">
-      <el-table-column label="讲次" prop="lessonNo" width="75"/><el-table-column label="日期" prop="classDate" width="120"/><el-table-column label="课程" prop="courseClassName" min-width="200"/><el-table-column label="教师" prop="teacherName" width="120"/>
+      <el-table-column label="讲次" prop="lessonNo" width="75"/><el-table-column label="日期" prop="classDate" width="120"/><el-table-column label="课程" prop="courseClassName" min-width="200"><template slot-scope="{ row }">{{ row.courseClassName }}<div class="course-meta-line" v-if="$courseDisplay(row)">{{ $courseDisplay(row) }}</div></template></el-table-column><el-table-column label="教师" prop="teacherName" width="120"/>
       <el-table-column label="时间" prop="timeSlot" width="120"/><el-table-column label="教室" prop="classroomName" width="150"/>
       <el-table-column label="到课 / 名单" width="120"><template slot-scope="s"><b>{{s.row.actualCount || 0}}</b> / {{s.row.totalCount}}</template></el-table-column>
       <el-table-column label="审核状态" width="180"><template slot-scope="s"><el-tag :type="s.row.reviewStatus==='1'?'success':'warning'">{{s.row.stageText || label(s.row.reviewStatus)}}</el-tag></template></el-table-column>
       <el-table-column label="操作" fixed="right" width="110"><template slot-scope="s"><el-button type="text" @click="open(s.row)">{{s.row.reviewStatus==='0'?'去复核':'查看'}}</el-button></template></el-table-column>
     </el-table>
     </div>
-    <el-dialog :title="row ? row.courseClassName + ' · ' + row.classDate : '学生出勤'" :visible.sync="opened" width="760px" :close-on-click-modal="!busy" @closed="close">
+    <el-dialog :title="row ? [row.courseClassName, $courseDisplay(row), row.classDate].filter(Boolean).join(' · ') : '学生出勤'" :visible.sync="opened" width="760px" :close-on-click-modal="!busy" @closed="close">
       <div v-loading="detailLoading">
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"/>
         <template v-if="ready">
@@ -101,7 +101,7 @@ export default {
       return values.sort((a,b)=>(key==='gradeName'?rank(a)-rank(b):0)||a.localeCompare(b,'zh-CN',{numeric:true}))
     },
     lessonLabel(date){const l=(this.overview?.lessons||[]).find(l=>String(l.classDate).slice(0,10)===date);return date+' · 应到 '+(l?l.expectedCount:'—')+'人'},
-    courseLabel(c){return [c.courseClassName||[c.gradeName,c.subjectName].filter(Boolean).join(''),c.teacherName,[c.courseYear,c.termName,c.periodName].filter(Boolean).join(' '),c.timeSlot].filter(Boolean).join(' · ')},
+    courseLabel(c){return [c.courseClassName||[c.gradeName,c.subjectName].filter(Boolean).join(''),c.teacherName,this.$courseDisplay(c),c.timeSlot].filter(Boolean).join(' · ')},
     reviewLabel(v){return {'0':'待审核','1':'已终审 / 历史已确认','2':'待更正'}[v]||''},
     changeMode(){if(this.mode==='overview')this.loadCourses();else if(this.mode==='review')this.load()},
     async loadCourses(){const token=getToken(),version=this._coursesVersion=(this._coursesVersion||0)+1;this._overviewVersion=(this._overviewVersion||0)+1;this.closeStudent();this.overview=null;this.overviewLoading=true;this.overviewError='';try{const r=await attendanceCourses(this.courseKeyword);if(!this._alive||token!==getToken()||version!==this._coursesVersion)return;this.courses=r.data||[];if(!this.courses.some(c=>c.scheduleId===this.courseId))this.courseId=this.courses[0]?.scheduleId||'';if(this.courseId)await this.loadOverview()}catch(e){if(token===getToken()&&version===this._coursesVersion)this.overviewError=e.message||'课程加载失败'}finally{if(version===this._coursesVersion)this.overviewLoading=false}},

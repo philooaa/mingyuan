@@ -111,6 +111,40 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
     }
 
     @Override @Transactional(rollbackFor = Exception.class)
+    public int appendSingleLessons(long scheduleId, LocalDate expectedEndDate, Integer lessonCount) {
+        require(SecurityUtils.isAdmin() || SecurityUtils.hasRole("admin"), "仅管理员可追加一对一课次");
+        require(lessonCount != null && lessonCount >= 1 && lessonCount <= 52, "每次可追加1至52讲");
+        requireOrdinarySchedule(scheduleId);
+        EduCourseSchedule before = selectEduCourseScheduleByScheduleId(scheduleId);
+        lockResources(List.of(before));
+        EduCourseSchedule current = eduCourseScheduleMapper.lockSchedule(scheduleId);
+        require(current != null && "2".equals(current.getClassMode()) && "0".equals(current.getStatus())
+                && "0".equals(current.getDelFlag()) && "WEEKLY".equals(current.getClassPattern()), "请选择已发布的每周一对一课程");
+        require(Objects.equals(before.getTeacherId(),current.getTeacherId()) && Objects.equals(before.getClassroomId(),current.getClassroomId()),
+                "排课已变化，请刷新后重试");
+        LocalDate last = ScheduleCalendar.date(current.getEndDate());
+        LocalDate first = ScheduleCalendar.date(current.getStartDate());
+        require(first != null && last != null && last.equals(expectedEndDate), "排课日期已变化，请刷新后重试");
+        LocalDate next = last.plusWeeks(1);
+        LocalDate newEnd = last.plusWeeks(lessonCount);
+        require(java.time.temporal.ChronoUnit.DAYS.between(first,newEnd)<=3660, "排课跨度不能超过10年");
+        var changes = availability.adjustments(scheduleId,true);
+        var previousDates = ScheduleCalendar.dates(current,changes);
+        current.setStartDate(java.sql.Date.valueOf(next));
+        current.setEndDate(java.sql.Date.valueOf(newEnd));
+        validate(current);
+        availability.validateSingle(current);
+        require(Collections.disjoint(previousDates,ScheduleCalendar.dates(current,List.of())), "追加日期与该课程已调课的日期冲突");
+        availability.check(current,List.of());
+        var update = new EduCourseSchedule();
+        update.setScheduleId(scheduleId);
+        update.setEndDate(java.sql.Date.valueOf(newEnd));
+        update.setUpdateBy(SecurityUtils.getUsername());
+        update.setUpdateTime(DateUtils.getNowDate());
+        return eduCourseScheduleMapper.updateEduCourseSchedule(update);
+    }
+
+    @Override @Transactional(rollbackFor = Exception.class)
     public int updateEduCourseSchedule(EduCourseSchedule input) {
         return updateEduCourseSchedule(input, false);
     }

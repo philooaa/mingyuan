@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header"><view class="title">学生请假</view><view class="subtitle">{{readOnly ? "查看学生请假、补课与安排记录" : "为本人任课学生安排补课，跟进到课情况"}}</view></view>
   <view class="filters">
@@ -13,7 +14,7 @@
   <view class="error" wx:if="{{error}}">{{error}}<text bindtap="search"> 重新查询</text></view>
   <view wx:for="{{rows}}" wx:key="rowKey" class="card">
     <view class="student"><text>{{item.studentName}}</text><text class="pending-label">未完成 {{item.pendingCount}} 讲</text></view>
-    <view class="course">{{item.courseName}}</view><view class="meta">{{item.year}} {{item.termName}} · {{item.gradeName}} · {{item.teacherName}}</view>
+    <view class="course">{{item.courseName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(item, false)}}">{{courseMeta.label(item, false)}}</view><view class="meta">{{item.gradeName}} · {{item.teacherName}}</view>
     <view class="meta">联系电话：{{item.contactPhone || '未留电话'}}</view>
     <view class="card-footer"><text>请假 {{item.leaveCount}} · 已补 {{item.makeupCount}} · 待补 {{item.scheduledCount || 0}}<text wx:if="{{item.conflictCount}}"> · 待核对 {{item.conflictCount}}</text></text><text class="detail" data-key="{{item.rowKey}}" bindtap="toggle">{{item.expanded ? '收起讲次 ▴' : '查看讲次 ▾'}}</text></view>
     <view wx:if="{{item.expanded}}" class="lessons"><view wx:for="{{item.lessons}}" wx:for-item="lesson" wx:key="signInId" class="lesson"><view><text>{{lesson.lessonNo ? '第 ' + lesson.lessonNo + ' 讲' : '历史课次'}} · {{lesson.classDate}}</text><text class="state {{lesson.state}}">{{lesson.stateText}}</text></view><view wx:if="{{lesson.makeup}}" class="meta">补课：{{lesson.makeup.courseName}} · {{lesson.makeup.arrangeType === "CUSTOM" ? "自定义补课" : "第 " + lesson.makeup.lessonNo + " 讲"}} · {{lesson.makeup.classDate}}<text wx:if="{{lesson.makeup.startTime}}"> {{lesson.makeup.startTime}}—{{lesson.makeup.endTime}}</text><text wx:if="{{lesson.makeup.location}}"> · 地点：{{lesson.makeup.location}}</text></view><view wx:if="{{lesson.arrangeBlockedReason}}" class="meta">{{lesson.arrangeBlockedReason}}</view><view class="lesson-actions"><button wx:if="{{!readOnly && lesson.canArrange}}" data-sign-in-id="{{lesson.signInId}}" data-mode="arrange" bindtap="openMakeup">{{lesson.makeup ? '重新安排' : '安排补课'}}</button><button wx:if="{{!readOnly && lesson.canCancel && lesson.makeup.planId}}" class="cancel-link" data-sign-in-id="{{lesson.signInId}}" data-mode="cancel" bindtap="openMakeup">取消安排</button><button class="history-link" data-sign-in-id="{{lesson.signInId}}" data-mode="history" bindtap="openMakeup">安排记录</button></view></view></view>

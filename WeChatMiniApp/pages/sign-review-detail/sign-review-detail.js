@@ -5,7 +5,7 @@ const displayName = value => { const name = String(value || '').trim(); return /
 const displayTime = value => String(value || '').replace('T', ' ').slice(0, 16)
 const sources = { '1': '报名', '2': '试听', '3': '调课' }
 Page({
-  data: { scheduleId: '', classDate: '', course: '', room: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', rows: [], review: {}, stats: null, submissionVersion: '', loading: false, submitting: false, canReview: false, reviewReady: false, canCorrect: false, reason: '', pendingImages: [], pendingImageUrls: [], uploading: false, canInitialReview: false, canFinalReview: false, stageText: '', pendingCount: 0, error: '' },
+  data: { scheduleId: '', classDate: '', course: '', courseDetails: null, room: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', rows: [], review: {}, stats: null, submissionVersion: '', loading: false, submitting: false, canReview: false, reviewReady: false, canCorrect: false, reason: '', pendingImages: [], pendingImageUrls: [], uploading: false, canInitialReview: false, canFinalReview: false, stageText: '', pendingCount: 0, error: '' },
   onLoad(query = {}) { this.setData({ scheduleId: String(query.scheduleId || ''), classDate: query.classDate || '' }); this._visit = 0 },
   onShow() { this._active = true; const token = wx.getStorageSync('token'); if (this._mediaOperation && this._mediaOperation.token === token) return; if (this._previewToken === token) { this._previewToken = null; return } this._previewToken = null; this._mediaOperation = null; this.setData({ uploading: false }); this._visit++; this._token = wx.getStorageSync('token'); this.setData({ submitting: false }); return this.loadDetail() },
   onHide() { this._active = false; if (!this._mediaOperation && !this._previewToken) this._visit++ },
@@ -16,7 +16,7 @@ Page({
     if (this.data.submitting || this.data.uploading) return
     const visit = this._visit, sequence = this._sequence = (this._sequence || 0) + 1
     const current = () => this.current(visit) && sequence === this._sequence
-    this.setData({ loading: true, canReview: false, reviewReady: false, canCorrect: false, pendingCount: 0, reason: '', error: '', rows: [], review: {}, stats: null, submissionVersion: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', course: '', room: '' })
+    this.setData({ loading: true, canReview: false, reviewReady: false, canCorrect: false, pendingCount: 0, reason: '', error: '', rows: [], review: {}, stats: null, submissionVersion: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', course: '', courseDetails: null, room: '' })
     try {
       if (!/^[1-9]\d*$/.test(this.data.scheduleId) || !/^\d{4}-\d{2}-\d{2}$/.test(this.data.classDate)) throw new Error('课次标识或日期无效，请从出勤审核列表进入')
       if (!await s.authorize(current)) return
@@ -36,6 +36,7 @@ Page({
       const reviewReady = rows.length > 0 && !!d.submissionVersion && (canInitialReview || canFinalReview)
       this.setData({ rows, review, canInitialReview, canFinalReview, stageText: review.reviewStage === 'PENDING_FINAL' ? '教务已提交截图，待管理员终审' : d.stageText || review.stageText || '', pendingImages: [], stats: d.stats || null, submissionVersion: d.submissionVersion || '',
         teacherName: displayName(d.teacherName || first.teacherName), timeSlot: d.timeSlot || first.timeSlot || '', submittedBy: d.submittedBy || '', submittedTime: displayTime(d.submittedTime),
+        courseDetails: { courseYear: first.courseYear, termName: first.termName, periodName: first.periodName },
         course: first.courseClassName || [first.gradeName, first.subjectName].filter(Boolean).join(''), room: [first.campusName, first.classroomName].filter(Boolean).join(' · '),
         canCorrect: rows.length > 0 && (d.canCorrect === true || review.canCorrect === true) && !!d.submissionVersion,
         canReview: reviewReady, reviewReady })

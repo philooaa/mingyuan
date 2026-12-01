@@ -78,13 +78,13 @@ public class CoursePriceService {
         pageArgs.add(offset);
         var rows =
                 db.rows(
-                        "SELECT s.schedule_id,s.course_class_name,s.grade_name,s.subject_name,s.term_name,s.period_name,"
+                        "SELECT s.schedule_id,s.course_class_name,s.grade_name,s.subject_name,s.course_year,s.term_name,s.period_name,"
                                 + "s.class_mode,s.lesson_count,s.lesson_count_override,s.lesson_count_override_reason,s.unit_price,s.tuition_price,"
                                 + "s.start_date,s.end_date,s.class_pattern,s.custom_dates,"
                                 + "COALESCE(NULLIF(s.campus_name,''),c.campus_name) campus_name "
                                 + "FROM edu_course_schedule s LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id"
                                 + where
-                                + " ORDER BY s.grade_name,s.subject_name,s.term_name,s.period_name,s.schedule_id"
+                                + " ORDER BY s.grade_name,s.subject_name,s.course_year,s.term_name,s.period_name,s.schedule_id"
                                 + " LIMIT ? OFFSET ?",
                         pageArgs.toArray());
         rows.forEach(this::decorateLessonCount);

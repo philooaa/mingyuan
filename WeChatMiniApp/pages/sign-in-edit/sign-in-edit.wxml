@@ -1,6 +1,8 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
     <view class="header-title">{{course || '上课签到'}}</view>
+    <view class="course-meta-line" wx:if="{{courseMeta.label(courseDetails, classDate)}}">{{courseMeta.label(courseDetails, classDate)}}</view>
     <view class="header-subtitle">{{timeText}}<text wx:if="{{room}}"> · {{room}}</text></view>
   </view>
 

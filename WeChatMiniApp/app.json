@@ -3,6 +3,7 @@
     "pages/browse/browse",
     "pages/register/register",
     "pages/admin-schedule/admin-schedule",
+    "pages/admin-single-schedule/admin-single-schedule",
     "pages/index/index",
     "pages/parent-referral/parent-referral",
     "pages/admin-referral/admin-referral",
