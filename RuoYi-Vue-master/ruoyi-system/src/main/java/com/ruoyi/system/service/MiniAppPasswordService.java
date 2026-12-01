@@ -11,7 +11,13 @@ import com.ruoyi.system.shop.ShopRepository;
 @Service
 public class MiniAppPasswordService {
     private static final String MINI_ROLES = "'parent','teacher','education','business_admin','admin'";
-    private static final Set<String> STAFF_ROLES=Set.of("admin","business_admin","education");
+    private enum ManagementScope {
+        ROOT(Set.of()), ADMIN(Set.of("admin")), BUSINESS(Set.of("admin","business_admin")),
+        EDUCATION(Set.of("admin","business_admin","education"));
+
+        final Set<String> blockedRoles;
+        ManagementScope(Set<String> blockedRoles) { this.blockedRoles=blockedRoles; }
+    }
     private final ShopRepository db;
     public MiniAppPasswordService(ShopRepository db) { this.db = db; }
 
@@ -70,39 +76,47 @@ public class MiniAppPasswordService {
                 + (self?"NOW()":"NULL") + ",1,?) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash),password_set=1,changed_at=VALUES(changed_at),version=version+1,updated_by=VALUES(updated_by),update_time=NOW()",
                 userId,SecurityUtils.encryptPassword(password),SecurityUtils.getUserId());
     }
-    /** Returns whether this staff member may manage every miniapp identity. */
-    private boolean staff() {
+    private ManagementScope staff() {
         Long actor = SecurityUtils.getUserId();eligible(actor, true);
         var roles=db.rows("SELECT r.role_key FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id "
                 + "WHERE ur.user_id=? AND r.status='0' AND r.del_flag='0'",actor).stream().map(row->String.valueOf(row.get("roleKey"))).toList();
-        if(SecurityUtils.isAdmin(actor)||roles.contains("admin")||roles.contains("business_admin"))return true;
-        if(roles.contains("education"))return false;
+        if(SecurityUtils.isAdmin(actor))return ManagementScope.ROOT;
+        if(roles.contains("admin"))return ManagementScope.ADMIN;
+        if(roles.contains("business_admin"))return ManagementScope.BUSINESS;
+        if(roles.contains("education"))return ManagementScope.EDUCATION;
         throw new ServiceException("仅教务或管理员可管理小程序密码");
     }
     @Transactional(rollbackFor=Exception.class)
     public void reset(Long userId, String newPassword) {
-        boolean administrator=staff();
+        var scope=staff();
+        if(SecurityUtils.isAdmin(userId))throw new ServiceException("超级管理员请通过本人入口设置小程序密码");
         eligible(userId, false);
         db.one("SELECT user_id FROM sys_user WHERE user_id=? AND del_flag='0' FOR UPDATE",userId);
-        if(!administrator){
+        if(!scope.blockedRoles.isEmpty()){
             // Current role reads prevent stale sessions and multi-role accounts from bypassing the boundary.
             var roles=db.rows("SELECT r.role_key,r.status FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=? AND r.del_flag='0' FOR UPDATE",userId);
-            boolean ordinary=roles.stream().anyMatch(r->"0".equals(String.valueOf(r.get("status")))&&Set.of("parent","teacher").contains(String.valueOf(r.get("roleKey"))));
-            boolean privileged=roles.stream().anyMatch(r->STAFF_ROLES.contains(String.valueOf(r.get("roleKey"))));
-            if(SecurityUtils.isAdmin(userId)||!ordinary||privileged)throw new ServiceException("教务只能修改家长和老师的小程序密码，不能修改教务或管理员密码");
+            boolean protectedRole=roles.stream().anyMatch(r->scope.blockedRoles.contains(String.valueOf(r.get("roleKey"))));
+            if(protectedRole)throw new ServiceException("只能代设权限低于自己的账号密码");
+            if(scope==ManagementScope.EDUCATION && roles.stream().noneMatch(r->"0".equals(String.valueOf(r.get("status")))
+                    && Set.of("parent","teacher").contains(String.valueOf(r.get("roleKey")))))
+                throw new ServiceException("教务只能代设家长和老师的小程序密码");
         }
         validatePassword(newPassword);
         // 代设即启用密码登录；用户下次登录仍可选择本人改密。
         saveCredential(userId,newPassword,false);
     }
     public Map<String,Object> users(String keyword, int pageNum, int pageSize) {
-        boolean administrator=staff();String search = keyword == null ? "" : keyword.trim();
+        var scope=staff();String search = keyword == null ? "" : keyword.trim();
         if (search.length() > 100) throw new ServiceException("搜索内容过长");
         int size = Math.max(1, Math.min(50, pageSize)), page = Math.max(1, Math.min(100000, pageNum));
-        String where = " FROM sys_user u WHERE u.del_flag='0' "
+        String where = " FROM sys_user u WHERE u.del_flag='0' AND u.user_id<>1 "
                 + "AND EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id "
                 + "AND r.role_key IN (" + MINI_ROLES + ") AND r.status='0' AND r.del_flag='0') "
-                + (administrator?"":"AND u.user_id<>1 AND EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id AND r.role_key IN ('parent','teacher') AND r.status='0' AND r.del_flag='0') AND NOT EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id AND r.role_key IN ('admin','business_admin','education') AND r.del_flag='0') ")
+                + (scope==ManagementScope.EDUCATION
+                   ? "AND EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id AND r.role_key IN ('parent','teacher') AND r.status='0' AND r.del_flag='0') " : "")
+                + (scope.blockedRoles.isEmpty() ? ""
+                   : "AND NOT EXISTS(SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id AND r.role_key IN ('"
+                     + String.join("','",scope.blockedRoles) + "') AND r.del_flag='0') ")
                 + "AND (?='' OR u.user_name LIKE ? OR u.nick_name LIKE ? OR u.phonenumber LIKE ?)";
         Object[] args = {search, "%"+search+"%", "%"+search+"%", "%"+search+"%"};
         Long total = db.jdbc().queryForObject("SELECT COUNT(*)" + where, Long.class, args);
@@ -111,6 +125,6 @@ public class MiniAppPasswordService {
                 + "(SELECT GROUP_CONCAT(DISTINCT r.role_name ORDER BY r.role_id SEPARATOR '、') FROM sys_user_role ur "
                 + "JOIN sys_role r ON r.role_id=ur.role_id WHERE ur.user_id=u.user_id AND r.role_key IN (" + MINI_ROLES + ") AND r.status='0' AND r.del_flag='0') AS role_names"
                 + where + " ORDER BY u.user_id DESC LIMIT ? OFFSET ?", parameters.toArray());
-        return Map.of("rows", rows, "total", total == null ? 0 : total,"canManageAll",administrator);
+        return Map.of("rows", rows, "total", total == null ? 0 : total,"canManageAll",scope==ManagementScope.ROOT);
     }
 }

@@ -97,18 +97,30 @@ class MiniAppPasswordMysqlTest {
         assertEquals(true,service.status().get("needsPasswordChange"));assertTrue(service.matches(2L,"12341234"));
         assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
     }
-    @Test void administratorsCanResetAllMiniappRolesIncludingSuperAdmin() {
-        for(long administrator:new long[]{1,4,13}) {
-            actor(administrator);
-            for(long target:new long[]{1,2,4,11,12,13,14}) {
+    @Test void staffCanOnlyResetLowerPrivilegeTargetsAndRootUsesSelfSetup() {
+        var targetsByActor = Map.of(1L, List.of(2L,4L,11L,12L,13L,14L),
+                4L, List.of(2L,11L,12L,13L,14L), 13L, List.of(2L,11L,12L,14L));
+        for (var entry : targetsByActor.entrySet()) {
+            actor(entry.getKey());
+            var allowed = entry.getValue();
+            for (long target : List.of(1L,2L,4L,11L,12L,13L,14L)) {
+                if (!allowed.contains(target)) {
+                    assertThrows(ServiceException.class, () -> tx(() -> { service.reset(target,"987654");return null; }));
+                    assertFalse(service.matches(target,"987654"));
+                    continue;
+                }
                 tx(()->{service.reset(target,"654321");return null;});assertTrue(service.matches(target,"654321"));
                 assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=?",target).get("password"));
                 assertNull(credential(target).get("changedAt"));
             }
-            var users=service.users("",1,50);assertEquals(true,users.get("canManageAll"));
-            assertTrue(((List<Map<String,Object>>)users.get("rows")).stream().anyMatch(u->"1".equals(u.get("userId"))));
+            var users=service.users("",1,50);
+            var visible = ((List<Map<String,Object>>)users.get("rows")).stream().map(u -> Long.valueOf(u.get("userId").toString())).toList();
+            assertTrue(visible.containsAll(allowed));
+            assertFalse(visible.contains(1L));
+            if (entry.getKey() != 1L) assertFalse(visible.contains(4L));
+            if (entry.getKey() == 13L) assertFalse(visible.contains(13L));
         }
-        actor(1);tx(() -> { service.change("654321","111222");return null; });assertFalse((Boolean)service.status().get("needsPasswordChange"));
+        actor(1);tx(() -> { service.change(null,"111222");return null; });assertTrue(service.matches(1L,"111222"));
     }
     @Test void educationCanOnlyResetParentsAndTeachersAndCannotSearchPrivilegedTargets() {
         actor(12);
