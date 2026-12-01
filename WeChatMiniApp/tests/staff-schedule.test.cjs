@@ -275,3 +275,17 @@ test('rule reads cannot apply after login changes and one-to-one cannot choose m
   await customMode(p);assert.equal(p.data.form.classPattern,'WEEKLY')
   assert.equal(requests.filter(r=>r.url==='/system/schedule-rules').length,1)
 })
+
+test('class lesson hours follow time changes, keep manual values, reset and submit separately from lesson count',async()=>{
+ const {p,requests}=setup();await p.load();p.add()
+ p.data.fields.find(f=>f.key==='timeSlot').options=[{value:'8:30-10:00'},{value:'8:00-10:00'}]
+ p.choose({currentTarget:{dataset:{key:'timeSlot'}},detail:{value:0}});assert.equal(p.data.form.lessonHours,1.5);assert.equal(p.data.form.lessonHoursManual,false)
+ p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.75'}});p.choose({currentTarget:{dataset:{key:'timeSlot'}},detail:{value:1}});assert.equal(p.data.form.lessonHours,'1.75');assert.equal(p.data.form.lessonHoursManual,true)
+ p.resetLessonHours();assert.equal(p.data.form.lessonHours,2);assert.equal(p.data.form.lessonHoursManual,false)
+ Object.assign(p.data.form,{requestedLessonCount:'12',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',gradeName:'初一',subjectName:'数学'})
+ p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.5'}});await p.save();const body=requests.find(r=>r.method==='POST').data;assert.equal(body.lessonHours,1.5);assert.equal(body.lessonHoursManual,true);assert.equal(body.requestedLessonCount,12)
+})
+
+test('one-to-one schedule retains per-session hours in the staff editor payload',async()=>{
+ const {p,requests}=setup();await p.load();p.add();Object.assign(p.data.form,{classMode:'2',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'一对一',termName:'春季',periodName:'周六',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学',startDate:'2028-01-01',endDate:'2028-01-01'});p.refreshLessonHours();assert.equal(p.data.form.lessonHours,2);p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.5'}});await p.save();const body=requests.find(r=>r.method==='POST').data;assert.equal(body.lessonHours,1.5);assert.equal(body.lessonHoursManual,true);assert.equal(Object.hasOwn(body,'requestedLessonCount'),false)
+})

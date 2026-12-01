@@ -6,6 +6,11 @@ const vm = require('node:vm')
 const root = path.resolve(__dirname, '..')
 let finance = {}
 
+test('unpaid order deletion is hidden for payments and refreshes web bill list after confirmation',async()=>{
+ const calls=[];const p=component('tuition',{deleteUnpaidTuition:async id=>calls.push(id)});p.detail={enrollmentId:'9007199254740993',billType:'CART_ORDER',billingStatus:'OPEN',payStatus:'未支付',payments:[]};p.detailOpen=true;p.getList=async()=>calls.push('refresh');
+ assert.equal(p.canDeleteUnpaid(p.detail),true);assert.equal(p.canDeleteUnpaid({...p.detail,payments:[{paymentStatus:'PENDING'}]}),false);assert.equal(p.canDeleteUnpaid({...p.detail,billType:'CREDIT_PACKAGE'}),false);await p.deleteUnpaidOrder();assert.deepEqual(calls,['9007199254740993','refresh']);assert.equal(p.detailOpen,false);assert.equal(p.detail,null);
+})
+
 test('parent bill view keeps exact family and child scope, including unlinked history', async () => {
  const calls=[]
  const p=component('tuition',{

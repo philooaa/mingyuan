@@ -54,6 +54,7 @@ public class AdminOneToOneController extends BaseController {
             row.put("courseClassName",s.getCourseClassName());row.put("gradeName",s.getGradeName());row.put("subjectName",s.getSubjectName());
             row.put("courseYear",s.getCourseYear());row.put("termName",s.getTermName());row.put("periodName",s.getPeriodName());
             row.put("classPattern",s.getClassPattern());row.put("unitPrice",s.getUnitPrice());
+            row.put("lessonHours",s.getLessonHours());row.put("lessonHoursManual",s.getLessonHoursManual());
             row.put("startDate",ScheduleCalendar.date(s.getStartDate()));row.put("endDate",ScheduleCalendar.date(s.getEndDate()));
             row.put("timeSlot",s.getTimeSlot());row.put("status",s.getStatus());row.put("recruitStatus",s.getRecruitStatus());
             var dates = single.dates(s);

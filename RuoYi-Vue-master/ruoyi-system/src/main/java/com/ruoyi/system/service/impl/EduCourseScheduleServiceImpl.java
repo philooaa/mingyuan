@@ -97,6 +97,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         schedule.setDelFlag("0");
         schedule.setEnrolledCount(0L);
         lockResources(List.of(schedule));
+        com.ruoyi.system.service.CourseLessonHours.normalize(schedule);
         validate(schedule);
         if ("2".equals(schedule.getClassMode())) { availability.validateSingle(schedule); schedule.setLessonLocation(""); availability.check(schedule); }
         checkConflicts(schedule);
@@ -184,6 +185,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
             require(input.getClassMode() == null || "2".equals(input.getClassMode()), "不能把一对一改成班课");
             input.setSubjectName(current.getSubjectName());
         }
+        if(input.getLessonHours()!=null && input.getLessonHoursManual()==null)input.setLessonHoursManual(true);
         EduCourseSchedule effective = merge(current, input);
         if (Boolean.TRUE.equals(input.getApplyScheduleRule())) {
             require(!hasAttendance(current.getScheduleId()), "已有考勤记录，请通过调课管理调整上课日期");
@@ -207,6 +209,8 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
             require(db.rows("SELECT lesson_id FROM edu_attendance_lesson WHERE schedule_id=? FOR UPDATE",current.getScheduleId()).isEmpty(), "已生成讲次，请使用调课管理，避免打乱讲次与名单");
             require(parentMapper.selectScheduleAdjustments(current.getScheduleId()).isEmpty(), "已有调课记录，请使用调课管理或先核对调课记录");
         }
+        com.ruoyi.system.service.CourseLessonHours.normalize(effective);
+        input.setLessonHours(effective.getLessonHours());input.setLessonHoursManual(effective.getLessonHoursManual());
         validate(effective);
         input.setCampusName(effective.getCampusName());
         if ("2".equals(effective.getClassMode()) && (singleResourcesChanged(current,effective) || !"2".equals(current.getClassMode()) || (!"0".equals(current.getStatus()) && "0".equals(effective.getStatus())))) {
@@ -559,6 +563,8 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         s.setCourseYear(in.getCourseYear() == null ? old.getCourseYear() : in.getCourseYear());
         s.setTermName(in.getTermName() == null ? old.getTermName() : in.getTermName()); s.setPeriodName(in.getPeriodName() == null ? old.getPeriodName() : in.getPeriodName());
         s.setTimeSlot(in.getTimeSlot() == null ? old.getTimeSlot() : in.getTimeSlot()); s.setGradeName(in.getGradeName() == null ? old.getGradeName() : in.getGradeName()); s.setSubjectName(in.getSubjectName() == null ? old.getSubjectName() : in.getSubjectName());
+        s.setLessonHours(in.getLessonHours()==null ? old.getLessonHours() : in.getLessonHours());
+        s.setLessonHoursManual(in.getLessonHoursManual()==null ? old.getLessonHoursManual() : in.getLessonHoursManual());
         s.setClassType(in.getClassType() == null ? old.getClassType() : in.getClassType());
         s.setCourseClassName(in.getCourseClassName() == null ? old.getCourseClassName() : in.getCourseClassName());
         s.setStartTime(in.getStartTime() == null ? old.getStartTime() : in.getStartTime()); s.setEndTime(in.getEndTime() == null ? old.getEndTime() : in.getEndTime());

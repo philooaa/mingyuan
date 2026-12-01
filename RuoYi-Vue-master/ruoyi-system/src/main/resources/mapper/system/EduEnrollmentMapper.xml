@@ -5,6 +5,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 <mapper namespace="com.ruoyi.system.mapper.EduEnrollmentMapper">
 
     <resultMap type="EduEnrollment" id="EduEnrollmentResult">
+        <result property="orderEnrollmentCode" column="order_enrollment_code" />
+        <result property="billType" column="bill_type" />
+        <result property="orderEnrollmentId" column="order_enrollment_id" />
         <result property="lessonAccountId" column="lesson_account_id" />
         <result property="classMode" column="class_mode" />
         <result property="lessonTime" column="lesson_time" />
@@ -55,7 +58,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectEduEnrollmentVo">
-        select coalesce(e.student_id, account.student_id) as student_id,e.lesson_account_id,e.class_date,e.cancel_request_status,e.enrollment_id, e.enrollment_code, e.schedule_id, e.parent_id, e.student_name, e.student_phone, e.contact_phone, e.enrollment_status, e.pay_status, e.settlement_method, case when e.bill_type='COURSE_ITEM' then bill.billing_status else e.billing_status end as billing_status_view, case when e.bill_type='COURSE_ITEM' then bill.pay_status else e.pay_status end as billing_pay_status_view, e.cancel_time, e.cancel_reason, e.status, e.del_flag, e.create_by, e.create_time, e.update_by, e.update_time, e.remark,
+        select coalesce(e.student_id, account.student_id) as student_id,case when e.bill_type='COURSE_ITEM' then bill.enrollment_code else e.enrollment_code end order_enrollment_code,e.bill_type,e.order_enrollment_id,e.lesson_account_id,e.class_date,e.cancel_request_status,e.enrollment_id, e.enrollment_code, e.schedule_id, e.parent_id, e.student_name, e.student_phone, e.contact_phone, e.enrollment_status, e.pay_status, e.settlement_method, case when e.bill_type='COURSE_ITEM' then bill.billing_status else e.billing_status end as billing_status_view, case when e.bill_type='COURSE_ITEM' then bill.pay_status else e.pay_status end as billing_pay_status_view, e.cancel_time, e.cancel_reason, e.status, e.del_flag, e.create_by, e.create_time, e.update_by, e.update_time, e.remark,
                s.class_mode, e.lesson_credits,
                case when e.settlement_method='P' then (
                    select event.action from edu_lesson_credit_event event
@@ -106,6 +109,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectEduEnrollmentVo"/>
         <where>
             e.schedule_id is not null
+            and not (e.billing_status='CLOSED' and coalesce(e.billing_close_reason,'') in ('删除未缴费订单','核价后72小时未支付，系统自动取消'))
             <if test="params.teacherUserId != null">
                 and s.teacher_id = #{params.teacherUserId} and s.del_flag = '0'
                 <if test="params.teacherEnrollmentId == null">

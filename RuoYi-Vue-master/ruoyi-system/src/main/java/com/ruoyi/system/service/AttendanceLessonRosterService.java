@@ -336,7 +336,7 @@ public class AttendanceLessonRosterService {
         staff();require(input!=null&&input.scheduleId()!=null&&input.studentId()!=null&&input.startLesson()!=null,"请选择课程、学生及起始讲次");reason(input.reason());long schedule=input.scheduleId();sync(schedule);mutableFrom(schedule,input.startLesson());
         var quarter=numbered(schedule,input.startLesson());require(quarter.get("courseYear")!=null&&!text(quarter.get("termName")).isBlank(),"请先完善课程年份和季度");
         if(input.endLesson()!=null){require(input.endLesson()>=input.startLesson(),"结束讲次不能早于开始讲次");numbered(schedule,input.endLesson());}
-        var student=db.one("SELECT student_id,parent_id FROM edu_student WHERE student_id=? AND del_flag='0'",input.studentId());
+        var student=db.one("SELECT student_id,parent_id FROM edu_student WHERE student_id=? AND del_flag='0' FOR UPDATE",input.studentId());
         require(Set.of("ENROLLED","OFFLINE","TRIAL","TRANSFER").contains(text(input.source())),"请选择明确的名单来源");
         Long enrollment=input.enrollmentId();
         if(enrollment==null&&"ENROLLED".equals(input.source())) {

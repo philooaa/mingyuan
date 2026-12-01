@@ -45,7 +45,7 @@
         <el-button type="success" icon="el-icon-upload2" size="mini" @click="openImport" v-hasPermi="['system:courseschedule:add']">课表导入</el-button>
         <el-button type="info" plain icon="el-icon-download" size="mini" @click="handleExport">导出课表</el-button>
         <el-button type="primary" plain icon="el-icon-notebook-2" size="mini" @click="openCalendar">课表日历</el-button>
-        <el-button type="warning" icon="el-icon-sort" size="mini" @click="openSwap" v-hasPermi="['system:courseschedule:edit']">交换教室列</el-button>
+        <el-button type="warning" icon="el-icon-sort" size="mini" @click="openSwap" v-hasPermi="['system:courseschedule:edit']">交换教室</el-button>
       </el-form-item>
     </el-form>
 
@@ -53,7 +53,7 @@
     <div ref="ttContainer" class="tt-container" :class="{fullscreen: isFullscreen}">
       <!-- 图例 / 问题汇总 -->
       <div class="tt-legend">
-        <span class="lg-item"><i class="el-icon-warning lg-warn"></i> 红色格子 = 信息不完整（时间·学期·期次·年级·科目·教师名·地点 缺失）／格式未识别（导入时识别不到，写入「未识别xx」）／冲突（同一时间、同一地点多门课程）</span>
+        <span class="lg-item"><i class="el-icon-warning lg-warn"></i> 红色格子 = 信息不完整（时间·学期·期次·年级·科目·教师名·地点 缺失）／格式未识别（导入时识别不到，写入「未识别xx」）／冲突（同教室实际起止时间重叠，需核对课次日期）</span>
         <span v-if="issueStats.conflictCells" class="lg-item lg-conflict">
           <i class="el-icon-warning"></i> 冲突 {{ issueStats.conflictCells }} 格
         </span>
@@ -63,106 +63,35 @@
         <span v-if="issueStats.unrecognized" class="lg-item lg-unrecognized">
           <i class="el-icon-warning"></i> 格式未识别 {{ issueStats.unrecognized }} 条
         </span>
-        <span class="lg-item lg-dim">纵轴 = 时段，横轴 = 教室（可横向滚动）</span>
+        <span class="lg-item lg-dim">横轴 = 开课档位，纵轴 = 教室；卡片保留实际起止时间</span>
       </div>
 
       <div v-loading="loading" class="tt-grid-wrapper">
         <table class="tt-table" cellpadding="0" cellspacing="0">
-          <thead>
-            <!-- 校区表头行 -->
-            <tr>
-              <th class="tt-corner" rowspan="2">
-                <div class="corner-line1">时段 ↓</div>
-                <div class="corner-line2">教室 →</div>
-              </th>
-              <th v-for="g in campusSpans" :key="'cp-'+g.name" :colspan="g.count" class="tt-th-campus">
-                — {{ g.name }} —<span class="campus-count">（{{ g.count }} 间）</span>
-              </th>
-              <th v-if="hasUnspecifiedRoom" class="tt-th-unspec" rowspan="2">未指定教室</th>
-            </tr>
-            <!-- 教室表头行 -->
-            <tr>
-              <th v-for="cls in flatRooms" :key="'rm-'+cls.classroomId" class="tt-th-room">
-                <span class="room-name" :title="cls.classroomName + (cls.sheetCode ? '（课表编码 ' + cls.sheetCode + '）' : '')">{{ cls.classroomName }}</span>
-                <span v-if="cls.sheetCode" class="room-code">{{ cls.sheetCode }}</span>
-              </th>
-            </tr>
-          </thead>
+          <thead><tr>
+            <th class="tt-corner tt-campus-head">校区</th>
+            <th class="tt-corner tt-room-head">教室 ↓ / 开课档位 →</th>
+            <th v-for="slot in timeColumns" :key="slot.value" class="tt-th-slot" :class="{'tt-th-unspec': slot.value === missingTime}" :title="slot.hint">
+              {{ slot.label }}<i v-if="slotHasIssue(slot.value)" class="el-icon-warning text-missing"></i>
+            </th>
+          </tr></thead>
           <tbody>
-            <tr v-for="ts in rowSlots" :key="'ts-'+ts" class="tt-slot-row" :class="{'is-placeholder-row': isPlaceholder(ts)}">
-              <td class="tt-time-cell">
-                <div class="time-label" :class="{'text-missing': isPlaceholder(ts)}">{{ ts }}</div>
-                <div v-if="slotHasIssue(ts)" class="time-warn"><i class="el-icon-warning"></i></div>
-              </td>
-              <td v-for="cls in flatRooms" :key="'c-'+ts+'-'+cls.classroomId" class="tt-grid-cell">
-                <TimetableCell
-                  :schedules="cellList(cls.classroomId, ts)"
-                  :classroomId="cls.classroomId"
-                  :timeSlot="ts"
-                  :editable="canEditCell(cls.classroomId, ts)"
-                  :canEditSchedule="canEditSchedule"
-                  :teacherNameMap="teacherNameMap"
-                  @edit="onEdit"
-                  @add="onAdd"
-                  @remove="onRemove"
-                  @occurrences="onOccurrences"
-                />
-              </td>
-              <td v-if="hasUnspecifiedRoom" :key="'u-'+ts" class="tt-grid-cell tt-unspec-cell">
-                <TimetableCell
-                  :schedules="cellList(null, ts)"
-                  :classroomId="''"
-                  :timeSlot="ts"
-                  :editable="canEditCell(null, ts)"
-                  :canEditSchedule="canEditSchedule"
-                  :teacherNameMap="teacherNameMap"
-                  @edit="onEdit"
-                  @add="onAdd"
-                  @remove="onRemove"
-                  @occurrences="onOccurrences"
-                />
-              </td>
-            </tr>
-
-            <!-- 未指定时段（导入后时间不明确的排课） -->
-            <tr v-if="hasUnspecifiedSlot" class="tt-slot-row tt-unspec-row">
-              <td class="tt-time-cell">
-                <div class="time-label text-missing">未指定时段</div>
-              </td>
-              <td v-for="cls in flatRooms" :key="'us-'+cls.classroomId" class="tt-grid-cell">
-                <TimetableCell
-                  :schedules="cellList(cls.classroomId, '')"
-                  :classroomId="cls.classroomId"
-                  :timeSlot="''"
-                  :editable="canEditCell(cls.classroomId, '')"
-                  :canEditSchedule="canEditSchedule"
-                  :teacherNameMap="teacherNameMap"
-                  @edit="onEdit"
-                  @add="onAdd"
-                  @remove="onRemove"
-                  @occurrences="onOccurrences"
-                />
-              </td>
-              <td v-if="hasUnspecifiedRoom" class="tt-grid-cell tt-unspec-cell">
-                <TimetableCell
-                  :schedules="cellList(null, '')"
-                  :classroomId="''"
-                  :timeSlot="''"
-                  :editable="canEditCell(null, '')"
-                  :canEditSchedule="canEditSchedule"
-                  :teacherNameMap="teacherNameMap"
-                  @edit="onEdit"
-                  @add="onAdd"
-                  @remove="onRemove"
-                  @occurrences="onOccurrences"
-                />
-              </td>
-            </tr>
+            <template v-for="group in roomGroups">
+              <tr v-for="(cls, index) in group.rooms" :key="'room-'+String(cls.classroomId)" class="tt-room-row">
+                <td v-if="index === 0" class="tt-campus-cell" :rowspan="group.rooms.length">{{ group.name }}<div class="campus-count">{{ group.rooms.length }} 间</div></td>
+                <th class="tt-room-cell" :class="{'text-missing': cls.classroomId === null}">
+                  <span class="room-name">{{ cls.classroomName }}</span><span v-if="cls.sheetCode" class="room-code">{{ cls.sheetCode }}</span>
+                </th>
+                <td v-for="slot in timeColumns" :key="slot.value" class="tt-grid-cell" :class="{'tt-unspec-cell': cls.classroomId === null || slot.value === missingTime}">
+                  <TimetableCell :schedules="cellList(cls.classroomId, slot.value)" :classroomId="cls.classroomId === null ? '' : cls.classroomId" :timeSlot="slot.value"
+                    :editable="canEditCell(cls.classroomId, slot.value)" :canEditSchedule="canEditSchedule" :teacherNameMap="teacherNameMap" :conflictSchedules="conflictingSchedules"
+                    @edit="onEdit" @add="onAdd" @remove="onRemove" @occurrences="onOccurrences" />
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
-        <div v-if="!flatRooms.length" class="tt-empty">
-          暂无匹配的教室数据，请先在「教室信息」页面录入，或调整筛选条件
-        </div>
+        <div v-if="!roomGroups.length" class="tt-empty">暂无匹配的教室数据，请先在「教室信息」页面录入，或调整筛选条件</div>
       </div>
     </div>
 
@@ -175,7 +104,7 @@
       @success="handleQuery"
     />
 
-    <!-- 交换教室列 弹窗 -->
+    <!-- 交换教室 弹窗 -->
     <el-dialog
       title="交换两个教室的全部课程"
       :visible.sync="swap.open"
@@ -519,6 +448,7 @@ import TimetableCell from './TimetableCell.vue'
 import TimetableDialog from './TimetableDialog.vue'
 import OneToOneManager from '../schedule/OneToOneManager.vue'
 import { isPlaceholder, scheduleIssues, issueTip } from './timetableIssue'
+import { allSchedules, bucketMap, bucketColumns, overlappingCourses, presetTimeSlot, sortClassrooms, MISSING_TIME } from './timetableStartBuckets'
 import {
   getTimetableDimensions,
   getTimetableGrid,
@@ -539,6 +469,7 @@ export default {
   data() {
     return {
       loading: false,
+      missingTime: MISSING_TIME,
       isFullscreen: false,
       dims: {
         terms: [], periods: [], timeSlots: [], classTypes: [],
@@ -561,7 +492,7 @@ export default {
       // key: classroomId@timeSlot（缺失部分用 "-" 占位）-> 排课数组（同格可多条）
       cellMap: {},
       dialogPreset: null,
-      // 交换教室列：a/b 为教室主键，counts 为该学期期次下每个教室的课程数（key 为字符串）
+      // 交换教室：a/b 为教室主键，counts 为该学期期次下每个教室的课程数（key 为字符串）
       swap: {
         open: false,
         a: null,
@@ -656,49 +587,33 @@ export default {
       out[this.queryParams.campusName] = all[this.queryParams.campusName] || []
       return out
     },
-    // 横轴：扁平化的教室列表（按校区顺序）
-    flatRooms() {
-      const groups = this.visibleCampusGroup || {}
-      const out = []
-      Object.keys(groups).forEach(name => { (groups[name] || []).forEach(c => out.push(c)) })
-      return out
-    },
-    // 校区表头 colspan
-    campusSpans() {
-      const groups = this.visibleCampusGroup || {}
-      return Object.keys(groups).map(name => ({ name, count: (groups[name] || []).length }))
-    },
-    hasUnspecifiedRoom() {
-      return Object.keys(this.cellMap).some(k => k.startsWith('-@'))
-    },
-    hasUnspecifiedSlot() {
-      return Object.keys(this.cellMap).some(k => k.endsWith('@-'))
-    },
-    /**
-     * 纵轴时段行 = 字典固定时段 ∪ 数据中实际出现的时段
-     * 学校原始课表里存在 8:00-9:30 / 周六 09:00-11:00 等非标准时段，
-     * 若只渲染字典时段，这些课程会整行消失，因此这里做并集。
-     */
-    rowSlots() {
-      const dict = (this.dims.timeSlots || []).map(t => t.value).filter(Boolean)
-      const dictSet = new Set(dict)
-      const extra = new Set()
-      Object.keys(this.cellMap).forEach(k => {
-        const idx = k.indexOf('@')
-        const slot = idx >= 0 ? k.slice(idx + 1) : ''
-        if (slot && slot !== '-' && !dictSet.has(slot)) extra.add(slot)
+    groupedCells() { return bucketMap(this.cellMap) },
+    timeColumns() { return bucketColumns(this.cellMap) },
+    conflictingSchedules() { return overlappingCourses(allSchedules(this.cellMap)) },
+    roomGroups() {
+      const groups = {}, seen = new Set()
+      Object.entries(this.visibleCampusGroup || {}).forEach(([name, rooms]) => {
+        groups[name] = rooms.slice(); rooms.forEach(r => seen.add(String(r.classroomId)))
       })
-      const extras = Array.from(extra).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-      return dict.concat(extras)
+      allSchedules(this.cellMap).forEach(s => {
+        if (s.classroomId === null || s.classroomId === undefined || s.classroomId === '' || seen.has(String(s.classroomId))) return
+        const name = s.campusName || this.queryParams.campusName || '未分配校区'
+        ;(groups[name] || (groups[name] = [])).push({ classroomId: s.classroomId, classroomName: s.classroomName || '教室 #' + s.classroomId })
+        seen.add(String(s.classroomId))
+      })
+      const result = Object.entries(groups).filter(([, rooms]) => rooms.length).map(([name, rooms]) => ({ name, rooms: sortClassrooms(rooms) }))
+      if (allSchedules(this.cellMap).some(s => s.classroomId === null || s.classroomId === undefined || s.classroomId === ''))
+        result.push({ name: '未分配', rooms: [{ classroomId: null, classroomName: '未指定教室' }] })
+      return result
     },
     // 冲突格数 / 信息不完整条数 / 格式未识别条数（用于图例汇总）
     issueStats() {
       let conflictCells = 0
       let incomplete = 0
       let unrecognized = 0
-      Object.keys(this.cellMap).forEach(k => {
-        const list = this.cellMap[k] || []
-        if (list.length > 1) conflictCells++
+      Object.keys(this.groupedCells).forEach(k => {
+        const list = this.groupedCells[k] || []
+        if (list.some(s => this.conflictingSchedules.includes(s))) conflictCells++
         list.forEach(s => {
           const is = this.issueList(s)
           if (is.some(x => x.kind === 'missing')) incomplete++
@@ -707,7 +622,7 @@ export default {
       })
       return { conflictCells, incomplete, unrecognized }
     },
-    // ============ 交换教室列 ============
+    // ============ 交换教室 ============
     swapCountA() {
       return this.swap.a === null ? 0 : (this.swap.counts[String(this.swap.a)] || 0)
     },
@@ -741,7 +656,7 @@ export default {
       return c + '@' + s
     },
     cellList(classroomId, timeSlot) {
-      return this.cellMap[this.cellKey(classroomId, timeSlot)] || []
+      return this.groupedCells[this.cellKey(classroomId, timeSlot)] || []
     },
     /** 导入时识别不到写入的占位值（未识别学期/期次/时段/年级/科目/课程） */
     isPlaceholder,
@@ -753,16 +668,16 @@ export default {
     /** 该时段行是否存在「时间缺失 / 时段未识别」的排课（用于行首红色感叹号） */
     slotHasIssue(ts) {
       const suffix = '@' + ts
-      return Object.keys(this.cellMap).some(k => {
+      return Object.keys(this.groupedCells).some(k => {
         if (!k.endsWith(suffix)) return false
-        return (this.cellMap[k] || []).some(s => this.issueList(s).some(x => x.field === 'time'))
+        return (this.groupedCells[k] || []).some(s => this.issueList(s).some(x => x.field === 'time'))
       })
     },
     // ============ 导出课表 ============
     /**
      * 导出当前筛选条件下的课表。
      * 后端按与 /grid 完全相同的条件取数，导出的就是页面上看到的这些课：
-     * 第一张表是与页面版式一致的矩阵（纵轴时段 / 横轴教室 / 表头按校区合并），第二张是排课明细平表。
+     * 第一张表是与页面版式一致的矩阵（纵轴教室 / 横轴开课档位 / 教室按校区分组），第二张是排课明细平表。
      */
     handleExport() {
       const q = this.queryParams
@@ -1280,7 +1195,7 @@ export default {
           classroomId: cls ? cls.classroomId : null,
           classroomName: cls ? cls.classroomName : '',
           campusName: cls ? cls.campusName : '',
-          timeSlot: slot,
+          timeSlot: presetTimeSlot(slot, this.dims.timeSlots),
           teacherName: this.dims.isAdmin ? '' : (this.dims.currentUserName || this.dims.currentUserNick),
           teacherId: this.dims.isAdmin ? null : this.dims.currentUserId
         }
@@ -1289,7 +1204,7 @@ export default {
         this.$refs.dialog && this.$refs.dialog.open()
       })
     },
-    // ============ 交换教室列 ============
+    // ============ 交换教室 ============
     /** 教室下拉展示名：教室名（课表编码） */
     roomLabel(c) {
       if (!c) return '—'
@@ -1350,7 +1265,7 @@ export default {
       try {
         await this.$confirm(
           `确认在「${scope}」下交换：\n\n${nameA}（${this.swapCountA} 门课） ⇄ ${nameB}（${this.swapCountB} 门课）\n\n交换后两间教室的课程会整体对调。`,
-          '交换教室列', { type: 'warning', confirmButtonText: '确认交换', cancelButtonText: '取消' }
+          '交换教室', { type: 'warning', confirmButtonText: '确认交换', cancelButtonText: '取消' }
         )
       } catch (e) {
         return // 用户取消

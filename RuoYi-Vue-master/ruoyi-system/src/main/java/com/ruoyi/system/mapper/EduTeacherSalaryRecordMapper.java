@@ -43,4 +43,8 @@ public interface EduTeacherSalaryRecordMapper
      * 寒假 / 春季排课（薪资课时来源，含起止日期与上课模式）
      */
     public List<Map<String, Object>> selectTermSchedules();
+    /** 全学期班课排课、有效调停课、冻结讲次，按月在统一日历中展开。 */
+    List<Map<String,Object>> selectPlannedClassSchedules();
+    List<Map<String,Object>> selectSalaryAdjustments();
+    List<Map<String,Object>> selectSalaryLessons();
 }

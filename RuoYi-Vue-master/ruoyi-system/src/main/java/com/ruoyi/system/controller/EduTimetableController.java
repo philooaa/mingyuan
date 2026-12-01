@@ -257,7 +257,7 @@ public class EduTimetableController extends BaseController
 
     /**
      * 课表导出：把当前筛选条件下的课表导出为 xlsx。
-     * <p>第一张表「课表」与页面版式一致（纵轴时段、横轴教室、表头按校区合并），
+     * <p>第一张表「课表」与页面版式一致（纵轴教室、横轴开课档位、教室按校区分组），
      * 第二张表「排课明细」是同一批数据的平表，便于筛选与统计。
      * <p>筛选口径与 {@link #grid} 完全一致，导出的就是页面上看到的那些课。
      */
@@ -280,25 +280,12 @@ public class EduTimetableController extends BaseController
                 gradeName, subjectName, teacherId, teacherName, classType, classroomId);
         List<EduCourseSchedule> rows = scheduleService.selectTimetableGrid(q);
 
-        // 横轴教室：与页面同一份数据（只含启用教室）；按校区筛选时只导出该校区
+        // 纵轴教室：与页面同一份数据（只含启用教室）；按校区筛选时只导出该校区
         EduClassroom cq = new EduClassroom();
         cq.setStatus("0");
         List<EduClassroom> rooms = classroomService.selectEduClassroomList(cq).stream()
                 .filter(c -> StringUtils.isEmpty(campusName) || campusName.equals(c.getCampusName()))
                 .collect(Collectors.toList());
-
-        // 纵轴时段：字典固定时段 ∪ 数据里实际出现的时段（与页面 rowSlots 一致，
-        // 否则非标准时段（如 8:00-9:30）的课会在导出里整行消失）
-        List<String> slots = new ArrayList<>();
-        for (Map<String, String> m : dictLabelValueList("edu_time_slot"))
-        {
-            String v = m.get("value");
-            if (StringUtils.isNotEmpty(v) && !slots.contains(v)) slots.add(v);
-        }
-        List<String> extras = rows.stream().map(EduCourseSchedule::getTimeSlot)
-                .filter(StringUtils::isNotEmpty).distinct().filter(s -> !slots.contains(s))
-                .sorted().collect(Collectors.toList());
-        slots.addAll(extras);
 
         String title = String.join(" ", Arrays.asList(
                 courseYear == null ? "" : courseYear + "年",
@@ -322,7 +309,7 @@ public class EduTimetableController extends BaseController
                 + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date());
 
         String base = TimetableExportService.buildFileBaseName(courseYear, termName, periodName, campusName);
-        exportService.export(response, base, title, subtitle, rooms, slots, rows);
+        exportService.export(response, base, title, subtitle, rooms, rows);
     }
 
     /** 按 teacher_id 取展示名，仅用于导出副标题里的「教师=xxx」。 */

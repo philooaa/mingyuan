@@ -10,7 +10,7 @@ import com.ruoyi.system.service.impl.EduTeacherSalaryRecordServiceImpl;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AttendanceSalaryApprovalTest {
-    @Test void payrollUsesApprovedSessionsAndPreservesClassAndOneToOneRates() throws Exception {
+    @Test void payrollUsesPlannedClassesAndApprovedOneToOneSessions() throws Exception {
         var rows=new ArrayList<Map<String,Object>>();
         var service=service(rows,null);
         assertEquals(0L,service.previewMonth("2026-11").get(0).getTotalLessons());
@@ -54,15 +54,32 @@ class AttendanceSalaryApprovalTest {
         for(String price:List.of("-1","0.001","100000000"))assertThrows(com.ruoyi.common.exception.ServiceException.class,()->TeacherClassAttendanceService.unitPrice(new BigDecimal(price)));
         assertThrows(com.ruoyi.common.exception.ServiceException.class,()->TeacherClassAttendanceService.commission(1000000000,new BigDecimal("1")));
     }
+    @Test void classHoursUseTheManualCourseValueWhileOccurrencesAndAttendanceStaySeparate() throws Exception {
+        var row=new HashMap<>(session("1","primary",8));row.put("startTime","08:00:00");row.put("endTime",java.time.LocalTime.of(10,0));row.put("lessonHours",new BigDecimal("1.75"));row.put("lessonHoursManual",true);
+        var r=service(List.of(row),null).previewMonth("2026-11").get(0);
+        assertEquals(1L,r.getPrimaryClassCount());assertEquals(8L,r.getClassAttendanceCount());assertEquals(new BigDecimal("1.75"),r.getPrimaryClassHours());assertEquals(new BigDecimal("175.00"),r.getLessonAmount());
+        row.put("lessonHoursManual",false);r=service(List.of(row),null).previewMonth("2026-11").get(0);assertEquals(new BigDecimal("2.00"),r.getPrimaryClassHours());
+        row.put("startTime",java.time.LocalTime.of(8,30));r=service(List.of(row),null).previewMonth("2026-11").get(0);assertEquals(new BigDecimal("1.50"),r.getPrimaryClassHours());
+    }
+    @Test void singleManualHoursAffectApprovedPayButDoNotCreateExtraOccurrences() throws Exception {
+        var row=new HashMap<>(session("2","junior",2));row.put("startTime","08:00");row.put("endTime","10:00");row.put("lessonHours",new BigDecimal("1.50"));row.put("lessonHoursManual",true);
+        var result=service(List.of(row),null).previewMonth("2026-11").get(0);assertEquals(2L,result.getJunior1on1Count());assertEquals(new BigDecimal("3.00"),result.getJunior1on1Hours());assertEquals(new BigDecimal("600.00"),result.getLessonAmount());assertEquals(0L,result.getClassAttendanceCount());
+    }
     EduTeacherSalaryRecordServiceImpl service(List<Map<String,Object>> rows,EduTeacherSalaryRecord saved) throws Exception {
         return service(rows,saved,BigDecimal.ZERO,List.of());
     }
     EduTeacherSalaryRecordServiceImpl service(List<Map<String,Object>> rows,EduTeacherSalaryRecord saved,BigDecimal price,List<Map<String,Object>> overrides) throws Exception {
+        return service(rows,saved,price,overrides,null);
+    }
+    EduTeacherSalaryRecordServiceImpl service(List<Map<String,Object>> rows,EduTeacherSalaryRecord saved,BigDecimal price,List<Map<String,Object>> overrides,List<Map<String,Object>> schedules) throws Exception {
         var service=new EduTeacherSalaryRecordServiceImpl();
         var mapper=Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{EduTeacherSalaryRecordMapper.class},(p,m,a)->{
             switch(m.getName()) {
                 case "selectTeacherUsers":return List.of(Map.of("teacherId",10L,"realName","教师"));
                 case "selectMonthlySessions":return rows;
+                case "selectPlannedClassSchedules":return schedules==null?planned(rows):schedules;
+                case "selectSalaryAdjustments":case "selectSalaryLessons":return List.of();
+                case "selectRecordList":return saved==null?List.of():List.of(saved);
                 case "selectMonthlyAttendanceOverrides":return overrides;
                 case "selectRecordByTeacherMonth":return saved;
                 default:throw new AssertionError("Unexpected salary source: "+m.getName());
@@ -73,5 +90,18 @@ class AttendanceSalaryApprovalTest {
         var configs=Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{EduTeacherSalaryConfigMapper.class},(p,m,a)->List.of(config));
         for(var entry:Map.of("recordMapper",mapper,"configMapper",configs).entrySet()){var f=service.getClass().getDeclaredField(entry.getKey());f.setAccessible(true);f.set(service,entry.getValue());}
         return service;
+    }
+    @Test void scheduledClassesEarnHoursAndSalaryWithoutSignInsAndOneToOneStillUsesApprovedAttendance() throws Exception {
+        var c=new HashMap<String,Object>();c.put("scheduleId",7L);c.put("teacherId",10L);c.put("classMode","1");c.put("stage","primary");c.put("classPattern","CUSTOM_DATES");c.put("startDate","2026-11-03");c.put("endDate","2026-11-29");c.put("customDates","[\"2026-11-03\",\"2026-11-29\"]");c.put("lessonHours",new BigDecimal("1.5"));c.put("lessonHoursManual",true);
+        var result=service(List.of(),null,BigDecimal.ZERO,List.of(),List.of(c)).previewMonth("2026-11").get(0);
+        assertEquals(2L,result.getPrimaryClassCount());assertEquals(new BigDecimal("3.00"),result.getPrimaryClassHours());assertEquals(new BigDecimal("300.00"),result.getLessonAmount());assertEquals(0L,result.getClassAttendanceCount());
+        result=service(List.of(session("2","junior",2)),null,BigDecimal.ZERO,List.of(),List.of(c)).previewMonth("2026-11").get(0);assertEquals(new BigDecimal("1100.00"),result.getLessonAmount());assertEquals(2L,result.getJunior1on1Count());
+    }
+    List<Map<String,Object>> planned(List<Map<String,Object>> attendance){
+        var result=new ArrayList<Map<String,Object>>();int index=0;
+        for(var row:attendance)if(!"2".equals(String.valueOf(row.get("classMode")))){
+            var course=new HashMap<String,Object>(row);course.put("scheduleId",++index);course.put("classPattern","DAILY");course.put("startDate","2026-11-01");course.put("endDate","2026-11-01");result.add(course);
+        }
+        return result;
     }
 }

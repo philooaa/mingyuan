@@ -6,16 +6,34 @@
   </view>
 
   <view class="panel">
-    <view class="panel-title">手机号快捷登录</view>
+    <view class="login-tabs"><view class="login-tab {{loginMode === 'quick' ? 'selected' : ''}}" data-mode="quick" bindtap="switchLoginMode">手机号快捷登录</view><view class="login-tab {{loginMode === 'password' ? 'selected' : ''}}" data-mode="password" bindtap="switchLoginMode">手机号密码登录</view></view>
     <view class="teacher-error" wx:if="{{loginError}}">{{loginError}}</view>
-    <view wx:if="{{!localPreviewEnabled}}" class="consent-row"><checkbox-group bindchange="changeConsent"><label class="consent-choice"><checkbox value="privacy" checked="{{privacyAgreed}}" disabled="{{submitting}}" color="#1767ba"/><text>我已阅读并同意</text></label></checkbox-group><text class="consent-link" catchtap="openPrivacy">《用户隐私保护指引》</text></view>
-    <button wx:if="{{!localPreviewEnabled && privacyAgreed}}" class="wechat-btn" open-type="getPhoneNumber" bindgetphonenumber="handlePhoneLogin" loading="{{submitting}}" disabled="{{configLoading || submitting}}">手机号快捷登录</button>
+    <block wx:if="{{loginMode === 'quick'}}">
+    <block wx:if="{{localPreviewEnabled && phoneVerificationRequired}}">
+      <view class="panel-subtitle">请验证本人手机号，验证后返回设置密码。</view>
+      <block wx:if="{{phoneLoginEnabled}}">
+        <view class="field-label">手机号</view><view class="phone-field"><input class="account-input" type="number" maxlength="11" value="{{phone}}" bindinput="phoneInput" placeholder="请输入本人手机号" disabled="{{submitting || codeSending}}"/></view>
+        <view class="field-label">验证码</view><view class="code-row"><input class="account-input code-input" type="number" maxlength="6" value="{{verificationCode}}" bindinput="verificationInput" placeholder="请输入验证码" disabled="{{submitting}}"/><button class="code-button" bindtap="sendCode" loading="{{codeSending}}" disabled="{{submitting || codeSending || cooldown > 0}}">{{cooldown > 0 ? cooldown + '秒后重试' : '获取验证码'}}</button></view>
+        <view wx:if="{{developmentCodeMode && developmentCode}}" class="test-code">本地验证码：{{developmentCode}}</view>
+        <button class="wechat-btn" bindtap="handlePhoneCodeLogin" loading="{{submitting}}" disabled="{{submitting || codeSending}}">验证并登录</button>
+      </block>
+      <view wx:elif="{{!configLoading}}" class="teacher-error">当前后端未开启手机号验证，请在真机使用微信手机号快捷登录。</view>
+    </block>
+    <button wx:elif="{{!localPreviewEnabled && privacyAgreed}}" class="wechat-btn" open-type="getPhoneNumber" bindgetphonenumber="handlePhoneLogin" loading="{{submitting}}" disabled="{{configLoading || submitting}}">手机号快捷登录</button>
     <button wx:elif="{{!localPreviewEnabled}}" class="wechat-btn consent-pending" bindtap="requirePrivacyConsent">手机号快捷登录</button>
     <button wx:else class="wechat-btn" bindtap="handleLocalPreview" loading="{{submitting}}" disabled="{{submitting}}">进入系统（本地预览）</button>
+    </block>
+    <block wx:else>
+      <view class="field-label">手机号</view><view class="phone-field"><input class="account-input" type="number" maxlength="11" value="{{phone}}" bindinput="phoneInput" placeholder="请输入手机号" disabled="{{submitting}}"/></view>
+      <view class="field-label">小程序密码</view><view class="phone-field"><input class="account-input" password maxlength="72" value="{{phonePassword}}" bindinput="passwordInput" placeholder="请输入数字密码" disabled="{{submitting}}"/></view>
+      <button class="wechat-btn" bindtap="handlePasswordLogin" loading="{{submitting}}" disabled="{{submitting}}">登录</button>
+    </block>
+    <view wx:if="{{!localPreviewEnabled || phoneVerificationRequired || loginMode === 'password'}}" class="consent-row"><checkbox-group bindchange="changeConsent"><label class="consent-choice"><checkbox value="privacy" checked="{{privacyAgreed}}" disabled="{{submitting}}" color="#1767ba"/><text>我已阅读并同意</text></label></checkbox-group><text class="consent-link" catchtap="openPrivacy">《用户隐私保护指引》</text></view>
+    <view wx:if="{{loginMode === 'password'}}" class="register-note">请先通过手机号快捷登录并设置密码，或由教务／管理员代设后，再使用密码登录</view>
     <view class="dev-backend" wx:if="{{debugEnabled && backendLabel}}">当前后端：{{backendLabel}}<text class="dev-tip" bindtap="openBackendSetting">　切换</text></view>
-    <view class="dev-backend" wx:if="{{localPreviewEnabled}}"><text class="dev-tip" bindtap="choosePreviewRole">切换身份查看（管理员／教务／家长／教师）</text></view>
+    <view class="dev-backend" wx:if="{{localPreviewEnabled && !phoneVerificationRequired}}"><text class="dev-tip" bindtap="choosePreviewRole">切换身份查看（管理员／教务／家长／教师）</text></view>
     <view class="register-note" bindtap="browse">先浏览课程和资料 ›</view>
-    <view class="register-note">未注册手机号将自动创建家长账号</view>
+    <view wx:if="{{loginMode === 'quick'}}" class="register-note">未注册手机号将自动创建家长账号</view>
   </view>
 </view>
 

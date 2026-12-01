@@ -11,7 +11,7 @@ test('看板菜单进入与返回保持层级，历史统计使用独立入口',
  page.data=structuredClone(page.data);page.setData=v=>Object.assign(page.data,v);
  page.openSection({currentTarget:{dataset:{section:'finance'}}});assert.equal(page.data.section,'finance');
  page.openSection({currentTarget:{dataset:{section:'finance-months'}}});page.goBack();assert.equal(page.data.section,'finance');page.goBack();assert.equal(page.data.section,'home');
- page.openSection({currentTarget:{dataset:{section:'history'}}});await new Promise(resolve=>setImmediate(resolve));assert.equal(page.data.section,'history');assert.equal(calls[0].url,'/miniapp/admin/teaching-dashboard/weekly-history');page.goBack();assert.equal(page.data.section,'home');
+ page.openSection({currentTarget:{dataset:{section:'history'}}});await new Promise(resolve=>setImmediate(resolve));assert.equal(page.data.section,'history');assert.equal(calls[0].url,'/miniapp/admin/teaching-dashboard/weekly-history');page.goBack();assert.equal(page.data.section,'statistics');
 });
 test('财务日期筛选精确到天并拒绝倒置区间',async()=>{
  let page;const calls=[],toasts=[];const request=async o=>{calls.push(o);return {data:{summary:{}}}};

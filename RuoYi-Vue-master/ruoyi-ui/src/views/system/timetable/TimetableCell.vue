@@ -31,6 +31,7 @@
         <div class="card-teacher" :class="{'text-missing': !teacherName(sch)}">
           <span v-if="!teacherName(sch)" class="miss-icon el-icon-warning"></span>{{ teacherName(sch) || '教师未填' }}
         </div>
+        <div class="card-time">{{ scheduleTime(sch) }}</div>
 
         <!-- 地点不明确时把原文地点显示出来，便于定位是哪个格子出的问题 -->
         <div v-if="!sch.classroomId && sch.lessonLocation" class="card-location text-missing" :title="sch.lessonLocation">
@@ -71,6 +72,7 @@
 
 <script>
 import { isPlaceholder, resolveTeacherName, scheduleIssues, issueTip } from './timetableIssue'
+import { scheduleTime } from './timetableStartBuckets'
 
 export default {
   name: 'TimetableCell',
@@ -82,24 +84,26 @@ export default {
     editable: { type: Boolean, default: false },
     // 由父组件注入的单条排课权限判定（教师只能改自己的）
     canEditSchedule: { type: Function, default: null },
-    teacherNameMap: { type: Object, default: () => ({}) }
+    teacherNameMap: { type: Object, default: () => ({}) },
+    conflictSchedules: { type: Array, default: () => [] }
   },
   computed: {
     isConflict() {
-      return this.schedules.length > 1
+      return this.schedules.some(s => this.conflictSchedules.includes(s))
     },
     /** 整格是否有任一「红色感叹号」问题（信息不完整 / 格式未识别）→ 用于整格红色高亮 */
     cellHasIssue() {
       return this.schedules.some(s => this.issueList(s).length > 0)
     },
     conflictTip() {
-      const names = this.schedules
+      const names = this.schedules.filter(s => this.conflictSchedules.includes(s))
         .map(s => `${s.gradeName || ''}${s.subjectName || '科目未填'}`)
         .join('、')
-      return `冲突：同一时间、同一地点有 ${this.schedules.length} 门课程\n${names}`
+      return `同教室实际起止时间重叠，请核对课次日期\n${names}`
     }
   },
   methods: {
+    scheduleTime,
     isPlaceholder,
     issueTip,
     /** 该条排课的问题列表（含 信息不完整 / 格式未识别 两类） */

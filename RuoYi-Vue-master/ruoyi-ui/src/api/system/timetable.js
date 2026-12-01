@@ -6,10 +6,10 @@ export function getTimetableDimensions() {
     url: '/system/courseTimetable/dimensions',
     method: 'get'
   }).then(response => {
-    // 日期后缀用于定位不同日期的排课，仅简化显示名称，保留筛选值。
+    // 一对一及其历史日期键不是季度，不能作为季度筛选或班课排课选项。
     if (response.data && response.data.terms) {
-      response.data.terms = response.data.terms.map(term => /^一对一\d{4}-\d{2}-\d{2}$/.test(term.value)
-        ? { ...term, label: '一对一', extra: '' } : term)
+      response.data.terms = response.data.terms.filter(term =>
+        ![term.value, term.label].some(value => String(value || '').trim().startsWith('一对一')))
     }
     return response
   })

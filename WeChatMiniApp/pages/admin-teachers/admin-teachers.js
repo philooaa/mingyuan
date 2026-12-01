@@ -23,8 +23,7 @@ Page({
     detailLoading: false,
     // 薪资标准编辑弹层
     editVisible: false,
-    editForm: null,
-    attendanceMonth: "", attendanceInfo: null, attendanceInput: "", attendanceTotal: '0.00', attendanceLoading: false, attendanceSaving: false, attendanceError: "", canAdjustAttendance: false
+    editForm: null
   },
 
   onShow() { this.load() },
@@ -144,51 +143,9 @@ Page({
         remark: cfg ? (cfg.remark || '') : ''
       }
     })
-    const now=new Date()
-    const roles=typeof wx.getStorageSync==='function'?(wx.getStorageSync('roles') || []):[]
-    this.setData({attendanceMonth:`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`,attendanceInfo:null,attendanceInput:'',attendanceTotal:'0.00',attendanceError:'',attendanceSaving:false,canAdjustAttendance:roles.some(r=>['admin','business_admin'].includes(r))})
-    this.loadAttendance()
   },
-  closeEdit() { this._attendanceRequest=(this._attendanceRequest || 0)+1; this.setData({ editVisible: false, editForm: null }) },
-  async loadAttendance() {
-    const f=this.data.editForm;if(!f)return
-    const serial=this._attendanceRequest=(this._attendanceRequest || 0)+1,id=f.teacherId,month=this.data.attendanceMonth
-    this.setData({attendanceLoading:true,attendanceInfo:null,attendanceError:''})
-    try {
-      const res=await request({url:`/system/salaryConfig/class-attendance/${id}`,data:{salaryMonth:month}})
-      if(serial!==this._attendanceRequest)return
-      this.setData({attendanceInfo:res.data,attendanceInput:String(res.data.count)})
-      this.recalculateAttendance()
-    } catch(e) {if(serial===this._attendanceRequest)this.setData({attendanceError:e.message || '人次加载失败，请重试'})}
-    finally {if(serial===this._attendanceRequest)this.setData({attendanceLoading:false})}
-  },
-  attendanceMonthChange(e) { if(this.data.attendanceSaving)return;this.setData({attendanceMonth:e.detail.value});this.loadAttendance() },
-  attendanceInputChange(e) {this.setData({attendanceInput:e.detail.value});this.recalculateAttendance()},
-  recalculateAttendance() {
-    const form=this.data.editForm;if(!form)return
-    const price=String(form.classAttendanceUnitPrice == null?'':form.classAttendanceUnitPrice).trim(),count=String(this.data.attendanceInput).trim()
-    if((price!=='' && (!/^\d+(\.\d{1,2})?$/.test(price) || Number(price)>99999999.99)) || !/^\d+$/.test(count) || Number(count)>1000000000){this.setData({attendanceTotal:'—'});return}
-    const cents=Math.round(Number(price || 0)*100)*Number(count)
-    this.setData({attendanceTotal:Number.isSafeInteger(cents) && cents<=9999999999?(cents/100).toFixed(2):'超出金额范围'})
-  },
-  saveAttendance() {return this.adjustAttendance(false)},
-  resetAttendance() {return this.adjustAttendance(true)},
-  async adjustAttendance(reset) {
-    if(!this.data.canAdjustAttendance || !this.data.editForm || !this.data.attendanceInfo || this.data.attendanceLoading || this.data.attendanceSaving)return
-    const value=String(this.data.attendanceInput).trim()
-    if(!reset && (!/^\d+$/.test(value) || Number(value)>1000000000)){wx.showToast({title:'人次须为0至10亿的整数',icon:'none'});return}
-    const id=this.data.editForm.teacherId,month=this.data.attendanceMonth,serial=this._attendanceRequest
-    this.setData({attendanceSaving:true})
-    try {
-      const res=await request({url:`/system/salaryConfig/class-attendance/${id}?salaryMonth=${month}`,method:'PUT',data:{count:reset?null:Number(value)}})
-      if(serial!==this._attendanceRequest)return
-      this.setData({attendanceInfo:res.data,attendanceInput:String(res.data.count)})
-      this.recalculateAttendance()
-      wx.showToast({title:reset?'已恢复自动统计':'人次已保存',icon:'success'})
-    } catch(e){wx.showToast({title:e.message || '保存失败',icon:'none'})}
-    finally{this.setData({attendanceSaving:false})}
-  },
-  onEditInput(e) { this.setData({ [`editForm.${e.currentTarget.dataset.field}`]: e.detail.value });if(e.currentTarget.dataset.field==='classAttendanceUnitPrice')this.recalculateAttendance() },
+  closeEdit() { this.setData({ editVisible: false, editForm: null }) },
+  onEditInput(e) { this.setData({ [`editForm.${e.currentTarget.dataset.field}`]: e.detail.value }) },
 
   async saveEdit() {
     const f = this.data.editForm

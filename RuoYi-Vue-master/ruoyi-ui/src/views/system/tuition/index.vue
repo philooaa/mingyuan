@@ -244,6 +244,7 @@
             <el-alert title="课包按家长订单锁定价格和优惠券。课包余额暂不支持班课退费流程，请联系教务核对。" type="info" :closable="false" />
           </template>
           <div class="finance-actions">
+            <el-button v-hasPermi="['system:enrollment:remove','system:tuition:collect']" v-if="canDeleteUnpaid(detail)" size="small" type="danger" :disabled="saving" @click="deleteUnpaidOrder">删除未缴费订单</el-button>
             <el-button
               v-hasPermi="['system:tuition:price']"
               :disabled="!canPrice(detail)"
@@ -592,6 +593,7 @@
 </template>
 <script>
 import {
+  deleteUnpaidTuition,
   listTuition,
   listBillParents,
   listBillChildren,
@@ -1014,6 +1016,14 @@ export default {
       } catch (e) {
         this.$modal.msgError(e.message || '下载失败')
       }
+    },
+    canDeleteUnpaid(row){return row&&['COURSE','CART_ORDER','COURSE_ITEM'].includes(row.billType)&&row.settlementMethod!=='P'&&['OPEN','PENDING_PRICE'].includes(row.billingStatus)&&['','0','未支付'].includes(String(row.payStatus||''))&&!(row.payments||[]).some(p=>['SUCCESS','PENDING','UNKNOWN'].includes(p.paymentStatus))},
+    async deleteUnpaidOrder(){
+      if(this.saving||!this.canDeleteUnpaid(this.detail))return;
+      const id=this.detail.enrollmentId;
+      try{await this.$modal.confirm('删除未缴费订单？合并订单的全部课程将一起取消并释放名额。已有收款、待核验或考勤记录时不会删除。');if(this.saving)return;this.saving=true;await deleteUnpaidTuition(id);this.detailOpen=false;this.detail=null;this.$modal.msgSuccess('未缴费订单已删除');await this.getList()}
+      catch(error){if(error!=='cancel'&&error!=='close')this.$modal.msgError(error.message||'删除未确认，请刷新核对')}
+      finally{this.saving=false}
     },
     async handleIssue(row) {
       if (this.saving) return

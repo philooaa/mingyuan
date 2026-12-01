@@ -22,6 +22,18 @@ function page(name) {
 }
 const bill = { enrollmentId: '9007199254740995', billingStatus: 'OPEN', financeMode: 'MOCK', mockAllowed: true, originalAmount: '1000.00', discountAmount: '100.00', payableAmount: '900.00', receivedAmount: '0.00', refundedAmount: '0.00', netAmount: '0.00', dueAmount: '900.00', refundableAmount: '0.00', financialVersion: 2, payments: [], refunds: [], receipts: [], coupons: [] }
 
+test('parent can delete an unpaid grouped order with child scope, but never paid or pending bills',async()=>{
+ storage=new Map();let navigated=0;const order={...bill,billType:'CART_ORDER',payStatus:'未支付',settlementMethod:'C'};env(o=>ok(o,order));wx.navigateBack=()=>navigated++;
+ const p=page('tuition-detail');p.onLoad({id:order.enrollmentId,accountId:'22'});await p.onShow();assert.equal(p.data.detail.canDeleteUnpaid,true);await p.deleteUnpaidOrder();const deleted=calls.find(c=>c.method==='DELETE');assert.ok(deleted.url.endsWith('/tuition/'+order.enrollmentId+'/unpaid'));assert.equal(deleted.data.accountId,'22');assert.equal(navigated,1);
+ for(const patch of [{payments:[{paymentStatus:'PENDING'}]},{payments:[{paymentStatus:'SUCCESS'}]},{payments:[{paymentStatus:'UNKNOWN'}]},{settlementMethod:'P'},{billType:'CREDIT_PACKAGE'},{billingStatus:'HISTORY_PENDING'}])assert.equal(helper().bill({...order,...patch}).canDeleteUnpaid,false);
+})
+
+test('deleting an unpaid staff bill rechecks workspace and refreshes the bill list',async()=>{
+ storage=new Map();let removed=false;const order={...bill,billType:'CART_ORDER',payStatus:'未支付',settlementMethod:'C'};
+ env(o=>{if(o.url.endsWith('/getInfo'))return o.success({statusCode:200,data:{code:200,roles:['education'],permissions:['*:*:*']}});if(o.method==='DELETE'){removed=true;return ok(o,{deleted:true})}if(removed&&o.url.includes('/list'))return o.success({statusCode:200,data:{code:200,rows:[],total:0}});ok(o,order)},'education');
+ const p=page('admin-tuition');p.onLoad({id:order.enrollmentId});await p.onShow();assert.equal(p.data.allowed.deleteUnpaid,true);await p.deleteUnpaidOrder();assert.equal(calls.filter(c=>c.method==='DELETE').length,1);assert.equal(p.id,'');assert.equal(p.data.detail,null);
+})
+
 test('staff selects a coupon using server quote and collects the quoted amount and version', async () => {
   storage = new Map(); const couponId = '9007199254740999'
   env(o => {

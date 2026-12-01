@@ -57,7 +57,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item label="时段" prop="timeSlot">
-            <el-select v-model="form.timeSlot" placeholder="请选择时段" style="width:100%" clearable>
+            <el-select v-model="form.timeSlot" @change="onTimeSlotChange" placeholder="请选择时段" style="width:100%" clearable>
               <el-option v-for="t in timeSlotOptions" :key="t" :label="t" :value="t" />
             </el-select>
           </el-form-item>
@@ -110,6 +110,13 @@
         <el-col :span="12">
           <el-form-item label="结束时间" prop="endTime">
             <el-time-picker v-model="form.endTime" value-format="HH:mm:ss" placeholder="结束时间" style="width:100%" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="每课次课时" prop="lessonHours">
+            <el-input-number v-model="form.lessonHours" :min="0.01" :max="24" :precision="2" :step="0.5" @change="manualLessonHours" />
+            <el-button type="text" @click="resetLessonHours">恢复自动计算</el-button>
+            <div class="form-hint">{{ form.lessonHoursManual ? '手动设置' : '按结束时间减开始时间自动计算' }}，单位：小时；1 次课程可为 1.5 或 2 课时。</div>
           </el-form-item>
         </el-col>
 
@@ -178,6 +185,7 @@
 </template>
 
 <script>
+import { calculateLessonHours } from '@/utils/courseLessonHours'
 import ScheduleRulePicker from "@/components/ScheduleRulePicker"
 import { addTimetableSchedule, updateTimetableSchedule, getTimetableSchedule } from '@/api/system/timetable'
 import { recognizeAndFill } from '@/utils/course-name-recognition'
@@ -201,6 +209,7 @@ export default {
       detailError: false,
       form: this.buildEmptyForm(),
       rules: {
+        lessonHours: [{ validator: (rule, value, callback) => (Number(value)>0 && Number(value)<=24) ? callback() : callback(new Error('请填写0至24之间的课时数（不含0）')), trigger: 'change' }],
         periodName: [{ validator: (rule, value, callback) => value && (this.form.classMode === '2' || this.form.classPattern === 'CUSTOM_DATES' || isWeekday(value) === (this.form.classPattern === 'WEEKLY')) ? callback() : callback(new Error(this.form.classPattern === 'WEEKLY' ? '请选择上课星期' : '请选择期次')), trigger: 'change' }],
         gradeName:    [{ required: true, message: '请选择年级', trigger: 'change' }],
         subjectName:  [{ required: true, message: '请选择科目', trigger: 'change' }],
@@ -222,15 +231,28 @@ export default {
     }
   },
   watch: {
+    'form.startTime'() { this.syncLessonHours() },
+    'form.endTime'() { this.syncLessonHours() },
     'form.startDate'() { this.syncSingleDay() },
     'form.classMode'(mode) {
-      this.syncSingleDay()
+      this.syncSingleDay(); this.syncLessonHours()
       if (mode === '2' && !this.timeSlotOptions.includes(this.form.timeSlot)) {
         this.form.timeSlot = ''; this.form.startTime = null; this.form.endTime = null
       }
     }
   },
   methods: {
+    onTimeSlotChange(value) {
+      const m = /^(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})$/.exec(String(value || ''))
+      if(m) { this.form.startTime=m[1].padStart(5,'0')+':00';this.form.endTime=m[2].padStart(5,'0')+':00' }
+    },
+    syncLessonHours() {
+      if (!this.form.lessonHoursManual)
+        this.$set(this.form, 'lessonHours', calculateLessonHours(this.form.startTime, this.form.endTime))
+    },
+    manualLessonHours() { this.$set(this.form, 'lessonHoursManual', true) },
+    resetLessonHours() { this.$set(this.form, 'lessonHoursManual', false); this.syncLessonHours() },
+
     onClassPatternChange() {
       this.$set(this.form, "applyScheduleRule", false)
       this.$set(this.form, "clearScheduleRule", this.form.classPattern !== "CUSTOM_DATES")
@@ -265,7 +287,7 @@ export default {
         classroomId: null, classroomName: '', campusName: '',
         timeSlot: '',
         gradeName: '', subjectName: '', teacherName: '', teacherId: null, classType: '', classMode: this.dims.isTeacher && !this.dims.isAdmin ? '2' : '1', status: '0',
-        startTime: '', endTime: '',
+        startTime: '', endTime: '', lessonHours: null, lessonHoursManual: false,
         startDate: null, endDate: null, classPattern: 'DAILY_5_1', unitPrice: null, requestedLessonCount: null,
         recruitStatus: '0',
         enrolledCount: 0,

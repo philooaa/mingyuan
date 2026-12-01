@@ -25,6 +25,9 @@ page {
   box-shadow: 0 16rpx 50rpx rgba(27, 66, 115, 0.07);
 }
 .panel-title { color: #18385f; font-size: 34rpx; font-weight: 700; }
+.login-tabs { display: flex; gap: 16rpx; margin-bottom: 28rpx; }
+.login-tab { flex: 1; padding: 20rpx 4rpx; text-align: center; border-radius: 14rpx; color: #6b7b90; background: #f3f6fa; font-size: 26rpx; }
+.login-tab.selected { color: #165ba7; background: #eaf2ff; font-weight: 700; }
 .panel-subtitle { margin-top: 10rpx; margin-bottom: 34rpx; color: #8995a7; font-size: 24rpx; line-height: 1.6; }
 .field-label { margin: 26rpx 0 14rpx; color: #4b5d75; font-size: 25rpx; font-weight: 500; }
 .phone-field, .code-input { border: 1rpx solid #e5ebf3; border-radius: 18rpx; background: #f6f8fc; }

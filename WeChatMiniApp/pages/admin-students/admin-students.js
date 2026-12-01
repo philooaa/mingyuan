@@ -46,6 +46,8 @@ Page({
     showEmpty: false,
     detail: null,
     canManageAccounts: false,
+    canDeleteOrders:false, deletingOrder:false,
+    canEditProfiles:false, editMode:false, deletingProfile:false,
     statusOptions: [
       { label: '全部', value: '' },
       { label: '已支付', value: '已支付' },
@@ -55,11 +57,16 @@ Page({
     ]
   },
 
-  onShow() { this.setData({canManageAccounts:access.selected()==='admin' && access.has('admin') && access.can('edu:transaction:manage')});this.load() },
+  onShow() { this._visible=true;this.setData({canDeleteOrders:this.canDeleteOrders(),canEditProfiles:this.canEditProfiles(),canManageAccounts:access.selected()==='admin' && access.has('admin') && access.can('edu:transaction:manage')});this.load() },
+  onHide(){this._visible=false;this._loadVersion=(this._loadVersion||0)+1;this.setData({detail:null,loading:false,editMode:false})},
+  onUnload(){this.onHide()},
+  canDeleteOrders(){return typeof access.selected==='function'&&['admin','education'].includes(access.selected())&&(access.has('admin')||access.has('education'))&&(access.can('system:enrollment:remove')||access.can('system:tuition:collect'))},
+  canEditProfiles(){return typeof access.selected==='function'&&['admin','education'].includes(access.selected())&&(access.has('admin')||access.has('education'))&&access.can('system:enrollment:remove')},
   onPullDownRefresh() { this.load().finally(() => wx.stopPullDownRefresh()) },
   onReachBottom() { this.showMore() },
 
   async load() {
+    const version=this._loadVersion=(this._loadVersion||0)+1,session=typeof wx.getStorageSync==='function'?wx.getStorageSync('token'):'';const current=()=>version===this._loadVersion&&this._visible!==false&&(typeof wx.getStorageSync!=='function'||wx.getStorageSync('token')===session);
     this.setData({ loading: true })
     try {
       const [enrollRows, teacherRes, profilesRes, optionRes] = await Promise.all([
@@ -69,6 +76,7 @@ Page({
         request({url:'/miniapp/admin/enrollment/student-profiles'}),
         request({url:'/miniapp/admin/enrollment/filter-options'})
       ])
+      if(!current())return
       const nameByNick = {}
       ;(teacherRes.data || []).forEach((t) => {
         const nick = (t.teacherName || '').trim()
@@ -84,24 +92,28 @@ Page({
       }
 
       const rows = enrollRows.filter((r) => r.delFlag !== '2')
-      // 按「家长 + 学生姓名」聚合：同一家长下的同名视为同一名学生，不同家长的同名分开
+      // 优先按稳定学生身份聚合；无学生 ID 的旧报名仅在家长与姓名唯一匹配时归入档案。
       const map = {}
       const order = []
-      const profileNames = {}
+      const profileNames = {},profileAccounts={},seenEnrollmentIds=new Set()
       ;(profilesRes.data || []).forEach(st=>{
         const parentId=String(st.parentId || ''), studentName=String(st.studentName || '').trim()
         if(!studentName || !st.studentId)return
-        const key='student:'+st.studentId, nameKey=parentId+'|'+studentName
+        const key='student:'+String(st.studentId), nameKey=parentId+'|'+studentName
+        if(map[key])return
+        String(st.accountIds||'').split(',').filter(Boolean).forEach(id=>{profileAccounts[id]=key})
         ;(profileNames[nameKey] ||= []).push(key)
-        map[key]={key,parentId,studentName,studentPhone:st.studentPhone || '',contactPhone:'',parentPhone:st.parentPhone || '',courses:[],activeCount:0,cancelledCount:0,latestTime:''}
+        map[key]={key,studentId:String(st.studentId),canDeleteProfile:[true,1,'1'].includes(st.canDelete),parentId,studentName,studentPhone:st.studentPhone || '',contactPhone:'',parentPhone:st.parentPhone || '',courses:[],activeCount:0,cancelledCount:0,latestTime:''}
         order.push(key)
       })
       rows.forEach((r) => {
+        if(r.enrollmentId){const id=String(r.enrollmentId);if(seenEnrollmentIds.has(id))return;seenEnrollmentIds.add(id)}
         const studentName = (r.studentName || '').trim()
         if (!studentName) return
         const parentId = r.parentId == null ? '' : String(r.parentId)
         const nameKey = `${parentId}|${studentName}`
-        const idKey = r.studentId ? 'student:'+r.studentId : ''
+        const accountKey=r.lessonAccountId&&profileAccounts[String(r.lessonAccountId)],accountProfile=accountKey&&map[accountKey]
+        const idKey = accountProfile&&accountProfile.parentId===parentId&&accountProfile.studentName===studentName?accountKey:r.studentId?'student:'+String(r.studentId):''
         if(!idKey && (profileNames[nameKey] || []).length>1) profileNames[nameKey].forEach(k=>{map[k].ambiguousEnrollment=true})
         const key = idKey && map[idKey] ? idKey : (!idKey && (profileNames[nameKey] || []).length===1 ? profileNames[nameKey][0] : idKey || 'legacy:'+nameKey)
         let s = map[key]
@@ -134,6 +146,8 @@ Page({
         s.courses.push({
           enrollmentId: r.enrollmentId,
           enrollmentCode: r.enrollmentCode || '—',
+          orderId:r.orderEnrollmentId||r.enrollmentId,orderCode:r.orderEnrollmentCode||r.enrollmentCode||'—',
+          scheduleId:r.scheduleId,
           courseClassName: r.courseClassName || '—',
           gradeName: r.gradeName || '—',
           subjectName: r.subjectName || '—',
@@ -153,7 +167,14 @@ Page({
       const all = order.map((k) => {
         const s = map[k]
         s.courses.sort((a, b) => (b.createTime || '').localeCompare(a.createTime || ''))
-        s.courseCount = s.courses.length
+        const courseKey=c=>c.scheduleId?String(c.scheduleId):'enrollment:'+c.enrollmentId
+        s.courseCount = new Set(s.courses.map(courseKey)).size
+        s.canDeleteProfile=!!s.canDeleteProfile && s.courseCount===0 && !String(s.parentPhone || '').trim()
+        s.activeCount = new Set(s.courses.filter(c=>c.active).map(courseKey)).size
+        const orders=new Map()
+        s.courses.forEach((c,index)=>{const id=c.orderId?String(c.orderId):'legacy:'+index;if(!orders.has(id))orders.set(id,{orderId:c.orderId,orderCode:c.orderCode,courses:[],createTime:c.createTime});orders.get(id).courses.push(c)})
+        s.orders=Array.from(orders.values()).map(order=>({...order,paymentStatusText:order.courses[0].paymentStatusText,canDelete:!!order.orderId&&order.courses.every(c=>['未支付','待核价'].includes(c.paymentStatusText))}))
+        s.orderCount=s.orders.length
         s.latestDate = dateOnly(s.latestTime)
         s.statusText = s.activeCount > 0 ? `在读 ${s.activeCount} 门` : s.courseCount ? '已全部取消' : '未报名'
         s.searchText = [
@@ -172,6 +193,7 @@ Page({
       this.setData({ loading: false,quarterOptions,quarterIndex:Math.max(0,quarterOptions.findIndex(o=>o.value===previous)) })
       this.applyFilter(true)
     } catch (e) {
+      if(!current())return
       this.setData({ loading: false, list: [], shown: [], showEmpty: true })
       wx.showToast({ title: e.message || '加载失败', icon: 'none' })
     }
@@ -217,7 +239,25 @@ Page({
     const item = (this._all || []).find((s) => s.key === key)
     if (item) this.setData({ detail: item })
   },
-  closeDetail() { this.setData({ detail: null }) },
+  closeDetail() { if(!this.data.deletingOrder&&!this.data.deletingProfile)this.setData({ detail: null }) },
+
+  toggleEditing(){if(this.canEditProfiles()&&!this.data.loading&&!this.data.deletingProfile)this.setData({editMode:!this.data.editMode})},
+  async deleteProfile(e){
+    if(!this.canEditProfiles()||!this.data.editMode||this.data.loading||this.data.deletingProfile)return
+    const key=e.currentTarget.dataset.key,item=(this._all||[]).find(s=>s.key===key)
+    if(!item||!item.studentId||!item.canDeleteProfile)return
+    const session=typeof wx.getStorageSync==='function'?wx.getStorageSync('token'):''
+    const current=()=>this._visible!==false&&this.data.editMode&&this.canEditProfiles()&&(typeof wx.getStorageSync!=='function'||wx.getStorageSync('token')===session)
+    this.setData({deletingProfile:true})
+    try{
+      const answer=await new Promise(resolve=>wx.showModal({title:'删除学生档案',content:'确定删除“'+item.studentName+'”的学生档案吗？删除后将不再显示此档案。',confirmText:'确认删除',confirmColor:'#d43c3c',success:resolve,fail:()=>resolve({confirm:false})}))
+      if(!answer.confirm||!current())return
+      await request({url:'/miniapp/admin/enrollment/student-profiles/'+encodeURIComponent(item.studentId),method:'DELETE'})
+      if(!current())return
+      this.setData({detail:null});wx.showToast({title:'档案已删除',icon:'success'});await this.load()
+    }catch(error){if(current()){wx.showToast({title:error.message||'删除未确认，请刷新核对',icon:'none'});await this.load()}}
+    finally{this.setData({deletingProfile:false})}
+  },
 
   openAccounts() {
     if(access.selected()!=='admin' || !access.has('admin') || !access.can('edu:transaction:manage'))return
@@ -230,6 +270,17 @@ Page({
     wx.navigateTo({url:'/pages/admin-transactions/admin-transactions?parentId='+encodeURIComponent(parentId)})
   },
 
+  async deleteOrder(e){
+    if(!this.canDeleteOrders()||this.data.deletingOrder||!this.data.detail)return;
+    const id=String(e.currentTarget.dataset.id),order=this.data.detail.orders.find(o=>String(o.orderId)===id);if(!order||!order.canDelete)return;
+    const detailKey=this.data.detail.key,session=typeof wx.getStorageSync==='function'?wx.getStorageSync('token'):'';
+    const current=()=>this._visible!==false&&this.data.detail?.key===detailKey&&(typeof wx.getStorageSync!=='function'||wx.getStorageSync('token')===session)&&this.canDeleteOrders();
+    this.setData({deletingOrder:true});
+    try{const confirmed=await new Promise(resolve=>wx.showModal({title:'删除未缴费订单',content:'合并订单中的全部课程将一起取消并释放名额。已有收款、待核验或考勤记录时不会删除。',confirmText:'确认删除',success:resolve,fail:()=>resolve({confirm:false})}));if(!confirmed.confirm||!current())return;
+      await request({url:'/miniapp/admin/enrollment/'+encodeURIComponent(id)+'/unpaid',method:'DELETE'});if(!current())return;this.setData({detail:null});wx.showToast({title:'未缴费订单已删除',icon:'none'});await this.load();
+    }catch(error){if(current())wx.showToast({title:error.message||'删除未确认，请刷新核对',icon:'none'})}finally{this.setData({deletingOrder:false})}
+  },
+  openOrder(e){wx.navigateTo({url:'/pages/admin-tuition/admin-tuition?id='+encodeURIComponent(e.currentTarget.dataset.id)})},
   openEnrollment(e) { wx.navigateTo({url: '/pages/admin-enrollment-detail/admin-enrollment-detail?id='+e.currentTarget.dataset.id}) },
   noop() {}
 })

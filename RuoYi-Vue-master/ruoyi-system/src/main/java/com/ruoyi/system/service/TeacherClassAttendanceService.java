@@ -53,20 +53,30 @@ public class TeacherClassAttendanceService {
         for (var row:overrides) result.put(Long.parseLong(row.get("teacherId").toString()),Long.parseLong(row.get("attendanceCount").toString()));
         return result;
     }
-    public Map<String,Object> summary(long id,String salaryMonth) {
+    public Map<String,Object> counts(long id,String salaryMonth) {
         String m=month(salaryMonth);teacher(id);
         var automatic=automaticCounts(sessions.selectMonthlySessions(m));
         var overrides=sessions.selectMonthlyAttendanceOverrides(m);
         long count=effectiveCounts(automatic,overrides).getOrDefault(id,0L);
-        var configs=db.rows("SELECT class_attendance_unit_price FROM edu_teacher_salary_config WHERE teacher_id=? AND del_flag='0'",id);
-        BigDecimal price=unitPrice(configs.isEmpty()?null:new BigDecimal(configs.get(0).get("classAttendanceUnitPrice").toString()));
         var result=new LinkedHashMap<String,Object>();result.put("teacherId",id);result.put("salaryMonth",m);result.put("automaticCount",automatic.getOrDefault(id,0L));
         result.put("count",count);result.put("manual",overrides.stream().anyMatch(row->String.valueOf(id).equals(String.valueOf(row.get("teacherId")))));
-        result.put("unitPrice",price);result.put("totalCommission",commission(count,price));
+
+        return result;
+    }
+    public Map<String,Object> summary(long id,String salaryMonth) {
+        var result=counts(id,salaryMonth);
+        var configs=db.rows("SELECT class_attendance_unit_price FROM edu_teacher_salary_config WHERE teacher_id=? AND del_flag='0'",id);
+        BigDecimal price=unitPrice(configs.isEmpty()?null:new BigDecimal(configs.get(0).get("classAttendanceUnitPrice").toString()));
+        result.put("unitPrice",price);result.put("totalCommission",commission(((Number)result.get("count")).longValue(),price));
         return result;
     }
     @Transactional(rollbackFor=Exception.class)
     public Map<String,Object> adjust(long id,String salaryMonth,BigDecimal count) {
+        saveCount(id,salaryMonth,count);
+        return summary(id,salaryMonth);
+    }
+    @Transactional(rollbackFor=Exception.class)
+    public void saveCount(long id,String salaryMonth,BigDecimal count) {
         String m=month(salaryMonth);teacher(id);
         if(count==null)db.jdbc().update("DELETE FROM edu_teacher_class_attendance_adjustment WHERE teacher_id=? AND salary_month=?",id,m);
         else {
@@ -75,6 +85,5 @@ public class TeacherClassAttendanceService {
             catch(ArithmeticException e){throw new ServiceException("班课人次须为0至10亿的整数");}
             db.jdbc().update("INSERT INTO edu_teacher_class_attendance_adjustment(teacher_id,salary_month,attendance_count,update_by,update_time) VALUES(?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE attendance_count=VALUES(attendance_count),update_by=VALUES(update_by),update_time=NOW()",id,m,value,SecurityUtils.getUsername());
         }
-        return summary(id,m);
     }
 }

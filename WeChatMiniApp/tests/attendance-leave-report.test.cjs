@@ -120,7 +120,7 @@ test('teacher scope and report permissions govern writes',async()=>{
  const denied=harness(async()=>({data:{...report,canManageMakeup:false,readOnly:true}}));await denied.p.onShow();await denied.p.openMakeup(event(101));assert.equal(denied.p.data.makeupOpen,false)
 })
 test('custom mode validates fields and submits a single custom payload while busy',async()=>{
- const write=deferred();const {p,calls,notices}=harness(async o=>o.method==='POST'?write.promise:{data:o.url.endsWith('/options')?{courses:[]}:report},'teacher','2026-12-01T08:00:00+08:00')
+ const write=deferred();const {p,calls,notices}=harness(async o=>o.method==='POST'?write.promise:{data:o.url.endsWith('/options')?{courses:[]}:report},'teacher','2026-11-30T08:00:00+08:00')
  await p.onShow();await p.openMakeup(event(101));p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
  await p.submitMakeup();assert.ok(notices.at(-1).includes('日期'))
  Object.assign(p.data,{makeupDate:'2026-12-01',makeupStartTime:'10:00',makeupEndTime:'09:00',makeupLocation:'教室'})

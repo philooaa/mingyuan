@@ -32,6 +32,7 @@ function page(api = {}) {
   assert.ok(fs.existsSync(filename), '缺少现有页面共用的管理员一对一窗口')
   const sfc = compiler.parseComponent(fs.readFileSync(filename, 'utf8'))
   const context = { definition: null, getToken: () => 'token', ...api }
+  const hours=fs.readFileSync(path.resolve(__dirname,'../src/utils/courseLessonHours.js'),'utf8').replace(/^export /gm,'');vm.runInNewContext(hours,context)
   vm.runInNewContext(sfc.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?[ \t]*$/gm, '').replace('export default', 'definition ='), context)
   const def = context.definition, render = compiler.compileToFunctions(sfc.template.content)
   assert.equal(compiler.compile(sfc.template.content).errors.length, 0)
@@ -52,7 +53,7 @@ test('publish uses the selected real slot and classroom, not arbitrary client te
   const p = page({ publishSingle: async body => { sent = body } })
   p.refresh = async () => {}; p.pickCell(cell); p.form.gradeName = '五年级'; p.form.courseClassName = '数学提升'; p.form.classroomId = '4'
   await p.save()
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)), { teacherId: 10, classroomId: '4', timeSlot: '8:00-10:00', startDate: '2028-10-23', gradeName: '五年级', courseClassName: '数学提升', unitPrice: 100 })
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), { teacherId: 10, classroomId: '4', timeSlot: '8:00-10:00', startDate: '2028-10-23', gradeName: '五年级', courseClassName: '数学提升', unitPrice: 100, lessonHours: 2, lessonHoursManual: false })
 })
 test('unavailable slot or room cannot be submitted even if old draft fields remain', async () => {
   let writes = 0
@@ -112,4 +113,9 @@ test('an account switch while confirming cannot send a decision as the next acco
   const pending = p.act({ enrollmentId: '8', enrollmentStatus: '0', canProcess: 1 }, 'REJECT')
   token = 'second'; resolvePrompt({ value: '确认取消' }); await pending
   assert.equal(writes, 0); assert.equal(p.visible, false)
+})
+
+test('one-to-one lesson hours are auto-filled, can be overridden, submitted and reset',async()=>{
+ let sent;const p=page({publishSingle:async body=>{sent=body}});p.refresh=async()=>{};p.pickCell(cell);assert.equal(p.form.lessonHours,2);p.form.lessonHours=1.5;p.form.lessonHoursManual=true;
+ p.pickCell({...cell,date:'2028-10-24'});assert.equal(p.form.lessonHours,1.5);p.pickCell(cell);Object.assign(p.form,{gradeName:'五年级',courseClassName:'数学',classroomId:'4'});await p.save();assert.equal(sent.lessonHours,1.5);assert.equal(sent.lessonHoursManual,true);p.resetSingleHours();assert.equal(p.form.lessonHours,2);assert.equal(p.form.lessonHoursManual,false)
 })

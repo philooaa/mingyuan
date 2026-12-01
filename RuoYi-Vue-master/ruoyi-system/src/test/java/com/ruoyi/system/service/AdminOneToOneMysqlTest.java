@@ -21,15 +21,18 @@ class AdminOneToOneMysqlTest {
     final String schema="codex_admin_single_test_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
     ShopRepository db; OneToOneEnrollmentService service; com.ruoyi.system.controller.AdminOneToOneController controller;
     @BeforeAll void setup() throws Exception {
-        try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root","")){
+        String password=System.getenv().getOrDefault("MYSQL_PWD", "");
+        String source=System.getenv().getOrDefault("MINIAPP_TEST_SOURCE_DB", "mingyuaneduminiapp_main_20261013");
+        if(!source.matches("[A-Za-z0-9_]+"))throw new IllegalArgumentException("Invalid test schema name");
+        try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root",System.getenv().getOrDefault("MYSQL_PWD", ""))){
             c.createStatement().execute("CREATE DATABASE "+schema+" CHARACTER SET utf8mb4");
             for(String table:List.of("sys_user","sys_role","sys_user_role","sys_dict_data","edu_teacher_profile","edu_schedule_adjustment","edu_classroom","edu_course_schedule","edu_enrollment","edu_enrollment_event","edu_class_sign_in","edu_attendance","edu_student","edu_student_lesson_account","edu_lesson_credit_event","edu_tuition_payment","edu_tuition_refund"))
-                c.createStatement().execute("CREATE TABLE "+schema+"."+table+" LIKE mingyuaneduminiapp_main_20261013."+table);
+                c.createStatement().execute("CREATE TABLE "+schema+"."+table+" LIKE "+source+"."+table);
         }
-        var ds=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/"+schema+"?serverTimezone=Asia/Shanghai","root","");
+        var ds=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/"+schema+"?serverTimezone=Asia/Shanghai","root",password);
         db=new ShopRepository(ds);
         db.transactions().execute(status->{
-            try {for(String file:List.of("20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql"))for(String sql:java.nio.file.Files.readString(java.nio.file.Path.of("../../database/migrations/"+file)).split(";"))if(!sql.isBlank())db.jdbc().execute(sql);}
+            try {for(String file:List.of("20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql","20261130_course_lesson_hours.sql","20261130_single_lesson_hours.sql"))for(String sql:java.nio.file.Files.readString(java.nio.file.Path.of("../../database/migrations/"+file)).split(";"))if(!sql.isBlank())db.jdbc().execute(sql);}
             catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}return null;
         });
         if(db.rows("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_course_schedule' AND column_name='enroll_limit'").isEmpty())db.jdbc().execute("ALTER TABLE edu_course_schedule ADD COLUMN enroll_limit INT NULL");
@@ -210,6 +213,6 @@ class AdminOneToOneMysqlTest {
     @AfterEach void clear(){org.springframework.security.core.context.SecurityContextHolder.clearContext();}
     @AfterAll void cleanup()throws Exception{
         if(!schema.matches("codex_admin_single_test_[a-f0-9]{12}"))throw new IllegalStateException("Unsafe schema");
-        try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root","")){c.createStatement().execute("DROP DATABASE IF EXISTS "+schema);}
+        try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root",System.getenv().getOrDefault("MYSQL_PWD", ""))){c.createStatement().execute("DROP DATABASE IF EXISTS "+schema);}
     }
 }

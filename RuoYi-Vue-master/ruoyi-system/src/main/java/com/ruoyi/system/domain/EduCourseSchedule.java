@@ -93,6 +93,15 @@ public class EduCourseSchedule extends BaseEntity
     @Excel(name = "结束时间", width = 30)
     private LocalTime endTime;
 
+    /** 每次课程的课时数，自动按结束减开始计算，允许独立手调。 */
+    @Excel(name = "每课次课时")
+    private java.math.BigDecimal lessonHours;
+    private Boolean lessonHoursManual;
+    public java.math.BigDecimal getLessonHours() { return lessonHours; }
+    public void setLessonHours(java.math.BigDecimal value) { lessonHours=value; }
+    public Boolean getLessonHoursManual() { return lessonHoursManual; }
+    public void setLessonHoursManual(Boolean value) { lessonHoursManual=value; }
+
     /** 开课日期（本期第一次上课日） */
     @JsonFormat(pattern = "yyyy-MM-dd")
     @Excel(name = "开课日期", width = 30, dateFormat = "yyyy-MM-dd")

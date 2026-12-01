@@ -140,13 +140,45 @@ class ScheduleAdjustmentMysqlTest {
         assertConflict(() -> tx(() -> service.updateEduScheduleAdjustment(a)));
         assertEquals(Date.valueOf("2026-09-19"), fixture.db.jdbc().queryForObject("SELECT original_date FROM edu_schedule_adjustment WHERE adjustment_id=?", Date.class, id));
     }
-    @Test void restoringSingleCancellationStillChecksConflictAndRollsBack() {
-        long id = seed(10L, "2026-09-19", null);conflictOn("2026-09-19");
+    @Test void restoringSingleCancellationIgnoresUnrelatedConflict() {
+        long id = seed(10L, "2026-09-19", null);
+        assertEquals(1, tx(() -> service.deleteEduScheduleAdjustmentByAdjustmentId(id)));assertEquals(0, count());
+        assertTrue(dates().contains(LocalDate.parse("2026-09-19")));
+    }
+    @Test void restoringWholeDayCancellationIgnoresResourceConflicts() {
+        long id = seed(0L, "2026-09-19", null);conflictOn("2026-09-19");
+        assertEquals(1, tx(() -> service.deleteEduScheduleAdjustmentByAdjustmentId(id)));assertEquals(0, count());
+        assertTrue(dates().contains(LocalDate.parse("2026-09-19")));
+    }
+    @Test void batchDeletingOnlyCancellationsIgnoresConflicts() {
+        long single = seed(10L, "2026-09-12", null), wholeDay = seed(0L, "2026-09-19", null);
+        assertEquals(2, tx(() -> service.deleteEduScheduleAdjustmentByIds(new Long[]{single, wholeDay})));assertEquals(0, count());
+        assertTrue(dates().containsAll(Set.of(LocalDate.parse("2026-09-12"), LocalDate.parse("2026-09-19"))));
+    }
+    @Test void restoringActualMoveStillChecksConflictAndRollsBack() {
+        long id = seed(10L, "2026-09-19", "2026-09-20");conflictOn("2026-09-19");
         assertConflict(() -> tx(() -> service.deleteEduScheduleAdjustmentByAdjustmentId(id)));assertEquals(1, count());
     }
-    @Test void restoringWholeDayCancellationStillChecksConflictAndRollsBack() {
-        long id = seed(0L, "2026-09-19", null);conflictOn("2026-09-19");
+    @Test void restoringWholeDayMoveStillChecksConflictAndRollsBack() {
+        long id = seed(0L, "2026-09-19", "2026-09-20");conflictOn("2026-09-19");
         assertConflict(() -> tx(() -> service.deleteEduScheduleAdjustmentByAdjustmentId(id)));assertEquals(1, count());
+    }
+    @Test void mixedDeletionRetainsMoveConflictChecksAndRollsBackTheWholeBatch() {
+        long cancellation = seed(10L, "2026-09-19", null), move = seed(10L, "2026-09-12", "2026-09-13");
+        conflictOn("2026-09-12");
+        assertConflict(() -> tx(() -> service.deleteEduScheduleAdjustmentByIds(new Long[]{cancellation, move})));assertEquals(2, count());
+    }
+    @Test void mixedDeletionDoesNotCheckUnrelatedCancelledCourses() {
+        fixture.db.jdbc().update("INSERT INTO edu_course_schedule(schedule_id,schedule_code,teacher_id,term_name,period_name,time_slot,grade_name,subject_name,course_class_name,class_mode,class_pattern,start_date,end_date,start_time,end_time,status,del_flag) "
+                + "VALUES(30,'ADJUST_C',2,'其他季度','一期','08:00-10:00','初一','数学','独立课程','1','DAILY','2026-09-05','2026-09-05','08:00:00','10:00:00','0','0')");
+        long cancellation = seed(10L, "2026-09-19", null), move = seed(30L, "2026-09-05", "2026-09-06");
+        assertEquals(2, tx(() -> service.deleteEduScheduleAdjustmentByIds(new Long[]{cancellation, move})));assertEquals(0, count());
+    }
+    @Test void deletingCancellationStillProtectsSubmittedAttendance() {
+        long id = seed(10L, "2026-09-19", null);
+        fixture.db.jdbc().update("INSERT INTO edu_class_sign_in(schedule_id,class_date,enrollment_id,student_name,sign_status,del_flag) VALUES(10,'2026-09-19',1,'测试学生','1','0')");
+        assertTrue(assertThrows(ServiceException.class, () -> tx(() -> service.deleteEduScheduleAdjustmentByAdjustmentId(id))).getMessage().contains("已提交点名"));
+        assertEquals(1, count());
     }
     @Test void cancellationStillRejectsSubmittedAttendanceForBatchAndSingle() {
         fixture.db.jdbc().update("INSERT INTO edu_class_sign_in(schedule_id,class_date,enrollment_id,student_name,sign_status,del_flag) VALUES(10,'2026-09-19',1,'测试学生','1','0')");

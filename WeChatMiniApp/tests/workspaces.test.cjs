@@ -144,20 +144,21 @@ test('multi-role switching keeps the token, refuses an unassigned role and clear
 test('staff menu permissions are respected and a missing role never falls back to parent', async () => {
   const h = harness('index', ['education'], []); h.p.onLoad(); await h.p.applyLoginRole()
   // Attendance review is role-authorized, like the existing miniapp check-in review; finance still requires menu permissions.
-  assert.deepEqual(Array.from(h.p.data.quickActions, a => a.route), ['/pages/sign-review/sign-review', '/pages/admin-schedule/admin-schedule', '/pages/admin-room-assign/admin-room-assign', '/pages/attendance-roster/attendance-roster'])
+  assert.deepEqual(Array.from(h.p.data.quickActions, a => a.route), ['/pages/sign-review/sign-review', '/pages/admin-schedule/admin-schedule', '/pages/admin-room-assign/admin-room-assign', '/pages/attendance-roster/attendance-roster', '/pages/admin-passwords/admin-passwords'])
   h.state.roles = []; await h.p.applyLoginRole()
   assert.equal(h.p.data.currentRole, ''); assert.equal(h.p.data.roles.length, 0)
   assert.equal(h.calls.some(o => o.url.startsWith('/miniapp/parent')), false)
   h.p.onUnload()
 })
-test('account login reuses the existing API, accepts an assigned education account and never stores a password', async () => {
-  const h = harness('register', ['education'], ['system:tuition:list'], o => o.url === '/login' ? { token: 'account-token' } : undefined)
-  h.p._unloaded = false; h.p.setData({ username: 'office', password: 'test-only-password', code: '1234', uuid: 'captcha-1' })
+test('independent miniapp password login accepts an assigned education account and never stores a password', async () => {
+  const h = harness('register', ['education'], ['system:tuition:list'], o => o.url === '/miniapp/auth/password-login' ? { token: 'account-token' } : undefined)
+  h.p._unloaded = false; h.p.setData({ phone: '13900000044', phonePassword: '12341234', privacyAgreed: true })
   await h.p.handleAccountLogin()
-  const login = h.calls.find(o => o.url === '/login')
-  assert.deepEqual(login.data, { username: 'office', password: 'test-only-password', code: '1234', uuid: 'captcha-1' })
-  assert.equal(h.store.get('token'), 'account-token'); assert.equal(h.p.data.password, '')
-  assert.equal(JSON.stringify(Array.from(h.store)).includes('test-only-password'), false)
+  const login = h.calls.find(o => o.url === '/miniapp/auth/password-login')
+  assert.deepEqual(login.data, { phone: '13900000044', password: '12341234' })
+  assert.equal(h.store.get('token'), 'account-token'); assert.equal(h.p.data.phonePassword, '')
+  assert.equal(JSON.stringify(Array.from(h.store)).includes('12341234'), false)
+  assert.equal(h.calls.some(o => o.url === '/login'), false)
   assert.ok(h.navigations.includes('/pages/index/index'))
 })
 test('real-device login never probes or displays the simulated identity selector', async () => {
@@ -168,8 +169,8 @@ test('real-device login never probes or displays the simulated identity selector
   assert.equal(h.calls.length, 0)
 })
 test('account without an assigned workspace cannot replace the current session', async () => {
-  const h = harness('register', [], [], o => o.url === '/login' ? { token: 'unassigned' } : undefined)
-  h.p._unloaded = false; h.p.setData({ username: 'unassigned', password: 'test-only-password' })
+  const h = harness('register', [], [], o => o.url === '/miniapp/auth/password-login' ? { token: 'unassigned' } : undefined)
+  h.p._unloaded = false; h.p.setData({ phone: '13900000044', phonePassword: '12341234', privacyAgreed: true })
   await h.p.handleAccountLogin()
   assert.equal(h.store.get('token'), 'original-token'); assert.match(h.p.data.loginError, /角色/)
 })
