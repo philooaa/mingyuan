@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="section">
     <view class="section-head">
@@ -49,7 +50,7 @@
     <view wx:if="{{batchPreview}}" class="preview">
       <view class="preview-head">共 {{batchPreview.total}} 门课程将被改价</view>
       <view class="preview-row" wx:for="{{batchPreview.rows}}" wx:key="scheduleId">
-        <view class="preview-name">{{item.courseClassName}}</view>
+        <view class="preview-name">{{item.courseClassName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view>
         <view class="preview-meta">{{item.lessonCount}} 课次 · 当前 {{item.unitPrice}} 元/节 · 总价 {{item.tuitionPrice}} 元</view>
       </view>
       <view wx:if="{{batchPreview.total > batchPreview.rows.length}}" class="preview-more">仅显示前 {{batchPreview.rows.length}} 门</view>

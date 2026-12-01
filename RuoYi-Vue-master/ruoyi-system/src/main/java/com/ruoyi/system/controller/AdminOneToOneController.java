@@ -26,7 +26,9 @@ public class AdminOneToOneController extends BaseController {
     @Autowired private EduCourseScheduleMapper mapper;
     @Autowired private ShopRepository db;
 
-    public static class Draft extends TeacherOneToOneDraft { public Long teacherId; }
+    public static class Draft extends TeacherOneToOneDraft { public Long teacherId; public Integer lessonCount; }
+    public record AppendLessons(LocalDate expectedEndDate, Integer lessonCount) {}
+    public record RegisterStudent(Long accountId, List<LocalDate> dates, String settlementMethod) {}
     public static class Decision { public String action; public String reason; }
 
     @GetMapping("/profile")
@@ -50,11 +52,24 @@ public class AdminOneToOneController extends BaseController {
             var row=new LinkedHashMap<String,Object>();
             row.put("scheduleId",s.getScheduleId());row.put("teacherId",s.getTeacherId());row.put("teacherName",s.getTeacherName());
             row.put("courseClassName",s.getCourseClassName());row.put("gradeName",s.getGradeName());row.put("subjectName",s.getSubjectName());
-            row.put("unitPrice",s.getUnitPrice());
+            row.put("courseYear",s.getCourseYear());row.put("termName",s.getTermName());row.put("periodName",s.getPeriodName());
+            row.put("classPattern",s.getClassPattern());row.put("unitPrice",s.getUnitPrice());
             row.put("lessonHours",s.getLessonHours());row.put("lessonHoursManual",s.getLessonHoursManual());
             row.put("startDate",ScheduleCalendar.date(s.getStartDate()));row.put("endDate",ScheduleCalendar.date(s.getEndDate()));
             row.put("timeSlot",s.getTimeSlot());row.put("status",s.getStatus());row.put("recruitStatus",s.getRecruitStatus());
-            row.put("dates",single.dates(s));row.put("singleBookings",single.bookings(s.getScheduleId()));
+            var dates = single.dates(s);
+            var bookings = single.bookings(s.getScheduleId());
+            row.put("dates",dates);row.put("singleBookings",bookings);
+            var occupied = bookings.stream().map(b->ScheduleCalendar.date(b.get("classDate"))).collect(java.util.stream.Collectors.toSet());
+            var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
+            row.put("registrationDates", "0".equals(s.getStatus()) && "0".equals(s.getRecruitStatus()) && s.getStartTime()!=null
+                ? dates.stream().filter(date->date.atTime(s.getStartTime()).isAfter(now) && !occupied.contains(date)).toList()
+                : List.of());
+            var first=ScheduleCalendar.date(s.getStartDate());var last=ScheduleCalendar.date(s.getEndDate());
+            if (first!=null && last!=null && s.getStartTime()!=null && "WEEKLY".equals(s.getClassPattern())) {
+                row.put("plannedLessonCount",java.time.temporal.ChronoUnit.WEEKS.between(first,last)+1);
+                row.put("canAppendLessons","0".equals(s.getStatus()) && last.plusWeeks(1).atTime(s.getStartTime()).isAfter(now));
+            }
             boolean active=!db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND del_flag='0' AND COALESCE(enrollment_status,'') NOT IN ('2','3','已取消','已拒绝','老师已拒绝')",s.getScheduleId()).isEmpty();
             boolean history=!db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date IS NOT NULL UNION ALL SELECT sign_in_id FROM edu_class_sign_in WHERE schedule_id=?",s.getScheduleId(),s.getScheduleId()).isEmpty();
             row.put("canEdit",!active && !history);row.put("canWithdraw",!active && "0".equals(s.getStatus()));
@@ -68,22 +83,41 @@ public class AdminOneToOneController extends BaseController {
         if(!"2".equals(s.getClassMode()))throw new ServiceException("请选择一对一课程");
         return s;
     }
-    private EduCourseSchedule build(Draft body) {
+    private EduCourseSchedule build(Draft body, int maxLessons) {
         if(body==null || body.teacherId==null)throw new ServiceException("请选择教师账号");
         var s=body.toSchedule(single.subject(body.teacherId),availability.slot(body.timeSlot));s.setTeacherId(body.teacherId);
+        int count=body.lessonCount==null ? 1 : body.lessonCount;
+        if (count<1 || count>maxLessons) throw new ServiceException("讲数须为1至" + maxLessons + "讲");
+        s.setEndDate(java.sql.Date.valueOf(body.startDate.plusWeeks(count-1L)));
         return s;
     }
     @PostMapping("/courses")
     @Log(title="管理员发布一对一",businessType=BusinessType.INSERT)
     public AjaxResult publish(@RequestBody Draft body) {
-        var s=build(body);schedules.insertEduCourseSchedule(s);return success(s.getScheduleId());
+        var s=build(body,52);schedules.insertEduCourseSchedule(s);return success(s.getScheduleId());
+    }
+    @PostMapping("/courses/{id}/lessons")
+    @Log(title="一对一追加课次",businessType=BusinessType.INSERT)
+    public AjaxResult appendLessons(@PathVariable long id,@RequestBody AppendLessons body) {
+        return toAjax(schedules.appendSingleLessons(id, body.expectedEndDate(), body.lessonCount()));
+    }
+
+    @GetMapping("/student-options")
+    public AjaxResult students(@RequestParam String keyword) {
+        return success(single.adminStudentOptions(keyword));
+    }
+
+    @PostMapping("/courses/{id}/bookings")
+    @Log(title="一对一登记学员",businessType=BusinessType.INSERT,isSaveRequestData=false)
+    public AjaxResult register(@PathVariable long id,@RequestBody RegisterStudent body) {
+        return success(Map.of("registered",single.adminEnroll(id, body.accountId(), body.dates(), body.settlementMethod())));
     }
     @PutMapping("/courses/{id}")
     @Log(title="管理员调整一对一",businessType=BusinessType.UPDATE)
     public AjaxResult edit(@PathVariable Long id,@RequestBody Draft body) {
         var before=course(id);
         if(body==null || !Objects.equals(before.getTeacherId(),body.teacherId))throw new ServiceException("更换教师须先撤回原课程，再重新发布");
-        var s=build(body);s.setScheduleId(id);return toAjax(schedules.updateEduCourseSchedule(s));
+        var s=build(body,523);s.setScheduleId(id);return toAjax(schedules.updateEduCourseSchedule(s));
     }
     @PostMapping("/courses/{id}/withdraw")
     @Log(title="管理员撤回一对一",businessType=BusinessType.UPDATE)

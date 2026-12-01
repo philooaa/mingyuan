@@ -374,7 +374,7 @@
               <div class="cal-item-time">{{ it.timeSlot || '未填时段' }}</div>
               <div class="cal-item-body">
                 <div class="cal-item-name">
-                  <span v-if="it.termName || it.periodName" class="cal-item-term">{{ it.termName }}{{ it.periodName }}</span>
+                  <span v-if="$courseDisplay(it, cal.picked)" class="cal-item-term">{{ $courseDisplay(it, cal.picked) }}</span>
                   {{ it.gradeName }}{{ it.subjectName }}{{ it.classType }}
                 </div>
                 <div class="cal-item-sub">
@@ -399,8 +399,7 @@
     <el-dialog title="课次（按具体日期）" :visible.sync="occ.open" width="760px" top="8vh" append-to-body :close-on-click-modal="false">
       <div v-loading="occ.loading" style="min-height:140px">
         <div class="occ-head">
-          <el-tag size="small">{{ occ.termName || '—' }}</el-tag>
-          <el-tag size="small" type="success">{{ occ.periodName || '—' }}</el-tag>
+          <el-tag size="small">{{ $courseDisplay(occ.schedule) || '—' }}</el-tag>
           <span class="occ-title">{{ occ.courseClassName || '课程' }}</span>
           <span v-if="occ.startDate" class="occ-tip">
             {{ occ.startDate }} ~ {{ occ.endDate }}，
@@ -528,6 +527,7 @@ export default {
         loading: false,
         scheduleId: null,
         courseClassName: '',
+        schedule: null,
         termName: '',
         periodName: '',
         classPattern: '',
@@ -1012,6 +1012,7 @@ export default {
       this.occ.scheduleId = sch.scheduleId
       this.occ.courseClassName = sch.courseClassName || ''
       this.occ.termName = sch.termName || ''
+      this.occ.schedule = sch
       this.occ.periodName = sch.periodName || ''
       this.occ.items = []
       try {

@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
     <view class="header-title">课程报名</view>
@@ -68,7 +69,7 @@
         <view class="single-course-heading" data-id="{{item.scheduleId}}" bindtap="toggleCourseDates">
           <view class="course-name">{{item.courseClassName}}</view>
           <view class="meta">{{item.gradeText}} · {{item.subjectText}} · {{item.teacherName || '教师待配置'}}</view>
-          <view class="ui-time">{{item.periodName}} {{item.clockText}}</view>
+          <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="ui-time">{{item.clockText}}</view>
           <view class="meta">{{item.dateRangeText}}</view><view class="meta">{{item.placeText}}</view>
           <view class="meta price-text" wx:if="{{item.priceText}}">{{item.priceText}}</view>
           <view class="date-toggle">可报名{{item.availableLessonCount}}个日期 · {{item.expanded ? '收起日期' : '选择日期'}}　{{item.expanded ? '⌃' : '⌄'}}</view>
@@ -81,7 +82,7 @@
       <view class="card-main">
         <view class="course-name">{{item.courseClassName}}</view>
         <view class="meta">{{item.gradeText}} · {{item.subjectText}} · {{item.teacherName || '教师待配置'}}</view>
-        <view class="ui-time">{{item.timeText}}</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="ui-time">{{item.timeText}}</view>
         <view class="meta">{{item.placeText}}</view>
         <view class="meta price-text">{{item.priceText}}</view>
       </view>
@@ -103,7 +104,7 @@
         <view class="course-name">{{item.courseClassName}}</view>
         <view class="meta">{{item.studentName}} · {{item.gradeText}} · {{item.subjectText}}</view>
         <view class="meta">授课教师：{{item.teacherName || '教师待配置'}}</view>
-        <view class="meta">{{item.timeText}}</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="meta">{{item.timeText}}</view>
         <view class="meta" wx:if="{{item.classDate}}">{{item.settlementText}}<text wx:if="{{item.settlementMethod !== 'P'}}"> · {{item.paymentText}}</text><text wx:if="{{item.lessonCompletedTime}}"> · 已完成</text></view>
       </view>
       <view><view class="done">{{item.statusText}}</view>
@@ -134,7 +135,7 @@
           <view class="cart-item-main">
             <view class="course-name">{{item.courseClassName}}</view>
             <view class="meta">{{item.gradeText}} · {{item.subjectText}} · {{item.teacherName}}</view>
-            <view class="meta">{{item.timeText}} · {{item.placeText}}</view>
+            <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="meta">{{item.timeText}} · {{item.placeText}}</view>
             <view class="meta">{{item.unitPrice}} 元/节 × {{item.lessonCount}} 节</view>
           </view>
           <view class="cart-item-side">
@@ -147,7 +148,7 @@
       <view class="meta">一个购物车生成一个订单。提交后由教务核价，核价完成后请按教务安排线下支付。</view>
     </block>
     <block wx:else>
-      <view class="sheet-course">{{selectedSchedule.courseClassName}}</view>
+      <view class="sheet-course">{{selectedSchedule.courseClassName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(selectedSchedule)}}">{{courseMeta.label(selectedSchedule)}}</view>
       <view class="sheet-meta">授课教师：{{selectedSchedule.teacherName || '教师待配置'}}</view>
       <view class="sheet-meta">{{selectedSchedule.timeText}}</view>
       <view class="sheet-meta">{{selectedSchedule.placeText}}</view>

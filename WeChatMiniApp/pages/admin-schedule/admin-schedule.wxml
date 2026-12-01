@@ -1,18 +1,19 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="card"><view class="heading">课程排课</view><view class="muted">教务、管理员统一安排课程。先选校区，教室稍后分配。</view>
     <view class="search"><input value="{{keyword}}" bindinput="inputSearch" bindconfirm="search" placeholder="搜索课程名称" confirm-type="search"/><button size="mini" bindtap="search" disabled="{{loading || saving}}">搜索</button></view>
-    <button class="primary" bindtap="add" disabled="{{!ready || loading || saving}}">新增课程排课</button>
+    <button class="primary" bindtap="chooseNewCourse" disabled="{{!ready || loading || saving}}">新增课程排课</button>
   </view>
   <view class="error" wx:if="{{error}}">{{error}}<button size="mini" bindtap="load">重新加载</button></view>
   <view class="card" wx:for="{{list}}" wx:key="scheduleId">
     <view class="title">{{item.courseClassName}}</view><view class="muted">{{item.gradeName}} · {{item.subjectName}} · {{item.teacherName}}</view>
     <view>{{item.campusName || '校区待核对'}} · {{item.classroomId ? '已分配教室' : '待分配教室'}}</view>
-    <view>{{item.termName}} · {{item.periodName}} · {{item.timeSlot}}</view>
+    <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view>{{item.timeSlot}}</view>
     <view class="muted">每课次：{{item.lessonHours == null ? '待配置' : item.lessonHours + ' 小时'}}</view>
     <view class="muted">{{item.startDate || '日期待排'}}{{item.endDate ? ' 至 ' + item.endDate : ''}}</view>
     <view class="muted" wx:if="{{item.classPattern === 'CUSTOM_DATES'}}">排课规则：{{item.scheduleRuleName || '自定义日期'}} · {{item.customDates.length}} 次计划课</view>
     <view class="muted">{{item.classMode === '2' ? '一对一' : '班课'}} · {{item.status === '1' ? '已停用' : '正常'}} · {{item.recruitStatus === '0' ? '开放报名' : '停止招生'}}</view>
-    <view class="actions"><button size="mini" data-id="{{item.scheduleId}}" bindtap="edit" disabled="{{!ready || loading || saving}}">修改排课</button><button size="mini" data-id="{{item.scheduleId}}" bindtap="remove" disabled="{{!ready || loading || saving}}">删除课程</button></view>
+    <view class="actions"><button size="mini" wx:if="{{manageSingle && item.classMode === '2'}}" data-teacher="{{item.teacherId}}" bindtap="openSingle" disabled="{{!ready || loading || saving}}">一对一管理</button><button size="mini" data-id="{{item.scheduleId}}" bindtap="edit" disabled="{{!ready || loading || saving}}">修改排课</button><button size="mini" data-id="{{item.scheduleId}}" bindtap="remove" disabled="{{!ready || loading || saving}}">删除课程</button></view>
   </view>
   <view class="muted empty" wx:if="{{!loading && !error && !list.length}}">暂无排课</view>
   <view class="pager"><button size="mini" bindtap="previous" disabled="{{pageNum <= 1 || loading || saving}}">上一页</button><text>第 {{pageNum}} 页 · 共 {{total}} 条</text><button size="mini" bindtap="next" disabled="{{pageNum * pageSize >= total || loading || saving}}">下一页</button></view>
@@ -24,7 +25,9 @@
         <view class="muted">本页不分配教室。{{form.classroomId ? '此课程已有教室，校区由教室分配功能调整。' : '保存后家长即可按招生状态报名。'}}</view>
         <view class="label">课程名称 *</view><view class="search"><input value="{{form.courseClassName}}" data-key="courseClassName" bindinput="input" maxlength="100" disabled="{{saving}}" placeholder="请输入课程名称"/><button size="mini" bindtap="recognizeName" loading="{{recognizing}}" disabled="{{saving || recognizing}}">识别</button></view>
         <view class="label">课程年份 *</view><input type="number" value="{{form.courseYear}}" data-key="courseYear" bindinput="input" maxlength="4" disabled="{{saving}}"/>
-        <view class="label">授课形式 *</view><picker range="{{modes}}" range-key="label" data-key="classMode" bindchange="choose" disabled="{{saving}}"><view class="field">{{form.classMode === '2' ? '一对一' : '班课'}} ▾</view></picker>
+        <block wx:if="{{!manageSingle || form.scheduleId}}">
+          <view class="label">授课形式 *</view><picker range="{{modes}}" range-key="label" data-key="classMode" bindchange="choose" disabled="{{saving}}"><view class="field">{{form.classMode === '2' ? '一对一' : '班课'}} ▾</view></picker>
+        </block>
         <block wx:for="{{fields}}" wx:key="key" wx:for-item="field">
           <block wx:if="{{field.key === 'periodName'}}">
             <view class="label">上课模式</view>

@@ -54,7 +54,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- 教师的排课列表（含最近一次签到汇总） -->
     <select id="selectScheduleListForTeacher" resultMap="EduClassSignInJoinResult">
-        select s.schedule_id, s.course_class_name, s.grade_name, s.subject_name, s.period_name, s.time_slot,
+        select s.schedule_id, s.course_class_name, s.grade_name, s.subject_name, s.course_year, s.term_name, s.period_name, s.time_slot,
                s.teacher_name, c.classroom_name, c.campus_name,
                (select max(r.class_date) from edu_class_sign_in r
                  where r.schedule_id = s.schedule_id and r.del_flag = '0') as last_sign_date,
@@ -119,6 +119,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                r.review2_admin_id, r.review2_admin_name, r.review2_images, r.review2_time,
                r.del_flag, r.create_by, r.create_time, r.remark,
                coalesce(l.course_name,c.course_class_name) as course_class_name, c.grade_name, c.subject_name, c.period_name,
+               coalesce(l.course_year,c.course_year) course_year, coalesce(l.term_name,c.term_name) term_name,
                case when l.start_time is not null and l.end_time is not null then concat(time_format(l.start_time,'%H:%i'),'-',time_format(l.end_time,'%H:%i')) else c.time_slot end as time_slot,
                coalesce(t.user_name,c.teacher_name) as teacher_name,
                cc.classroom_name, cc.campus_name

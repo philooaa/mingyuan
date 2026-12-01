@@ -118,8 +118,8 @@
         <el-table-column label="课程" prop="courseClassName" min-width="200" show-overflow-tooltip />
         <el-table-column label="年级" prop="gradeName" width="90" />
         <el-table-column label="学科" prop="subjectName" width="90" />
-        <el-table-column label="学期 / 期次" width="140">
-          <template slot-scope="scope">{{ scope.row.termName }} · {{ scope.row.periodName }}</template>
+        <el-table-column label="课程要素" width="140">
+          <template slot-scope="scope">{{ $courseDisplay(scope.row) || '—' }}</template>
         </el-table-column>
         <el-table-column label="系统课次数" width="100" align="center"><template slot-scope="scope">{{ scope.row.systemLessonCount == null ? '待配置' : scope.row.systemLessonCount }}</template></el-table-column>
         <el-table-column label="计费课次数" width="160" align="center">

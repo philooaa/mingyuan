@@ -38,7 +38,8 @@ public class ScheduleAvailabilityService {
     }
     public void validateSingle(EduCourseSchedule s) {
         LocalDate date = ScheduleCalendar.date(s.getStartDate());
-        require(date != null && date.equals(ScheduleCalendar.date(s.getEndDate())),"新建一对一仅支持指定日期的一节课");
+        LocalDate end = ScheduleCalendar.date(s.getEndDate());
+        require(date != null && end != null && !end.isBefore(date) && date.getDayOfWeek()==end.getDayOfWeek(),"一对一首讲与末讲须在同一星期几");
         require(s.getClassroomId() != null || (s.getCampusName()!=null && !s.getCampusName().isBlank()),"请选择一对一上课校区");
         Slot slot = slot(s.getTimeSlot());
         require(slot.start().equals(s.getStartTime()) && slot.end().equals(s.getEndTime()),"上课时间必须与固定班课时段一致");

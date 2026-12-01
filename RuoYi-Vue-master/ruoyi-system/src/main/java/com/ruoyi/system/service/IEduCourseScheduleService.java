@@ -54,6 +54,8 @@ public interface IEduCourseScheduleService
     /** 仅教务或管理员在明确确认后可跳过报名保护。 */
     public int updateEduCourseSchedule(EduCourseSchedule input, boolean force);
 
+    int appendSingleLessons(long scheduleId, java.time.LocalDate expectedEndDate, Integer lessonCount);
+
     /** 逻辑删除并保留报名、财务等历史关联。 */
     public int removeConfirmedSchedule(Long id);
     /** 用户明确确认后的批量逻辑删除，整个批次统一提交。 */

@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
     <view class="header-title">学生出勤</view>
@@ -12,7 +13,7 @@
           <view class="badge {{item.reviewClass}}" wx:if="{{item.reviewText}}">{{item.reviewText}}</view>
         </view>
         <view class="meta">
-          <text class="tag" wx:if="{{item.periodName}}">{{item.periodName}}</text>
+          <text class="tag" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</text>
         </view>
         <view class="ui-time">{{item.timeSlot || '上课时间待配置'}}</view>
         <view class="room" wx:if="{{item.room}}">{{item.room}}</view>

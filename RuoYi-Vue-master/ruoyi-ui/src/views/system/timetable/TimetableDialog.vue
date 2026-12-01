@@ -11,8 +11,7 @@
       <!-- 归属学期 / 期次（由课表筛选条件决定，只读展示） -->
       <div class="dim-readonly">
         <span class="dim-label">归属：</span>
-        <el-tag size="small">{{ form.termName || '—' }}</el-tag>
-        <el-tag size="small" type="success">{{ form.periodName || '—' }}</el-tag>
+        <el-tag size="small">{{ $courseDisplay(form) || '—' }}</el-tag>
         <span class="dim-tip">学期跟随课表筛选条件；上课模式及星期或期次可在下方修改</span>
       </div>
 

@@ -58,13 +58,14 @@ Page({
     const current = () => !this._unloaded && version === this._loadVersion &&
       this.data.classDate === classDate && wx.getStorageSync('token') === token
     this.closeGuest()
-    this.setData({ outgoing: [], loading: true, ready: false, rows: [], stats: null, review: null, locked: false })
+    this.setData({ outgoing: [], courseDetails: null, loading: true, ready: false, rows: [], stats: null, review: null, locked: false })
     try {
       if (lessonId) {
         const {data:lesson}=await request({url:'/miniapp/attendance/teacher-lesson',data:{scheduleId,lessonId}})
         if (!current()) return
         classDate=lesson.classDate
         this.setData({classDate,lessonNo:lesson.lessonNo,course:lesson.courseName || this.data.course,
+          courseDetails:{courseYear:lesson.courseYear,termName:lesson.termName,periodName:lesson.periodName},
           upcoming:lesson.upcoming,timeText:[lesson.startTime,lesson.endTime].filter(Boolean).map(value=>String(value).slice(0,5)).join('–')})
       }
       const detail = await request({
@@ -75,6 +76,10 @@ Page({
       const data = detail.data || {}
       const review = data.review || {}
       const details = data.details || []
+      if (!lessonId && details.length) {
+        const { courseYear, termName, periodName } = details[0]
+        this.setData({ courseDetails: { courseYear, termName, periodName } })
+      }
       const stage = data.reviewStage || review.reviewStage
       const reviewed = stage ? !['NEW','RETURNED'].includes(stage) : String(review.reviewStatus) === '1' || !!review.review1AdminId || !!review.review2AdminId
       const approvedLeave = new Set((reviewed ? [] : data.approvedLeaveEnrollmentIds || []).map(String))

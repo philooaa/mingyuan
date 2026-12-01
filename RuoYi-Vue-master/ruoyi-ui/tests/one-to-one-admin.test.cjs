@@ -4,6 +4,30 @@ const Vue = require('vue'), compiler = require('vue-template-compiler')
 Vue.config.silent = true
 const filename = path.resolve(__dirname, '../src/views/system/schedule/OneToOneManager.vue')
 const cell = { date: '2028-10-23', timeSlot: '8:00-10:00', startTime: '08:00', endTime: '10:00', canPublish: true, classrooms: [{ classroomId: '4', classroomName: '一教室', campusName: '校区' }] }
+test('schedule creation opens the selected course flow under the existing one-to-one permission', () => {
+  const sfc = compiler.parseComponent(fs.readFileSync(path.resolve(__dirname, '../src/views/system/schedule/index.vue'), 'utf8'))
+  assert.deepEqual(compiler.compile(sfc.template.content).errors, [])
+  assert.match(sfc.template.content, /<el-dropdown-item command="class">班课<\/el-dropdown-item>/)
+  assert.match(sfc.template.content, /<el-dropdown-item command="single">一对一<\/el-dropdown-item>/)
+  const context = { definition: null, ScheduleRulePicker: {}, OneToOneManager: {}, CourseLessonCountEditor: {} }
+  vm.runInNewContext(sfc.script.content.replace(/^import .*$/gm, '').replace('export default', 'definition ='), context)
+  const { handleAdd, openSingle } = context.definition.methods
+  const calls = []
+  const p = {
+    dims: { isAdmin: true }, form: { classMode: '1' }, reset: () => calls.push('class'),
+    $modal: { msgError: () => calls.push('denied') },
+    $refs: { oneToOne: { open: (_, tab) => calls.push(tab) } },
+    openSingle
+  }
+  handleAdd.call(p, 'single')
+  assert.deepEqual(calls, ['slots'])
+  handleAdd.call(p, 'class')
+  assert.equal(p.open, true)
+  p.dims.isAdmin = false
+  handleAdd.call(p, 'single')
+  assert.deepEqual(calls, ['slots', 'class', 'denied'])
+})
+
 function page(api = {}) {
   assert.ok(fs.existsSync(filename), '缺少现有页面共用的管理员一对一窗口')
   const sfc = compiler.parseComponent(fs.readFileSync(filename, 'utf8'))
@@ -38,6 +62,30 @@ test('unavailable slot or room cannot be submitted even if old draft fields rema
   await p.save(); assert.equal(writes, 0)
   p.form.classroomId = '4'; p.cells = [{ ...cell, canPublish: false }]
   await p.save(); assert.equal(writes, 0)
+})
+test('multiple lectures use the same published course and registration selects free dates', async () => {
+  const requests = []
+  const p = page({
+    publishSingle: async data => requests.push(['publish', data]),
+    appendSingleLessons: async (id, data) => requests.push([id, data]),
+    registerSingleStudent: async (id, data) => requests.push([id, data])
+  })
+  p.refresh = async () => {}
+  p.today = () => '2028-10-22'
+  p.pickCell(cell)
+  Object.assign(p.form, { gradeName: '五年级', courseClassName: '数学提升', classroomId: '4', lessonCount: 2 })
+  await p.save()
+  assert.equal(requests[0][1].lessonCount, 2)
+  const row = { scheduleId: '15', endDate: '2028-10-30', dates: ['2028-10-23', '2028-10-30'], registrationDates: ['2028-10-30'] }
+  p.openCourseAction(row, 'append')
+  p.courseAction.lessonCount = 3
+  await p.saveCourseAction()
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[1])), ['15', { expectedEndDate: '2028-10-30', lessonCount: 3 }])
+  p.openCourseAction(row, 'register')
+  assert.deepEqual(Array.from(p.courseAction.availableDates), ['2028-10-30'])
+  Object.assign(p.courseAction, { accountId: '900', dates: ['2028-10-30'] })
+  await p.saveCourseAction()
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[2])), ['15', { accountId: '900', dates: ['2028-10-30'], settlementMethod: 'C' }])
 })
 test('teacher change clears the previous edit and selectable slot before loading', async () => {
   const p = page(); p.refresh = async () => {}

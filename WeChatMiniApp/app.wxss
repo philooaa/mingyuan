@@ -18,3 +18,5 @@ input {
   min-width: 0;
   line-height: normal;
 }
+
+.course-meta-line { margin: 4rpx 0; color: #405d84; font-size: 24rpx; line-height: 1.5; }

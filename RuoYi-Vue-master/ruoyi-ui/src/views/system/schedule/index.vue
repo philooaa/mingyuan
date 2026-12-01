@@ -96,16 +96,17 @@
     </el-form>
 
     <el-row :gutter="10" class="mb8">
-      <el-col :span="1.5"><el-button type="primary" plain icon="el-icon-date" size="mini" v-hasRole="['admin']" @click="openSingle()">一对一管理</el-button></el-col>
-      <el-col :span="1.5">
-        <el-button
-          type="primary"
-          plain
-          icon="el-icon-plus"
-          size="mini"
-          @click="handleAdd"
-          v-hasPermi="['system:schedule:add']"
-        >新增</el-button>
+      <el-col :span="1.5" v-hasPermi="['system:schedule:add']">
+        <el-dropdown v-if="dims.isAdmin" trigger="click" @command="handleAdd">
+          <el-button type="primary" plain icon="el-icon-plus" size="mini">
+            新增<i class="el-icon-arrow-down el-icon--right"></i>
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="class">班课</el-dropdown-item>
+            <el-dropdown-item command="single">一对一</el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
+        <el-button v-else type="primary" plain icon="el-icon-plus" size="mini" @click="handleAdd()">新增</el-button>
       </el-col>
       <el-col :span="1.5">
         <el-button
@@ -146,14 +147,11 @@
     <el-table v-loading="loading" :data="scheduleList" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column label="课程" prop="courseClassName" min-width="220" fixed="left"><template slot-scope="scope"><div class="edu-table-name">{{ scope.row.courseClassName || '未命名课程' }}</div><div class="edu-table-secondary">{{ scope.row.gradeName }} · {{ scope.row.subjectName }} · {{ scope.row.teacherName || '教师待配置' }}</div></template></el-table-column>
-      <el-table-column label="上课时间" min-width="180"><template slot-scope="scope"><div class="edu-table-time">{{ scope.row.startTime || '待配置' }} – {{ scope.row.endTime || '待配置' }}</div><div class="edu-table-secondary">{{ scope.row.periodName || scope.row.timeSlot || '上课日待配置' }}</div></template></el-table-column>
+      <el-table-column label="上课时间" min-width="180"><template slot-scope="scope"><div class="edu-table-time">{{ scope.row.startTime || '待配置' }} – {{ scope.row.endTime || '待配置' }}</div><div class="course-meta-line" v-if="$courseDisplay(scope.row)">{{ $courseDisplay(scope.row) }}</div></template></el-table-column>
       <el-table-column v-if="showDetailedColumns" key="detail-scheduleId" label="排课ID" align="center" prop="scheduleId" />
       <el-table-column v-if="showDetailedColumns" key="detail-scheduleCode" label="排课编码" align="center" prop="scheduleCode" />
       <el-table-column v-if="showDetailedColumns" key="detail-classroomId" label="教室ID" align="center" prop="classroomId" />
       <el-table-column label="自定义上课地点" align="center" prop="lessonLocation" min-width="160" />
-      <el-table-column v-if="showDetailedColumns" key="detail-courseYear" label="课程年份" align="center" prop="courseYear" />
-      <el-table-column v-if="showDetailedColumns" key="detail-termName" label="季度" align="center" prop="termName" />
-      <el-table-column v-if="showDetailedColumns" key="detail-periodName" label="期次或上课日" align="center" prop="periodName" />
       <el-table-column v-if="showDetailedColumns" key="detail-timeSlot" label="时段" align="center" prop="timeSlot" />
       <el-table-column v-if="showDetailedColumns" key="detail-startTime" label="开始时间" align="center" prop="startTime" width="180">
         <template slot-scope="scope">
@@ -310,7 +308,7 @@
             <el-form-item label="授课形式" prop="classMode">
               <el-select v-model="form.classMode" placeholder="请选择授课形式" :disabled="!form.scheduleId && dims.isTeacher && !dims.isAdmin">
                 <el-option label="班课" value="1" />
-                <el-option label="一对一（请使用一对一管理）" value="2" :disabled="dims.isAdmin" />
+                <el-option label="一对一" value="2" :disabled="dims.isAdmin" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -612,10 +610,11 @@ export default {
       this.multiple = !selection.length
     },
     /** 新增按钮操作 */
-    handleAdd() {
+    handleAdd(mode = 'class') {
+      if (mode === 'single') return this.openSingle({}, 'slots')
       this.reset()
       this.open = true
-      this.title = "添加课程排课"
+      this.title = this.form.classMode === '2' ? '新增一对一排课' : '新增班课排课'
     },
     /** 修改按钮操作 */
     handleUpdate(row) {
@@ -658,7 +657,7 @@ export default {
     /** 删除按钮操作 */
     handleDelete(row) {
       const selected = row.scheduleId ? [row] : this.scheduleList.filter(s => this.ids.includes(s.scheduleId))
-      if (selected.some(s => s.classMode === '2')) { this.$modal.msgWarning('一对一请在“一对一管理”中撤回，预约和考勤历史将保留'); return }
+      if (selected.some(s => s.classMode === '2')) { this.$modal.msgWarning('请点击一对一课程行的「管理」，在已发布课程中撤回'); return }
       const scheduleIds = row.scheduleId || this.ids
       this.$modal.confirm('确认删除所选课程？课程将从排课和报名列表移除，已有报名、考勤和收费历史保留，不会自动退款，请先与学员沟通。').then(function() {
         return delSchedule(scheduleIds, true)

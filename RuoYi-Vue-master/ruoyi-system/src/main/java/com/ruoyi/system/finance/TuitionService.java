@@ -540,7 +540,7 @@ public class TuitionService {
     return db.rows(
         "SELECT e.enrollment_id,e.enrollment_code,e.schedule_id,e.student_name,e.enrollment_status,"
             + "e.original_amount,e.fee_title_snapshot,s.course_class_name,s.grade_name,s.subject_name,"
-            + "s.term_name,s.period_name,s.unit_price,s.lesson_count,"
+            + "s.course_year,s.term_name,s.period_name,s.unit_price,s.lesson_count,"
             + "COALESCE(NULLIF(s.campus_name,''),c.campus_name) campus_name,c.classroom_name "
             + "FROM edu_enrollment e LEFT JOIN edu_course_schedule s ON s.schedule_id=e.schedule_id "
             + "LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id "

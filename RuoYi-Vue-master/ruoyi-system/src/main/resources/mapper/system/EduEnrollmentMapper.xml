@@ -112,6 +112,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             and not (e.billing_status='CLOSED' and coalesce(e.billing_close_reason,'') in ('删除未缴费订单','核价后72小时未支付，系统自动取消'))
             <if test="params.teacherUserId != null">
                 and s.teacher_id = #{params.teacherUserId} and s.del_flag = '0'
+                <if test="params.teacherEnrollmentId == null">
+                    and coalesce(e.enrollment_status, '') not in ('2', '已取消')
+                    and coalesce(bill.enrollment_status, '') not in ('2', '已取消')
+                </if>
             </if>
             <if test="params.teacherEnrollmentId != null">and e.enrollment_id = #{params.teacherEnrollmentId}</if>
             <if test="delFlag != null and delFlag != ''">and e.del_flag = #{delFlag}</if>
