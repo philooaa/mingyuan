@@ -103,6 +103,10 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         schedule.setCreateBy(SecurityUtils.getUsername());
         schedule.setCreateTime(DateUtils.getNowDate());
         int changed=eduCourseScheduleMapper.insertEduCourseSchedule(schedule);
+        if (changed > 0 && "2".equals(schedule.getClassMode())) {
+            requireUnadjustedSingleDates(ScheduleCalendar.dates(schedule, List.of()),
+                    availability.adjustments(schedule.getScheduleId(), true));
+        }
         if (changed>0 && ScheduleCalendar.CUSTOM_DATES.equals(schedule.getClassPattern())) saveRuleSnapshot(schedule);
         if (changed>0 && !"2".equals(schedule.getClassMode()) && schedule.getRequestedLessonCount()!=null)
             db.jdbc().update("UPDATE edu_course_schedule SET lesson_count_override=?,lesson_count_override_reason=? WHERE schedule_id=?", schedule.getRequestedLessonCount(), "新增排课时填写", schedule.getScheduleId());
@@ -134,7 +138,9 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         current.setEndDate(java.sql.Date.valueOf(newEnd));
         validate(current);
         availability.validateSingle(current);
-        require(Collections.disjoint(previousDates,ScheduleCalendar.dates(current,List.of())), "追加日期与该课程已调课的日期冲突");
+        var plannedDates = ScheduleCalendar.dates(current,List.of());
+        requireUnadjustedSingleDates(plannedDates, changes);
+        require(Collections.disjoint(previousDates,plannedDates), "追加日期与该课程已调课的日期冲突");
         availability.check(current,List.of());
         var update = new EduCourseSchedule();
         update.setScheduleId(scheduleId);
@@ -142,6 +148,13 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         update.setUpdateBy(SecurityUtils.getUsername());
         update.setUpdateTime(DateUtils.getNowDate());
         return eduCourseScheduleMapper.updateEduCourseSchedule(update);
+    }
+
+    private void requireUnadjustedSingleDates(Set<LocalDate> dates, List<Map<String,Object>> adjustments) {
+        for (var adjustment : adjustments) {
+            LocalDate date = ScheduleCalendar.date(adjustment.get("originalDate"));
+            require(date == null || !dates.contains(date), date + " 已有调课或停课记录，请核对后再排课");
+        }
     }
 
     @Override @Transactional(rollbackFor = Exception.class)

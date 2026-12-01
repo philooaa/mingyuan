@@ -160,6 +160,20 @@ class AdminOneToOneMysqlTest {
         assertThrows(ServiceException.class,()->db.transactions().execute(tx->controller.publish(draft(start.plusWeeks(2)))));
         assertEquals(2,db.transactions().execute(tx->service.adminEnroll(id,1L,List.of(end,start.plusWeeks(2)),"C")).intValue());
         assertEquals(2,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND settlement_method='C' AND pay_status='0'",Integer.class,id));
+        var cancelledDate = start.plusWeeks(3);
+        db.jdbc().update("INSERT INTO edu_schedule_adjustment(schedule_id,term_name,period_name,original_date) SELECT 0,term_name,period_name,? FROM edu_course_schedule WHERE schedule_id=?", java.sql.Date.valueOf(cancelledDate), id);
+        var blocked = new com.ruoyi.system.controller.AdminOneToOneController.AppendLessons(start.plusWeeks(2), 1);
+        var failure = assertThrows(ServiceException.class, () -> db.transactions().execute(tx -> controller.appendLessons(id, blocked)));
+        assertTrue(failure.getMessage().contains("已有调课或停课"));
+        assertEquals(start.plusWeeks(2).toString(), db.jdbc().queryForObject("SELECT CAST(end_date AS CHAR) FROM edu_course_schedule WHERE schedule_id=?", String.class, id));
+        db.jdbc().update("INSERT INTO edu_classroom(classroom_id,classroom_code,campus_name,classroom_name) VALUES(2,'TEST2','测试','第二教室')");
+        var newDraft = draft(start);
+        newDraft.teacherId = 11L;
+        newDraft.classroomId = 2L;
+        newDraft.lessonCount = 4;
+        var publishFailure = assertThrows(ServiceException.class, () -> db.transactions().execute(tx -> controller.publish(newDraft)));
+        assertTrue(publishFailure.getMessage().contains("已有调课或停课"));
+        assertEquals(0, db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_course_schedule WHERE teacher_id=11", Integer.class));
         db.jdbc().update("DELETE FROM edu_student WHERE student_id=900");
     }
     @Test void adminPublishAndEditKeepRealClassroomAndOperator(){
