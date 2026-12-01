@@ -29,7 +29,7 @@ class MiniAppPasswordMysqlTest {
             fixture.db.jdbc().update("INSERT INTO sys_user_role SELECT ?,role_id FROM sys_role WHERE role_key=?",entry.getKey(),entry.getValue());
         fixture.db.jdbc().update("UPDATE sys_user SET phonenumber=CONCAT('1390000000',user_id) WHERE user_id<10");
         webHash = SecurityUtils.encryptPassword("55555555");fixture.db.jdbc().update("UPDATE sys_user SET password=?", webHash);
-        fixture.runMigration("20261130_miniapp_password.sql");fixture.runMigration("20261130_miniapp_password.sql");
+        fixture.runMigration("20261130_miniapp_password.sql");fixture.runMigration("20261201_miniapp_password_setup_required.sql");
         service = new MiniAppPasswordService(fixture.db);
     }
     @BeforeEach void reset() { fixture.db.jdbc().update("DELETE FROM edu_miniapp_password");actor(2L); }
@@ -37,34 +37,45 @@ class MiniAppPasswordMysqlTest {
     @AfterAll void cleanup() throws Exception { fixture.cleanup(); }
     void actor(long id) {
         var user = new SysUser();user.setUserId(id);user.setUserName("test");
-        var login = new LoginUser();login.setUserId(id);login.setUser(user);
+        var login = new LoginUser();login.setUserId(id);login.setUser(user);login.setMiniappPhoneVerified(true);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
     }
     <T> T tx(Supplier<T> call) { return fixture.db.transactions().execute(status -> call.get()); }
     Map<String,Object> credential(long id) { return fixture.db.one("SELECT * FROM edu_miniapp_password WHERE user_id=?", id); }
-    @Test void existingAccountsHaveIndependentInitialPassword() {
-        assertTrue(service.matches(2L, "12341234"));assertFalse(service.matches(2L, "55555555"));
-        assertTrue((Boolean) service.status().get("needsPasswordChange"));
-        assertNotEquals("12341234", credential(2).get("passwordHash"));assertEquals(webHash, fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
-        assertFalse(SecurityUtils.matchesPassword("12341234", webHash));
+    @Test void existingAccountsHaveNoImplicitPasswordAndStatusDoesNotCreateCredentials() {
+        assertFalse(service.matches(2L, "12341234"));assertFalse(service.matches(2L,"55555555"));
+        assertEquals(false,service.status().get("passwordSet"));assertEquals(true,service.status().get("needsPasswordChange"));
+        assertEquals(true,service.status().get("canSetPassword"));
+        assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password",Long.class));
+        assertEquals(webHash, fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
     }
-    @Test void newAccountsReceiveTheSameInitialPasswordWithoutChangingWebPassword() {
+    @Test void newPhoneAccountsCannotUseAnyPasswordBeforeExplicitSetup() {
         fixture.db.jdbc().update("INSERT INTO sys_user(user_id,user_name,nick_name,status,del_flag,phonenumber,password) VALUES(9,'new-parent','新家长','0','0','13900000009',?)", webHash);
         fixture.db.jdbc().update("INSERT INTO sys_user_role VALUES(9,2)");
-        try { actor(9);assertTrue((Boolean) service.status().get("needsPasswordChange"));assertTrue(service.matches(9L, "12341234")); }
-        finally { fixture.db.jdbc().update("DELETE FROM edu_miniapp_password WHERE user_id=9");fixture.db.jdbc().update("DELETE FROM sys_user_role WHERE user_id=9");fixture.db.jdbc().update("DELETE FROM sys_user WHERE user_id=9"); }
+        try {
+            actor(9);assertEquals(false,service.status().get("passwordSet"));assertFalse(service.matches(9L,"12341234"));
+            tx(()->{service.change(null,"000012");return null;});assertTrue(service.matches(9L,"000012"));
+        } finally {fixture.db.jdbc().update("DELETE FROM edu_miniapp_password WHERE user_id=9");fixture.db.jdbc().update("DELETE FROM sys_user_role WHERE user_id=9");fixture.db.jdbc().update("DELETE FROM sys_user WHERE user_id=9");}
+    }
+    @Test void firstSetupRejectsUnverifiedPasswordWebAndLegacySessions() {
+        for(Boolean verified:Arrays.asList(null,false)) {
+            SecurityUtils.getLoginUser().setMiniappPhoneVerified(verified);
+            assertEquals(false,service.status().get("canSetPassword"));
+            assertThrows(ServiceException.class,()->tx(()->{service.change(null,"654321");return null;}));
+        }
+        assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password",Long.class));
     }
     @Test void selfChangePreservesLeadingZerosAndStopsFutureReminders() {
-        tx(() -> { service.change("12341234", "000012");return null; });
+        tx(() -> { service.change(null, "000012");return null; });
         assertTrue(service.matches(2L, "000012"));assertFalse(service.matches(2L, "12341234"));
         assertEquals(false, service.status().get("needsPasswordChange"));assertEquals(false, service.status().get("needsPasswordChange"));
         assertEquals(webHash, fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
     }
     @Test void wrongOldPasswordOrInvalidNewPasswordCannotChangeCredentials() {
-        service.initialize(2L);var before = credential(2);
-        assertThrows(ServiceException.class, () -> tx(() -> { service.change("888888", "654321");return null; }));
-        for (String invalid : List.of("12345", "abcdef", "１２３４５６", "123 456", "1".repeat(73), "12341234"))
-            assertThrows(ServiceException.class, () -> tx(() -> { service.change("12341234", invalid);return null; }));
+        tx(()->{service.change(null,"654321");return null;});var before = credential(2);
+        assertThrows(ServiceException.class, () -> tx(() -> { service.change("888888", "111222");return null; }));
+        for (String invalid : List.of("12345", "abcdef", "１２３４５６", "123 456", "1".repeat(73)))
+            assertThrows(ServiceException.class, () -> tx(() -> { service.change("654321", invalid);return null; }));
         assertEquals(before, credential(2));
     }
     @Test void parentsAndTeachersCannotManageOtherUsers() {
@@ -77,11 +88,11 @@ class MiniAppPasswordMysqlTest {
             tx(() -> { service.reset(2L, "654321");return null; });assertTrue(service.matches(2L,"654321"));
             assertEquals(webHash, fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
         }
-        actor(2);assertEquals(true,service.status().get("needsPasswordChange"));
+        actor(2);SecurityUtils.getLoginUser().setMiniappPhoneVerified(false);assertEquals(true,service.status().get("passwordSet"));assertEquals(true,service.status().get("needsPasswordChange"));
         tx(() -> { service.change("654321","111222");return null; });assertEquals(false,service.status().get("needsPasswordChange"));
     }
-    @Test void resetToInitialPasswordRestoresReminderWithoutOverwritingWebHash() {
-        tx(() -> { service.change("12341234","654321");return null; });actor(12);
+    @Test void explicitStaffPasswordEnablesLoginAndReminderWithoutOverwritingWebHash() {
+        tx(() -> { service.change(null,"654321");return null; });actor(12);
         tx(() -> { service.reset(2L,"12341234");return null; });actor(2);
         assertEquals(true,service.status().get("needsPasswordChange"));assertTrue(service.matches(2L,"12341234"));
         assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
@@ -120,21 +131,21 @@ class MiniAppPasswordMysqlTest {
         assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password",Long.class));
     }
     @Test void teacherCanChangeOnlyOwnPasswordAndCannotUseManagementEvenForSelf() {
-        service.initialize(2L);var parentBefore=credential(2);actor(11);
+        tx(()->{service.change(null,"888888");return null;});var parentBefore=credential(2);actor(11);
         assertThrows(ServiceException.class,()->tx(()->{service.reset(11L,"654321");return null;}));
-        tx(()->{service.change("12341234","000012");return null;});assertTrue(service.matches(11L,"000012"));
+        tx(()->{service.change(null,"000012");return null;});assertTrue(service.matches(11L,"000012"));
         assertEquals(false,service.status().get("needsPasswordChange"));assertEquals(parentBefore,credential(2));
         assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=11").get("password"));
     }
     @Test void disabledAccountsRemainDisabledAndCannotChangeOwnPassword() {
         actor(14);assertThrows(ServiceException.class, service::status);
-        assertThrows(ServiceException.class, () -> tx(() -> { service.change("12341234","654321");return null; }));
+        assertThrows(ServiceException.class, () -> tx(() -> { service.change(null,"654321");return null; }));
         actor(12);tx(() -> { service.reset(14L,"654321");return null; });
         assertEquals("1",fixture.db.one("SELECT status FROM sys_user WHERE user_id=14").get("status"));
     }
     @Test void migrationIsRepeatableAndNeverResetsAnAlreadyChangedPassword() throws Exception {
-        tx(() -> { service.change("12341234","654321");return null; });var before = credential(2);
-        fixture.runMigration("20261130_miniapp_password.sql");assertEquals(before,credential(2));
+        tx(() -> { service.change(null,"654321");return null; });var before = credential(2);
+        fixture.runMigration("20261130_miniapp_password.sql");fixture.runMigration("20261201_miniapp_password_setup_required.sql");fixture.runMigration("20261201_miniapp_password_setup_required.sql");assertEquals(before,credential(2));
         assertTrue(service.matches(2L,"654321"));assertEquals(webHash,fixture.db.one("SELECT password FROM sys_user WHERE user_id=2").get("password"));
     }
     @Test void staffSearchIsPagedAndDoesNotExposePasswordsOrSuperAdmin() {
@@ -143,11 +154,29 @@ class MiniAppPasswordMysqlTest {
         var row=(Map<?,?>)rows.get(0);assertFalse(row.containsKey("password"));assertFalse(row.containsKey("passwordHash"));
         assertEquals(0L,((Number)service.users("admin",1,20).get("total")).longValue());
     }
-    @Test void concurrentInitializationCreatesOnlyOneInitialCredential() throws Exception {
+    @Test void migrationClearsEveryLegacyPasswordOnceIncludingSelfAndStaffSet() throws Exception {
+        fixture.db.jdbc().execute("ALTER TABLE edu_miniapp_password DROP COLUMN password_set");
+        fixture.db.jdbc().execute("ALTER TABLE edu_miniapp_password MODIFY password_hash VARCHAR(100) NOT NULL");
+        for(int id:List.of(1,2,3))fixture.db.jdbc().update("INSERT INTO edu_miniapp_password(user_id,password_hash,changed_at,updated_by) VALUES(?,?,?,?)",id,SecurityUtils.encryptPassword(id==1?"12341234":"654321"),id==2?new java.sql.Timestamp(System.currentTimeMillis()):null,id==3?12:null);
+        fixture.runMigration("20261201_miniapp_password_setup_required.sql");
+        for(long id:new long[]{1,2,3}){assertFalse(service.matches(id,"12341234"));assertFalse(service.matches(id,"654321"));assertNull(credential(id).get("passwordHash"));assertNull(credential(id).get("changedAt"));}
+        tx(()->{service.change(null,"000012");return null;});var before=credential(2);
+        fixture.runMigration("20261201_miniapp_password_setup_required.sql");assertEquals(before,credential(2));assertTrue(service.matches(2L,"000012"));
+        assertEquals(0L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM sys_user WHERE password<>?",Long.class,webHash));
+    }
+    @Test void concurrentFirstSetupCannotSilentlyOverwriteAnotherPassword() throws Exception {
         var pool=Executors.newFixedThreadPool(2);
-        try { var a=pool.submit(() -> service.matches(3L,"12341234"));var b=pool.submit(() -> service.matches(3L,"12341234"));
-            assertTrue(a.get(10,TimeUnit.SECONDS));assertTrue(b.get(10,TimeUnit.SECONDS));
+        try {
+            var tasks=new ArrayList<Callable<Boolean>>();
+            for(String password:List.of("111222","333444"))tasks.add(()->{
+                actor(3);
+                try {tx(()->{service.change(null,password);return null;});return true;}
+                catch(ServiceException e){return false;}
+                finally{SecurityContextHolder.clearContext();}
+            });
+            var results=pool.invokeAll(tasks);int succeeded=0;for(var result:results)if(result.get(10,TimeUnit.SECONDS))succeeded++;
+            assertEquals(1,succeeded);assertTrue(service.matches(3L,"111222") ^ service.matches(3L,"333444"));
             assertEquals(1L,fixture.db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_miniapp_password WHERE user_id=3",Long.class));
-        } finally { pool.shutdownNow(); }
+        } finally {pool.shutdownNow();}
     }
 }

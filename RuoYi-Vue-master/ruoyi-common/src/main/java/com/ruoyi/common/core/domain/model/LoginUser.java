@@ -25,6 +25,12 @@ public class LoginUser implements UserDetails
      */
     private Long userId;
 
+    /** Only set by server-side miniapp phone verification, never by client request data. */
+    private Boolean miniappPhoneVerified;
+
+    public Boolean getMiniappPhoneVerified() { return miniappPhoneVerified; }
+    public void setMiniappPhoneVerified(Boolean value) { this.miniappPhoneVerified = value; }
+
     /**
      * 部门ID
      */

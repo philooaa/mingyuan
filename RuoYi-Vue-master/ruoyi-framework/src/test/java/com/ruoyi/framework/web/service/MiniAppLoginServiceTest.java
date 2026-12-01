@@ -45,7 +45,7 @@ class MiniAppLoginServiceTest
         issuedToken = null;
         passwordFailures = 0; passwordLocked = false;
         set("miniAppPasswords", new com.ruoyi.system.service.MiniAppPasswordService(null) {
-            @Override public boolean matches(Long id, String password) { return "12341234".equals(password); }
+            @Override public boolean matches(Long id, String password) { return "654321".equals(password); }
         });
         set("passwordAttempts", new MiniAppPasswordAttempts(null, 5, 10) {
             @Override public void check(String phone) { if (passwordLocked) throw new ServiceException("locked"); }
@@ -321,6 +321,7 @@ class MiniAppLoginServiceTest
         SysRole education = new SysRole(9L); education.setRoleKey("education"); education.setStatus("0"); education.setDelFlag("0");
         users.get(0).setRoles(List.of(teacherRole, education));
         assertEquals("test-token", service.loginVerifiedPhone("13800000010"));
+        assertEquals(true,issuedToken.getMiniappPhoneVerified());
         assertEquals(List.of("teacher", "education"), issuedToken.getUser().getRoles().stream().map(SysRole::getRoleKey).toList());
         assertEquals(1, users.size());
     }
@@ -331,6 +332,7 @@ class MiniAppLoginServiceTest
         set("mockPhone", "13800000010");
         assertEquals("test-token", service.login("wx-code", "phone-code", "微信用户", null));
         assertEquals(10L, issuedToken.getUserId());
+        assertEquals(true,issuedToken.getMiniappPhoneVerified());
         assertEquals(1, users.size());
         assertEquals(List.of("teacher", "education"), issuedToken.getUser().getRoles().stream().map(SysRole::getRoleKey).toList());
     }
@@ -355,6 +357,7 @@ class MiniAppLoginServiceTest
         SysRole business = new SysRole(9L); business.setRoleKey("business_admin"); business.setStatus("0"); business.setDelFlag("0");
         users.get(0).setRoles(List.of(business));
         assertEquals("test-token", service.loginVerifiedPhone("13800000010"));
+        assertEquals(true,issuedToken.getMiniappPhoneVerified());
         assertEquals(10L, issuedToken.getUserId());
         assertEquals(List.of("business_admin"), issuedToken.getUser().getRoles().stream().map(SysRole::getRoleKey).toList());
     }
@@ -395,27 +398,42 @@ class MiniAppLoginServiceTest
 
     @Test void phonePasswordLoginUsesIndependentCredentialsAndRetainsActiveRoles() {
         users.get(0).setPassword(com.ruoyi.common.utils.SecurityUtils.encryptPassword("55555555"));
-        assertEquals("test-token",service.loginWithPassword("13800000010","12341234"));
+        assertEquals("test-token",service.loginWithPassword("13800000010","654321"));
+        assertEquals(false,issuedToken.getMiniappPhoneVerified());
         assertEquals(10L,issuedToken.getUserId());assertEquals("teacher",issuedToken.getUser().getRoles().get(0).getRoleKey());
         issuedToken=null;assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","55555555"));
         assertNull(issuedToken);assertEquals(1,passwordFailures);
     }
     @Test void unknownPhonePasswordCannotCreateAParentAccount() {
-        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000099","12341234"));
+        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000099","654321"));
         assertEquals(1,users.size());assertNull(issuedToken);assertEquals(1,passwordFailures);
     }
     @Test void ambiguousOrDisabledPhoneCannotUseInitialPassword() {
         var other=user(11,"parent","0",List.of(parentRole));other.setPhonenumber("13800000010");users=List.of(users.get(0),other);
-        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","12341234"));assertNull(issuedToken);
+        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","654321"));assertNull(issuedToken);
         users=List.of(users.get(0));users.get(0).setStatus("1");
-        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","12341234"));assertNull(issuedToken);
+        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","654321"));assertNull(issuedToken);
     }
     @Test void passwordLoginCannotChooseClientRolesOrBypassRoleRevocation() {
-        teacherRole.setStatus("1");assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","12341234"));assertNull(issuedToken);
+        teacherRole.setStatus("1");assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","654321"));assertNull(issuedToken);
     }
     @Test void passwordLockDoesNotDisableVerifiedPhoneLogin() {
-        passwordLocked=true;assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","12341234"));assertNull(issuedToken);
+        passwordLocked=true;assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","654321"));assertNull(issuedToken);
         assertEquals("test-token",service.loginVerifiedPhone("13800000010"));
+    }
+
+    @Test void unsetCredentialsCannotIssuePasswordLoginToken() throws Exception {
+        set("miniAppPasswords",new com.ruoyi.system.service.MiniAppPasswordService(null){
+            @Override public boolean matches(Long id,String password){return false;}
+        });
+        assertThrows(ServiceException.class,()->service.loginWithPassword("13800000010","12341234"));
+        assertNull(issuedToken);assertEquals(1,passwordFailures);
+        assertEquals("test-token",service.loginVerifiedPhone("13800000010"));
+        assertEquals(true,issuedToken.getMiniappPhoneVerified());
+    }
+    @Test void localSimulatedRoleLoginCountsAsPhoneVerification() {
+        assertEquals("test-token",service.login(null,null,null,"teacher",10L));
+        assertEquals(true,issuedToken.getMiniappPhoneVerified());
     }
 
     private SysUser user(long id, String name, String status, List<SysRole> roles)

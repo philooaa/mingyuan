@@ -21,6 +21,12 @@ test('phone authorization and token requests are blocked until the user explicit
  p.browse();assert.equal(routes[0],'/pages/browse/browse');assert.equal(calls.length,0)
  const real=harness();await real.p.loginWithWechat('phone-code');assert.equal(real.calls.length,0)
  const wxml=fs.readFileSync(path.join(root,'pages/register/register.wxml'),'utf8')
- assert.match(wxml,/wx:if="\{\{!localPreviewEnabled && privacyAgreed\}\}"[^>]*open-type="getPhoneNumber"/)
+ assert.match(wxml,/wx:(?:if|elif)="\{\{!localPreviewEnabled && privacyAgreed\}\}"[^>]*open-type="getPhoneNumber"/)
  assert.match(wxml,/<checkbox[^>]*checked="\{\{privacyAgreed\}\}"/)
 })
+
+test('privacy consent is placed below both login forms',()=>{
+ const wxml=fs.readFileSync(path.join(root,'pages/register/register.wxml'),'utf8');const consent=wxml.indexOf('class="consent-row"');
+ for(const handler of ['handlePhoneCodeLogin','handlePhoneLogin','handlePasswordLogin'])assert.ok(consent>wxml.indexOf('bind'+(handler==='handlePhoneLogin'?'getphonenumber':'tap')+'="'+handler+'"'));
+ assert.ok(consent<wxml.indexOf('当前后端：'));
+});

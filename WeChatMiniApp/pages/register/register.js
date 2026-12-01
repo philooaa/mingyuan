@@ -14,7 +14,7 @@ Page({
     loginMode: 'quick', phonePassword: '',
     privacyAgreed: false,
     localPreviewEnabled: false,
-    autoPreview: true,
+    autoPreview: true, phoneVerificationRequired: false,
     debugEnabled: false,
     backendLabel: '',
     phone: '', verificationCode: '', codeSending: false, cooldown: 0,
@@ -43,7 +43,10 @@ Page({
 
   async onLoad(options = {}) {
     this._unloaded = false
-    if (options.manualLogin === '1') this.setData({ autoPreview: false })
+    const manualLogin = options.manualLogin === '1' || options.setupPassword === '1'
+    this._setupPassword = options.setupPassword === '1'
+    if (manualLogin) this.setData({ autoPreview: false })
+    if (this._setupPassword) this.setData({ phoneVerificationRequired: true, loginMode: 'quick' })
     if (options.loginMode === 'password') this.setData({ loginMode: 'password', autoPreview: false })
     this._homeworkShare = options.next === 'homework'
     if (this._homeworkShare) this.setData({ autoPreview: false })
@@ -51,7 +54,7 @@ Page({
     const pickRole = options.pickRole === '1'
     if (pickRole) this.setData({ autoPreview: false })
     this.applyBackendOverride()
-    if (!pickRole && wx.getStorageSync('token') && options.selectTeacher !== '1' && options.selectParent !== '1') {
+    if (!manualLogin && !pickRole && wx.getStorageSync('token') && options.selectTeacher !== '1' && options.selectParent !== '1') {
       wx.reLaunch({ url: this.loginDestination() })
       return
     }
@@ -149,7 +152,7 @@ Page({
     } catch (_) { /* 本地后端未启用预览时仍使用正常授权。 */ }
   },
   async handleLocalPreview(role, identityId) {
-    if (this._unloaded || this.data.submitting || !this.data.localPreviewEnabled || !this.isLocalPreviewEnvironment()) return
+    if (this._unloaded || this.data.submitting || this.data.phoneVerificationRequired || !this.data.localPreviewEnabled || !this.isLocalPreviewEnvironment()) return
     const devRole = typeof role === 'string' ? role : 'admin'
     const previousToken = wx.getStorageSync('token')
     this.setData({ submitting: true, loginError: '' })
@@ -161,10 +164,7 @@ Page({
       if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
       const info = await request({ url: '/getInfo', header: { Authorization: 'Bearer ' + login.token } })
       if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
-      this.activateAccount(login.token, info)
-      // 预览教务时强制切到教务工作台，避免多角色账号默认落回管理员视角。
-      if (devRole === 'education' || devRole === 'teacher') access.select(devRole)
-      wx.reLaunch({ url: this.loginDestination() })
+      await this.finishMiniAppLogin(login.token, info, previousToken, devRole)
     } catch (e) { if (!this._unloaded) this.setData({ loginError: e.message || '本地预览登录失败' }) }
     finally { if (!this._unloaded) this.setData({ submitting: false }) }
   },
@@ -246,17 +246,31 @@ Page({
     } catch (e) { if (!this._unloaded) this.setData({ loginError: e.message || '登录失败，请重试' }) }
     finally { if (!this._unloaded) this.setData({ submitting: false, phonePassword: '' }) }
   },
-  async finishMiniAppLogin(token, info, previousToken) {
+  async finishMiniAppLogin(token, info, previousToken, preferredRole) {
     const status = await request({ url: '/miniapp/account/password', header: { Authorization: 'Bearer ' + token } })
     if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
     this.activateAccount(token, info)
-    let destination = this.loginDestination()
-    if (status.data && status.data.needsPasswordChange && typeof wx.showModal === 'function') {
-      const result = await new Promise(resolve => wx.showModal({ title: '请修改小程序密码',
-        content: '你尚未修改本人小程序密码，建议现在修改。稍后修改仍可继续使用，下次登录会再次提醒。',
-        confirmText: '修改密码', cancelText: '稍后修改', success: resolve, fail: () => resolve({}) }))
+    if (preferredRole === 'education' || preferredRole === 'teacher') access.select(preferredRole)
+    await this.navigateAfterLogin(token, status.data)
+  },
+  async navigateAfterLogin(token, passwordStatus) {
+    if (!passwordStatus) {
+      const status = await request({ url: '/miniapp/account/password', header: { Authorization: 'Bearer ' + token } })
+      passwordStatus = status.data
+    }
+    if (this._unloaded || wx.getStorageSync('token') !== token) return
+    const verified = passwordStatus && (passwordStatus.passwordSet || passwordStatus.canSetPassword === true)
+    const passwordDestination = verified
+      ? '/pages/account-password/account-password?next=' + encodeURIComponent(this.loginDestination())
+      : '/pages/register/register?manualLogin=1&setupPassword=1' + (this._homeworkShare ? '&next=homework' : '')
+    let destination = this._setupPassword ? passwordDestination : this.loginDestination()
+    if (passwordStatus && (passwordStatus.passwordSet === false || passwordStatus.needsPasswordChange) && typeof wx.showModal === 'function') {
+      const configured = !!passwordStatus.passwordSet
+      const result = await new Promise(resolve => wx.showModal({ title: configured ? '请修改小程序密码' : '请设置小程序密码',
+        content: configured ? '教务或管理员已为你设置密码，建议修改为本人密码。稍后修改仍可继续使用，下次登录会再次提醒。' : (verified ? '尚未设置小程序密码，请设置6位及以上数字密码。也可稍后设置，下次登录会再次提醒。' : '尚未设置小程序密码，请先验证本人手机号，再设置6位及以上数字密码。也可稍后设置，下次登录会再次提醒。'),
+        confirmText: configured ? '修改密码' : '设置密码', cancelText: '稍后设置', success: resolve, fail: () => resolve({}) }))
       if (this._unloaded || wx.getStorageSync('token') !== token) return
-      if (result.confirm) destination = '/pages/account-password/account-password?next=' + encodeURIComponent(destination)
+      destination = result.confirm ? passwordDestination : this.loginDestination()
     }
     wx.reLaunch({ url: destination })
   },
@@ -453,7 +467,7 @@ Page({
           !this._unloaded && wx.getStorageSync('token') === previousToken)
         if (this._unloaded) return
         if (cached.restored) {
-          wx.reLaunch({ url: this.loginDestination() })
+          await this.navigateAfterLogin(wx.getStorageSync('token'))
           return
         }
         if (!cached.restarted && wx.getStorageSync('token') !== previousToken) return
@@ -482,8 +496,10 @@ Page({
       }
       if(devParentId && String(infoRes.user && infoRes.user.userId)!==devParentId)throw new Error('家长身份不匹配，请重新选择')
       if (phoneCode === 'mock') {
+        const status = await request({ url: '/miniapp/account/password', header: { Authorization: 'Bearer ' + loginRes.token } })
+        if (this._unloaded || wx.getStorageSync('token') !== previousToken) return
         devSession.activate(devRole, loginRes.token, infoRes, loginRes.devSessionVersion)
-        wx.reLaunch({ url: this.loginDestination() })
+        await this.navigateAfterLogin(loginRes.token, status.data)
       } else await this.finishMiniAppLogin(loginRes.token, infoRes, previousToken)
     } catch (error) {
       if (!this._unloaded) this.setData({ loginError: error.message || '登录失败，请重试' })

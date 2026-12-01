@@ -10,7 +10,6 @@ import com.ruoyi.system.shop.ShopRepository;
 /** 小程序独立凭据，始终不读写 sys_user.password。 */
 @Service
 public class MiniAppPasswordService {
-    public static final String INITIAL_PASSWORD = "12341234";
     private static final String MINI_ROLES = "'parent','teacher','education','business_admin','admin'";
     private static final Set<String> STAFF_ROLES=Set.of("admin","business_admin","education");
     private final ShopRepository db;
@@ -27,35 +26,49 @@ public class MiniAppPasswordService {
                 + "WHERE ur.user_id=u.user_id AND r.role_key IN (" + MINI_ROLES + ") AND r.status='0' AND r.del_flag='0')", userId).isEmpty())
             throw new ServiceException("用户不存在、已停用或未分配小程序身份");
     }
-    /** 旧账号首次使用、以及之后快捷注册的账号，都只初始化一次。 */
-    public void initialize(Long userId) {
-        if (db.rows("SELECT user_id FROM edu_miniapp_password WHERE user_id=?", userId).isEmpty())
-            db.jdbc().update("INSERT IGNORE INTO edu_miniapp_password(user_id,password_hash) VALUES(?,?)",
-                    userId, SecurityUtils.encryptPassword(INITIAL_PASSWORD));
-    }
     private Map<String,Object> credential(Long userId, boolean lock) {
-        initialize(userId);
-        return db.one("SELECT password_hash,changed_at,version FROM edu_miniapp_password WHERE user_id=?" + (lock ? " FOR UPDATE" : ""), userId);
+        var rows = db.rows("SELECT password_hash,password_set,changed_at,version FROM edu_miniapp_password WHERE user_id=?" + (lock ? " FOR UPDATE" : ""), userId);
+        return rows.isEmpty() ? Collections.emptyMap() : rows.get(0);
+    }
+    private boolean configured(Map<String,Object> row) {
+        return row != null && Set.of("1","true").contains(String.valueOf(row.get("passwordSet")))
+                && row.get("passwordHash") != null && !row.get("passwordHash").toString().isBlank();
+    }
+    private boolean phoneVerified() {
+        return Boolean.TRUE.equals(SecurityUtils.getLoginUser().getMiniappPhoneVerified());
     }
     public boolean matches(Long userId, String password) {
         if (password == null || !password.matches("[0-9]{6,72}")) return false;
-        return SecurityUtils.matchesPassword(password, String.valueOf(credential(userId, false).get("passwordHash")));
+        var row = credential(userId, false);
+        return configured(row) && SecurityUtils.matchesPassword(password, row.get("passwordHash").toString());
     }
     public Map<String,Object> status() {
         Long userId = SecurityUtils.getUserId();eligible(userId, true);
-        return Map.of("needsPasswordChange", credential(userId, false).get("changedAt") == null);
+        var row = credential(userId, false);boolean set = configured(row);
+        return Map.of("passwordSet",set,"needsPasswordChange",!set || row.get("changedAt") == null,
+                "canSetPassword",set || phoneVerified());
     }
     @Transactional(rollbackFor=Exception.class)
     public void change(String oldPassword, String newPassword) {
         Long userId = SecurityUtils.getUserId();eligible(userId, true);validatePassword(newPassword);
+        // Serialize first setup and staff resets, including when no credential row exists yet.
+        db.one("SELECT user_id FROM sys_user WHERE user_id=? AND del_flag='0' FOR UPDATE",userId);
         var row = credential(userId, true);
-        if (oldPassword == null || !oldPassword.matches("[0-9]{6,72}")
-                || !SecurityUtils.matchesPassword(oldPassword, row.get("passwordHash").toString()))
-            throw new ServiceException("原小程序密码错误");
-        if (INITIAL_PASSWORD.equals(newPassword) || SecurityUtils.matchesPassword(newPassword, row.get("passwordHash").toString()))
-            throw new ServiceException("新密码不能与原密码或初始密码相同");
-        db.jdbc().update("UPDATE edu_miniapp_password SET password_hash=?,changed_at=NOW(),version=version+1,updated_by=?,update_time=NOW() WHERE user_id=?",
-                SecurityUtils.encryptPassword(newPassword), userId, userId);
+        if (configured(row)) {
+            if (oldPassword == null || !oldPassword.matches("[0-9]{6,72}")
+                    || !SecurityUtils.matchesPassword(oldPassword, row.get("passwordHash").toString()))
+                throw new ServiceException("原小程序密码错误");
+            if (SecurityUtils.matchesPassword(newPassword, row.get("passwordHash").toString()))
+                throw new ServiceException("新密码不能与原密码相同");
+        } else if (!phoneVerified()) {
+            throw new ServiceException("请先通过手机号快捷登录，再设置小程序密码");
+        }
+        saveCredential(userId,newPassword,true);
+    }
+    private void saveCredential(Long userId,String password,boolean self) {
+        db.jdbc().update("INSERT INTO edu_miniapp_password(user_id,password_hash,password_set,changed_at,version,updated_by) VALUES(?,?,1,"
+                + (self?"NOW()":"NULL") + ",1,?) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash),password_set=1,changed_at=VALUES(changed_at),version=version+1,updated_by=VALUES(updated_by),update_time=NOW()",
+                userId,SecurityUtils.encryptPassword(password),SecurityUtils.getUserId());
     }
     /** Returns whether this staff member may manage every miniapp identity. */
     private boolean staff() {
@@ -78,10 +91,9 @@ public class MiniAppPasswordService {
             boolean privileged=roles.stream().anyMatch(r->STAFF_ROLES.contains(String.valueOf(r.get("roleKey"))));
             if(SecurityUtils.isAdmin(userId)||!ordinary||privileged)throw new ServiceException("教务只能修改家长和老师的小程序密码，不能修改教务或管理员密码");
         }
-        validatePassword(newPassword);credential(userId, true);
-        // 他人代设密码不算用户本人已改密，下一次登录仍提醒。
-        db.jdbc().update("UPDATE edu_miniapp_password SET password_hash=?,changed_at=NULL,version=version+1,updated_by=?,update_time=NOW() WHERE user_id=?",
-                SecurityUtils.encryptPassword(newPassword), SecurityUtils.getUserId(), userId);
+        validatePassword(newPassword);
+        // 代设即启用密码登录；用户下次登录仍可选择本人改密。
+        saveCredential(userId,newPassword,false);
     }
     public Map<String,Object> users(String keyword, int pageNum, int pageSize) {
         boolean administrator=staff();String search = keyword == null ? "" : keyword.trim();

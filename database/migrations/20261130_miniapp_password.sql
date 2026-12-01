@@ -1,7 +1,8 @@
--- 小程序独立密码；不得读写 sys_user.password。旧账号在首次使用时初始化，重复执行不覆盖已改密码。
+-- 小程序独立密码；不得读写 sys_user.password。默认不设置密码，必须手机号登录后自行设置或由有权限的工作人员代设。
 CREATE TABLE IF NOT EXISTS edu_miniapp_password (
  user_id BIGINT NOT NULL PRIMARY KEY,
- password_hash VARCHAR(100) NOT NULL,
+ password_hash VARCHAR(100) NULL DEFAULT NULL,
+ password_set TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否明确设置过密码',
  changed_at DATETIME NULL COMMENT '本人修改时间；NULL表示每次登录应提醒',
  version BIGINT NOT NULL DEFAULT 0,
  updated_by BIGINT NULL,

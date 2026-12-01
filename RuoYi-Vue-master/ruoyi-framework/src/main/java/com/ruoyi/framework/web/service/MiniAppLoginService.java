@@ -141,14 +141,18 @@ public class MiniAppLoginService
             phoneNumber = getPhoneNumber(phoneCode);
         }
 
-        // 微信已核验手机号；与验证码入口共用账号匹配，不能只查家长或自动提升角色。
-        return loginVerifiedPhone(phoneNumber);
+        // 微信核验或显式启用的本地手机号模拟登录，均视为已完成手机号验证。
+        return loginPhone(phoneNumber, true);
     }
 
     /** Called only after a phone challenge has been consumed; clients cannot choose their roles. */
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public String loginVerifiedPhone(String value)
     {
+        return loginPhone(value, true);
+    }
+
+    private String loginPhone(String value, boolean phoneVerified) {
         String phone = MiniAppPhoneCodeService.phone(value);
         List<Long> ids = userMapper.selectUserIdsByPhone(phone);
         if (ids.size() > 1) throw new ServiceException("此手机号关联多个历史账号，请联系管理员核对后再登录");
@@ -169,7 +173,7 @@ public class MiniAppLoginService
             user = userService.selectUserById(user.getUserId());
         }
         else user = userService.selectUserById(ids.get(0));
-        return loginResolvedUser(user);
+        return loginResolvedUser(user, phoneVerified);
     }
 
     /** 仅校验独立的小程序密码，不使用网页认证器，也不为未验证手机号注册账号。 */
@@ -180,20 +184,20 @@ public class MiniAppLoginService
         List<Long> ids = userMapper.selectUserIdsByPhone(phone);
         if (ids.size() != 1) {
             passwordAttempts.failed(phone);
-            throw new ServiceException("手机号或小程序密码错误；首次使用请先通过手机号快捷登录注册");
+            throw new ServiceException("手机号或小程序密码错误；未设置密码请先通过手机号快捷登录");
         }
         SysUser user = userService.selectUserById(ids.get(0));
         if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag())
                 || !miniAppPasswords.matches(user.getUserId(), password)) {
             passwordAttempts.failed(phone);
-            throw new ServiceException("手机号或小程序密码错误，或账号已停用");
+            throw new ServiceException("手机号或小程序密码错误，或尚未设置密码／账号已停用；请尝试手机号快捷登录");
         }
-        String token = loginResolvedUser(user);
+        String token = loginResolvedUser(user, false);
         passwordAttempts.succeeded(phone);
         return token;
     }
 
-    private String loginResolvedUser(SysUser user) {
+    private String loginResolvedUser(SysUser user, boolean phoneVerified) {
         if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag()))
             throw new ServiceException("账号已停用，请联系管理员");
         List<SysRole> activeRoles = roleMapper.selectRolePermissionByUserId(user.getUserId()).stream()
@@ -201,7 +205,7 @@ public class MiniAppLoginService
         if (activeRoles.stream().noneMatch(r -> Set.of("parent", "teacher", "education", "admin", EduRoleConstants.BUSINESS_ADMIN).contains(r.getRoleKey())))
             throw new ServiceException("账号尚未分配小程序角色，请联系管理员");
         user.setRoles(activeRoles);
-        return createLoginToken(user);
+        return createLoginToken(user, phoneVerified);
     }
 
     private String loginMockRole(String devRole, String nickName, Long devTeacherId, Long devParentId)
@@ -254,7 +258,8 @@ public class MiniAppLoginService
             throw new ServiceException("Account is disabled");
         }
 
-        return createLoginToken(user);
+        // Entry requires an enabled local development session; never reachable as a production shortcut.
+        return createLoginToken(user, true);
     }
 
     /** 开发态登录教务身份：取第一个启用中的教务账号。 */
@@ -385,11 +390,12 @@ public class MiniAppLoginService
                         && UserConstants.NORMAL.equals(role.getDelFlag()));
     }
 
-    private String createLoginToken(SysUser user)
+    private String createLoginToken(SysUser user, boolean phoneVerified)
     {
         userService.updateLoginInfo(user.getUserId(), IpUtils.getIpAddr(), DateUtils.getNowDate());
         Set<String> permissions = permissionService.getMenuPermission(user);
         LoginUser loginUser = new LoginUser(user.getUserId(), user.getDeptId(), user, permissions);
+        loginUser.setMiniappPhoneVerified(phoneVerified);
         if (developmentSession.isEnabled())
         {
             return tokenService.createDevelopmentToken(loginUser);
