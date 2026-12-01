@@ -31,4 +31,18 @@ class TeacherStudentFiltersTest {
         String sql=configuration().getMappedStatement("com.ruoyi.system.mapper.EduEnrollmentMapper.selectEduEnrollmentList").getBoundSql(q).getSql().replaceAll("\\s+"," ");
         assertTrue(sql.contains("s.teacher_id = ?"));assertFalse(sql.contains("s.status = ?"));
     }
+    @Test void excludesCancelledCourseItemsFromTeacherListsOnly() throws Exception {
+        var select = configuration().getMappedStatement("com.ruoyi.system.mapper.EduEnrollmentMapper.selectEduEnrollmentList");
+        var q = new EduEnrollment();
+        q.getParams().put("teacherUserId",466L);
+        String cancelledItem = "coalesce(e.enrollment_status, '') not in ('2', '已取消')";
+        String cancelledOrder = "coalesce(bill.enrollment_status, '') not in ('2', '已取消')";
+        String listSql = select.getBoundSql(q).getSql();
+        assertTrue(listSql.contains(cancelledItem));
+        assertTrue(listSql.contains(cancelledOrder));
+        q.getParams().put("teacherEnrollmentId",123L);
+        assertFalse(select.getBoundSql(q).getSql().contains(cancelledItem));
+        q.getParams().clear();
+        assertFalse(select.getBoundSql(q).getSql().contains(cancelledOrder));
+    }
 }

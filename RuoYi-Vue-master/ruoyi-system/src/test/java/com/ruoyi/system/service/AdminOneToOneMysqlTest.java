@@ -23,7 +23,7 @@ class AdminOneToOneMysqlTest {
     @BeforeAll void setup() throws Exception {
         try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root","")){
             c.createStatement().execute("CREATE DATABASE "+schema+" CHARACTER SET utf8mb4");
-            for(String table:List.of("sys_user","sys_role","sys_user_role","sys_dict_data","edu_teacher_profile","edu_schedule_adjustment","edu_classroom","edu_course_schedule","edu_enrollment","edu_enrollment_event","edu_class_sign_in","edu_attendance","edu_student_lesson_account","edu_lesson_credit_event","edu_tuition_payment","edu_tuition_refund"))
+            for(String table:List.of("sys_user","sys_role","sys_user_role","sys_dict_data","edu_teacher_profile","edu_schedule_adjustment","edu_classroom","edu_course_schedule","edu_enrollment","edu_enrollment_event","edu_class_sign_in","edu_attendance","edu_student","edu_student_lesson_account","edu_lesson_credit_event","edu_tuition_payment","edu_tuition_refund"))
                 c.createStatement().execute("CREATE TABLE "+schema+"."+table+" LIKE mingyuaneduminiapp_main_20261013."+table);
         }
         var ds=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/"+schema+"?serverTimezone=Asia/Shanghai","root","");
@@ -124,8 +124,57 @@ class AdminOneToOneMysqlTest {
         assertEquals(0,((List<?>)invoke("adminTransactions",new Class[]{Long.class,Long.class},null,2L)).size());
         ScheduleCrudTest.principal(11,"teacher");assertEquals(0,service.transactions().size());
     }
+    @Test void teacherDashboardHidesCancelledOrdersButKeepsPendingCancellation() {
+        ScheduleCrudTest.principal(10,"teacher");
+        db.jdbc().update("UPDATE edu_enrollment SET cancel_request_status='1' WHERE enrollment_id=1");
+        assertEquals(1,service.transactions().size());
+        for (String cancelled : List.of("2","已取消")) {
+            db.jdbc().update("UPDATE edu_enrollment SET enrollment_status=? WHERE enrollment_id=1",cancelled);
+            assertTrue(service.transactions().isEmpty());
+            ScheduleCrudTest.principal(30,"admin");
+            assertEquals(1,service.adminTransactions(null,null).size());
+            ScheduleCrudTest.principal(10,"teacher");
+        }
+    }
     com.ruoyi.system.controller.AdminOneToOneController.Draft draft(LocalDate day){
         var d=new com.ruoyi.system.controller.AdminOneToOneController.Draft();d.teacherId=10L;d.classroomId=1L;d.timeSlot="8:00-10:00";d.startDate=day;d.gradeName="五年级";d.courseClassName="管理员发布数学";d.unitPrice=new java.math.BigDecimal("200");return d;
+    }
+    @Test void publishesSeveralLecturesAndAppendsAfterAnExistingBooking() {
+        var start=LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(40);
+        var draft=draft(start);
+        draft.lessonCount=2;
+        long id=((Number)db.transactions().execute(tx->controller.publish(draft)).get("data")).longValue();
+        db.jdbc().update("INSERT INTO edu_student(student_id,parent_id,student_name) VALUES(900,20,'测试学员')");
+        db.jdbc().update("UPDATE edu_student_lesson_account SET student_id=900 WHERE account_id=1");
+        assertEquals(1,service.adminStudentOptions("测试").size());
+        assertEquals(1,db.transactions().execute(tx->service.adminEnroll(id,1L,List.of(start),"P")).intValue());
+        var end=start.plusWeeks(1);
+        var append=new com.ruoyi.system.controller.AdminOneToOneController.AppendLessons(end,1);
+        db.transactions().execute(tx->controller.appendLessons(id,append));
+        assertEquals(start.plusWeeks(2).toString(),db.jdbc().queryForObject("SELECT CAST(end_date AS CHAR) FROM edu_course_schedule WHERE schedule_id=?",String.class,id));
+        assertThrows(ServiceException.class,()->db.transactions().execute(tx->controller.appendLessons(id,append)));
+        assertEquals(1,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND parent_id=20 AND student_id=900 AND enrollment_status='0'",Integer.class,id));
+        assertThrows(ServiceException.class,()->db.transactions().execute(tx->service.adminEnroll(id,1L,List.of(end,start.plusWeeks(3)),"P")));
+        assertEquals(1,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=?",Integer.class,id));
+        assertEquals(1,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment_event WHERE action='SUBMIT' AND actor_id=30",Integer.class));
+        assertThrows(ServiceException.class,()->db.transactions().execute(tx->controller.publish(draft(start.plusWeeks(2)))));
+        assertEquals(2,db.transactions().execute(tx->service.adminEnroll(id,1L,List.of(end,start.plusWeeks(2)),"C")).intValue());
+        assertEquals(2,db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND settlement_method='C' AND pay_status='0'",Integer.class,id));
+        var cancelledDate = start.plusWeeks(3);
+        db.jdbc().update("INSERT INTO edu_schedule_adjustment(schedule_id,term_name,period_name,original_date) SELECT 0,term_name,period_name,? FROM edu_course_schedule WHERE schedule_id=?", java.sql.Date.valueOf(cancelledDate), id);
+        var blocked = new com.ruoyi.system.controller.AdminOneToOneController.AppendLessons(start.plusWeeks(2), 1);
+        var failure = assertThrows(ServiceException.class, () -> db.transactions().execute(tx -> controller.appendLessons(id, blocked)));
+        assertTrue(failure.getMessage().contains("已有调课或停课"));
+        assertEquals(start.plusWeeks(2).toString(), db.jdbc().queryForObject("SELECT CAST(end_date AS CHAR) FROM edu_course_schedule WHERE schedule_id=?", String.class, id));
+        db.jdbc().update("INSERT INTO edu_classroom(classroom_id,classroom_code,campus_name,classroom_name) VALUES(2,'TEST2','测试','第二教室')");
+        var newDraft = draft(start);
+        newDraft.teacherId = 11L;
+        newDraft.classroomId = 2L;
+        newDraft.lessonCount = 4;
+        var publishFailure = assertThrows(ServiceException.class, () -> db.transactions().execute(tx -> controller.publish(newDraft)));
+        assertTrue(publishFailure.getMessage().contains("已有调课或停课"));
+        assertEquals(0, db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_course_schedule WHERE teacher_id=11", Integer.class));
+        db.jdbc().update("DELETE FROM edu_student WHERE student_id=900");
     }
     @Test void adminPublishAndEditKeepRealClassroomAndOperator(){
         var day=LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(40);

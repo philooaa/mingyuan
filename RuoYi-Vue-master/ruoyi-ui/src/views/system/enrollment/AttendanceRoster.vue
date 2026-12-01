@@ -11,7 +11,7 @@
         <el-table-column label="补录课程">
           <template slot-scope="{ row }">
             <div v-for="(course,index) in row.courses" :key="index">
-              {{ [course.courseName,course.courseYear,course.termName,course.periodName,course.teacherName].filter(Boolean).join(' · ') }}
+              {{ [course.courseName,$courseDisplay(course),course.teacherName].filter(Boolean).join(' · ') }}
               <div class="pending-detail">{{ [course.startTime,course.endTime].filter(Boolean).join('–') }} · 第{{ course.startLesson }}讲起</div>
             </div>
           </template>

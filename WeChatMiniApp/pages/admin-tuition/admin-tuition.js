@@ -20,7 +20,6 @@ function courseInfo(course) {
     subjectText:[course.gradeName,course.subjectName,course.classType].filter(Boolean).join(' · ') || '待补充',
     teacherText:value(course.teacherName),
     modeText:course.classMode==='2'?'一对一':course.classMode==='1'?'班课':'待补充',
-    termText:[course.courseYear,course.termName,course.periodName].filter(Boolean).join(' · ') || '待安排',
     timeText:course.startTime&&course.endTime?`${course.startTime}–${course.endTime}`:value(course.timeSlot),
     dateText:course.startDate&&course.endDate?(course.startDate===course.endDate?course.startDate:`${course.startDate} 至 ${course.endDate}`):'日期待安排',
     patternText:patterns[course.classPattern] || '',

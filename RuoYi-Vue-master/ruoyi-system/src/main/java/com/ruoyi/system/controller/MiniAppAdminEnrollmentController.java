@@ -96,7 +96,7 @@ public class MiniAppAdminEnrollmentController extends BaseController
         return success("换课成功，原缴费记录保留");
     }
 
-    @PreAuthorize("@ss.hasRole('admin')")
+    @PreAuthorize("@ss.hasRole('admin') or (@ss.hasRole('education') and @ss.hasPermi('system:enrollment:remove'))")
     @PutMapping("/{enrollmentId}/cancel")
     @Log(title = "小程序取消报名", businessType = BusinessType.UPDATE)
     public AjaxResult cancel(@PathVariable Long enrollmentId)

@@ -1,0 +1,182 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
+<view class="page">
+  <view wx:if="{{error}}" class="notice error" role="alert">
+    {{error}} <button size="mini" bindtap="load">重试</button>
+  </view>
+  <block wx:if="{{teachers.length || !error}}">
+    <view class="card filters">
+      <view class="filter-label">任课教师</view>
+      <view class="field-row">
+        <picker class="grow" range="{{teachers}}" range-key="label" bindchange="pickTeacher" disabled="{{saving || (loading && !teachers.length)}}">
+          <view class="field">{{teacher ? teacher.label : (tab === 'slots' ? '请选择教师' : '全部教师')}} <text>▾</text></view>
+        </picker>
+        <button class="quiet" wx:if="{{teacher}}" size="mini" bindtap="clearTeacher" disabled="{{saving}}">清除</button>
+      </view>
+    </view>
+    <view class="tabs">
+      <button class="{{tab === 'slots' ? 'active' : ''}}" data-tab="slots" bindtap="switchTab" disabled="{{saving}}">排课发布</button>
+      <button class="{{tab === 'courses' ? 'active' : ''}}" data-tab="courses" bindtap="switchTab" disabled="{{saving}}">已发布课程</button>
+      <button class="{{tab === 'bookings' ? 'active' : ''}}" data-tab="bookings" bindtap="switchTab" disabled="{{saving}}">预约记录</button>
+    </view>
+
+    <view class="empty" wx:if="{{loading}}">正在加载…</view>
+    <block wx:elif="{{!error && tab === 'slots'}}">
+      <view class="empty" wx:if="{{!teacher}}">选择教师后查看可排课时段</view>
+      <block wx:else>
+        <view wx:if="{{editing}}" class="notice">
+          <view>调整「{{editing.courseClassName}}」</view>
+          <button size="mini" class="quiet" bindtap="cancelEdit" disabled="{{saving}}">退出调整</button>
+        </view>
+        <view class="card">
+          <view class="section-heading">
+            <view class="title">上课时段</view>
+            <text class="muted">{{profile.teacherSubject}}</text>
+          </view>
+          <view class="week-bar">
+            <button size="mini" class="quiet" data-days="-7" bindtap="moveWeek" disabled="{{saving}}">‹ 上一周</button>
+            <picker mode="date" value="{{day || date}}" bindchange="changeDate" disabled="{{saving}}">
+              <view class="date-picker">{{day || date}} ▾</view>
+            </picker>
+            <button size="mini" class="quiet" data-days="7" bindtap="moveWeek" disabled="{{saving}}">下一周 ›</button>
+          </view>
+          <view class="days">
+            <view wx:for="{{days}}" wx:key="value" class="day {{day === item.value ? 'active' : ''}}" data-day="{{item.value}}" bindtap="pickDay" role="button" aria-pressed="{{day === item.value}}" aria-disabled="{{saving}}">
+              <text>{{item.label}}</text><text class="day-number">{{item.short}}</text>
+            </view>
+          </view>
+          <view class="hint" wx:if="{{pendingCount}}">有 {{pendingCount}} 条历史排课日期待核对</view>
+          <view class="slots">
+            <view wx:for="{{visibleSlots}}" wx:key="index" class="slot {{selected && selected.index === item.index ? 'active' : ''}} {{!item.canPublish ? 'unavailable' : ''}}" data-index="{{item.index}}" bindtap="pickSlot" role="button" aria-disabled="{{saving || !item.canPublish}}" aria-pressed="{{selected && selected.index === item.index}}">
+              <text class="slot-time">{{item.timeSlot}}</text>
+              <text class="slot-status">{{selected && selected.index === item.index ? '已选' : item.canPublish ? '可选' : item.reason}}</text>
+            </view>
+          </view>
+          <view class="empty" wx:if="{{!visibleSlots.length}}">暂无排课时段</view>
+        </view>
+
+        <view wx:if="{{selected}}" id="single-course-form" class="card">
+          <view class="section-heading"><view class="title">课程信息</view></view>
+          <view class="selected-time">上课时间 <text>{{selected.date}} · {{selected.timeSlot}}</text></view>
+          <view class="label">课程名称</view>
+          <input class="field" maxlength="100" value="{{draft.courseClassName}}" data-key="courseClassName" bindinput="inputDraft" placeholder="请输入课程名称" disabled="{{saving}}"/>
+          <view class="form-columns">
+            <view>
+              <view class="label">年级</view>
+              <picker range="{{grades}}" range-key="label" bindchange="pickGrade" disabled="{{saving}}"><view class="field">{{draft.gradeName || '请选择'}} ▾</view></picker>
+            </view>
+            <view>
+              <view class="label">课时单价（元）</view>
+              <input class="field" type="digit" value="{{draft.unitPrice}}" data-key="unitPrice" bindinput="inputDraft" placeholder="请输入金额" disabled="{{saving}}"/>
+            </view>
+          </view>
+          <view class="label">空闲教室</view>
+          <picker range="{{selected.classrooms}}" range-key="label" bindchange="pickClassroom" disabled="{{saving}}"><view class="field">{{draft.classroomLabel || '请选择'}} ▾</view></picker>
+          <view class="label">讲数</view>
+          <input class="field" type="number" maxlength="3" value="{{draft.lessonCount}}" data-key="lessonCount" bindinput="inputDraft" disabled="{{saving}}"/>
+          <view class="hint">从所选日期起，每周同一时段、同一教室上课。</view>
+          <view wx:if="{{!profile.teacherSubject}}" class="error">请先在网页端用户管理配置教师的授课学科。</view>
+          <view wx:if="{{formError}}" class="error" role="alert">{{formError}}</view>
+          <button class="primary submit" bindtap="saveCourse" loading="{{saving}}" disabled="{{saving || !profile.teacherSubject}}">{{editing ? '保存调整' : '发布课程'}}</button>
+        </view>
+        <view wx:elif="{{formError}}" class="notice error" role="alert">{{formError}}</view>
+      </block>
+    </block>
+
+    <block wx:elif="{{!error && tab === 'courses'}}">
+      <view class="notice error" wx:if="{{formError && !action}}" role="alert">{{formError}}</view>
+      <view class="empty" wx:if="{{!courses.length}}">暂无已发布的一对一课程</view>
+      <view class="card item" wx:for="{{courses}}" wx:key="scheduleId">
+        <view class="section-heading">
+          <view class="title">{{item.courseClassName}}</view>
+          <text class="badge {{item.status === '0' ? 'open' : ''}}">{{item.status === '0' ? '已发布' : '已撤回'}}</text>
+        </view>
+        <view class="muted">{{item.teacherName}} · {{item.gradeName}} · {{item.subjectName}}</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view>
+        <view class="course-time">{{item.startDate || '日期待核对'}}{{item.endDate && item.endDate !== item.startDate ? ' 至 ' + item.endDate : ''}}</view>
+        <view class="muted">{{item.timeSlot}} · {{item.dates.length}} 讲</view>
+        <view class="actions">
+          <button class="accent" wx:if="{{item.canAppendLessons}}" size="mini" bindtap="openCourseAction" data-id="{{item.scheduleId}}" data-mode="append" disabled="{{saving}}">追加课次</button>
+          <button class="accent" wx:if="{{item.status === '0'}}" size="mini" bindtap="openCourseAction" data-id="{{item.scheduleId}}" data-mode="register" disabled="{{saving || !item.registrationDates.length}}">登记学员</button>
+          <button class="quiet" size="mini" bindtap="viewBookings" data-id="{{item.scheduleId}}" disabled="{{saving}}">预约</button>
+          <button class="quiet" wx:if="{{item.canEdit}}" size="mini" bindtap="editCourse" data-id="{{item.scheduleId}}" disabled="{{saving}}">调整</button>
+          <button class="quiet" wx:if="{{item.canWithdraw}}" size="mini" bindtap="withdraw" data-id="{{item.scheduleId}}" disabled="{{saving}}">撤回</button>
+        </view>
+      </view>
+    </block>
+
+    <block wx:elif="{{!error && tab === 'bookings'}}">
+      <view wx:if="{{bookingCourse}}" class="notice">{{bookingCourse.courseClassName}} <button class="quiet" size="mini" bindtap="clearBookingCourse" disabled="{{saving}}">查看全部</button></view>
+      <view wx:if="{{formError}}" class="notice error" role="alert">{{formError}}</view>
+      <view wx:if="{{!bookings.length}}" class="empty">暂无预约记录</view>
+      <view wx:for="{{bookings}}" wx:key="enrollmentId" class="card item">
+        <view class="section-heading"><view class="title">{{item.studentName}}</view><text class="badge">{{item.status}}</text></view>
+        <view class="muted">{{item.courseClassName}} · {{item.teacherName}}</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view>
+        <view class="course-time">{{item.classDate}} · {{item.startTime}}–{{item.endTime}}</view>
+        <view class="muted">{{item.settlementMethod === 'P' ? '课包 ' + item.lessonCredits + ' 次' : '单次线下收费'}}</view>
+        <view wx:if="{{item.cancelRequestReason}}" class="hint">取消原因：{{item.cancelRequestReason}}</view>
+        <view class="actions">
+          <button wx:for="{{item.actions}}" wx:for-item="operation" wx:key="value" class="accent" size="mini" data-id="{{item.enrollmentId}}" data-value="{{operation.value}}" bindtap="handleBooking" disabled="{{saving}}">{{operation.label}}</button>
+          <button class="quiet" size="mini" data-id="{{item.enrollmentId}}" bindtap="showHistory" disabled="{{saving}}">操作历史</button>
+        </view>
+      </view>
+    </block>
+  </block>
+</view>
+
+<view class="shade" wx:if="{{action}}">
+  <view class="sheet">
+    <view class="sheet-heading">
+      <view class="title">{{action.mode === 'append' ? '追加课次' : '登记学员'}}</view>
+      <view class="muted">{{action.course.courseClassName}} · {{action.course.timeSlot}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(action.course)}}">{{courseMeta.label(action.course)}}</view>
+    </view>
+    <scroll-view class="sheet-body" scroll-y>
+      <block wx:if="{{action.mode === 'append'}}">
+        <view class="label">追加讲数</view>
+        <input class="field" type="number" value="{{action.lessonCount}}" maxlength="2" data-key="lessonCount" bindinput="inputAction" disabled="{{saving}}"/>
+        <view class="hint">从 {{action.course.endDate}} 的下一周起，沿用原时段和教室。</view>
+      </block>
+      <block wx:else>
+        <view class="label">学生档案</view>
+        <view class="field-row">
+          <input class="field grow" value="{{action.keyword}}" maxlength="60" bindinput="inputStudent" bindconfirm="searchStudents" confirm-type="search" placeholder="姓名或家长手机号" disabled="{{saving}}"/>
+          <button class="accent" size="mini" bindtap="searchStudents" loading="{{action.searching}}" disabled="{{saving || action.searching}}">查询</button>
+        </view>
+        <view wx:if="{{action.searched && !action.students.length}}" class="hint">未找到匹配的学生档案</view>
+        <button wx:for="{{action.students}}" wx:key="accountId" class="student {{action.student.accountId === item.accountId ? 'active' : ''}}" data-id="{{item.accountId}}" bindtap="pickStudent" disabled="{{saving}}">
+          <text>{{item.studentName}}</text><text class="muted">{{item.phoneTail ? '尾号 ' + item.phoneTail + ' · ' : ''}}档案 {{item.accountId}}</text>
+        </button>
+        <view class="label">上课日期（可多选）</view>
+        <checkbox-group bindchange="pickRegistrationDates" class="choices">
+          <label wx:for="{{action.course.registrationDates}}" wx:key="*this" class="choice"><checkbox class="choice-control" value="{{item}}" disabled="{{saving}}"/>{{item}}</label>
+        </checkbox-group>
+        <view class="label">结算方式</view>
+        <radio-group class="choices" data-key="settlementMethod" bindchange="inputAction">
+          <label class="choice"><radio class="choice-control" value="C" checked="{{action.settlementMethod === 'C'}}" disabled="{{saving}}"/>单次付费</label>
+          <label class="choice"><radio class="choice-control" value="P" checked="{{action.settlementMethod === 'P'}}" disabled="{{saving}}"/>使用课包</label>
+        </radio-group>
+      </block>
+      <view wx:if="{{formError}}" class="error" role="alert">{{formError}}</view>
+    </scroll-view>
+    <view class="sheet-footer">
+      <button class="quiet" bindtap="closeCourseAction" disabled="{{saving}}">取消</button>
+      <button class="primary" bindtap="saveCourseAction" loading="{{saving}}" disabled="{{saving}}">{{action.mode === 'append' ? '确认追加' : '确认登记'}}</button>
+    </view>
+  </view>
+</view>
+
+<view class="shade" wx:if="{{history}}">
+  <view class="sheet">
+    <view class="sheet-heading title">预约操作历史</view>
+    <scroll-view class="sheet-body" scroll-y>
+      <view wx:if="{{history.loading}}" class="empty">正在加载…</view>
+      <view wx:elif="{{history.error}}" class="error">{{history.error}}</view>
+      <view wx:elif="{{!history.rows.length}}" class="empty">暂无操作记录</view>
+      <view wx:for="{{history.rows}}" wx:key="index" class="event">
+        <view>{{item.label}} · {{item.actorName}}</view>
+        <view class="muted">{{item.createTime}} {{item.reason}}</view>
+      </view>
+    </scroll-view>
+    <view class="sheet-footer"><button class="quiet" bindtap="closeHistory">关闭</button></view>
+  </view>
+</view>

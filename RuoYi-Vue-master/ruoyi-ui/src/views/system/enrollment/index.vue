@@ -138,7 +138,7 @@
       <el-table-column label="课程信息" align="left" min-width="190">
         <template slot-scope="scope">
           <div v-if="scope.row.courseClassName || scope.row.subjectName" class="schedule-info">
-            <div class="edu-table-name">{{ scope.row.courseClassName || '未命名课程' }}</div>
+            <div class="edu-table-name">{{ scope.row.courseClassName || '未命名课程' }}</div><div class="course-meta-line" v-if="$courseDisplay(scope.row)">{{ $courseDisplay(scope.row) }}</div>
             <div class="info-grade">{{ scope.row.gradeName || '-' }} · {{ scope.row.subjectName || '-' }} <span v-if="scope.row.classType" class="info-type">{{ scope.row.classType }}</span></div>
             <div v-if="scope.row.classMode === '2'" class="edu-table-secondary">
               一对一 · {{ scope.row.classDate || '日期待核对' }} {{ scope.row.lessonTime }}
@@ -419,7 +419,7 @@ export default {
     },
     transferLabel(course) {
       return [course.courseClassName, course.gradeName, course.subjectName, course.teacherName,
-        [course.courseYear,course.termName,course.periodName].filter(Boolean).join(' '),
+        this.$courseDisplay(course),
         course.startTime ? `${course.startTime}–${course.endTime}` : course.timeSlot,
         [course.campusName,course.classroomName || '教室待分配'].filter(Boolean).join(' '),
         course.startDate ? `${course.startDate}至${course.endDate}` : '日期待配置'].filter(Boolean).join(' · ')

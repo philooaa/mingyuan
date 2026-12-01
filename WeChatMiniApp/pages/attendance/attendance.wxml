@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
     <view class="header-eyebrow">孩子的课堂</view>
@@ -20,7 +21,7 @@
 
   <view class="course-card" wx:for="{{courses}}" wx:key="enrollmentId" data-id="{{item.enrollmentId}}" data-name="{{item.courseClassName}}" bindtap="openDetails">
     <view class="card-head">
-      <view class="course-name">{{item.courseClassName}}</view>
+      <view class="course-name">{{item.courseClassName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view>
       <view class="count">{{item.progressText}}</view>
     </view>
     <view class="meta">{{item.subtitle}}</view>
@@ -35,7 +36,7 @@
 
   <view class="mask" wx:if="{{showSheet}}" bindtap="closeDetails"></view>
   <view class="sheet" wx:if="{{showSheet}}">
-    <view class="sheet-title">{{selectedCourse.courseClassName}}</view>
+    <view class="sheet-title">{{selectedCourse.courseClassName}}</view><view class="course-meta-line" wx:if="{{courseMeta.label(selectedCourse)}}">{{courseMeta.label(selectedCourse)}}</view>
     <view class="sheet-subtitle">已上课 {{selectedCourse.attendedCount}} 次，已记录 {{selectedCourse.totalCount}} 次</view>
     <scroll-view class="detail-list" scroll-y>
       <view class="detail-item" wx:for="{{details}}" wx:key="attendanceId">

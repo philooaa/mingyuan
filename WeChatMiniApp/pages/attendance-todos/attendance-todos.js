@@ -60,7 +60,7 @@ Page({
   chooseCourse(e) {
     const course=this.data.matchedCourses[Number(e.currentTarget.dataset.index)]
     if(!course)return
-    this.setData({courseId:String(course.scheduleId),courseTitle:course.courseName,coursePeriod:course.periodName||'',courseTime:course.timeSlot||''})
+    this.setData({courseId:String(course.scheduleId),courseTitle:course.courseName,activeCourse:course,courseTime:course.timeSlot||''})
     this.applyFilters()
   },
   backToCourses() {

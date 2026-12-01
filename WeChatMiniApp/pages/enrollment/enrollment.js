@@ -354,7 +354,7 @@ Page(childContext.page({
     const end = item.endTime ? String(item.endTime).slice(0, 5) : ''
     const clock = start && end ? `${start}-${end}` : (item.timeSlot || '')
     if (item.classDate) return `${String(item.classDate).slice(0,10)} ${clock}`
-    return `${item.termName || ''} ${item.periodName || ''} ${clock}`.trim()
+    return clock
   },
 
   onSubjectChange(e) {
@@ -436,6 +436,12 @@ Page(childContext.page({
     const cart = (this.data.cart || []).concat([{
       scheduleId: course.scheduleId,
       courseClassName: course.courseClassName,
+      courseYear: course.courseYear,
+      termName: course.termName,
+      periodName: course.periodName,
+      classPattern: course.classPattern,
+      startDate: course.startDate,
+      endDate: course.endDate,
       gradeText: course.gradeText,
       subjectText: course.subjectText,
       teacherName: course.teacherName || '教师待配置',

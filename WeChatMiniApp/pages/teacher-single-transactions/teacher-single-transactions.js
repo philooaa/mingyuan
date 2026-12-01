@@ -3,6 +3,13 @@ const calendar = require('../../utils/course-calendar')
 const courseState = require('../../utils/teacher-course-state')
 const ACTIONS = { SUBMIT: '提交报名', CONFIRM: '确认接课', REJECT: '拒绝报名', REQUEST_CANCEL: '申请取消', APPROVE_CANCEL: '同意取消', REJECT_CANCEL: '拒绝取消',COMPLETE:'确认完成',PAYMENT_STATUS:'付款登记' }
 const TAB_KEYS = ['calendar', 'courses', 'bookings', 'records']
+const ALL_QUARTERS = '全部季度'
+
+function courseQuarter(course) {
+  const year = String(course.courseYear || '').trim()
+  const term = String(course.termName || '').trim()
+  return year && term ? year + '年 ' + term : ''
+}
 
 Page({
   data: {
@@ -10,6 +17,7 @@ Page({
     loading: false, submitting: false, loadSucceeded: false, loadError: '', refreshError: '',
     timetable: [], visibleCourses: [], rows: [], courseCount: 0, plannedLessonCount: 0, pendingCount: 0, pendingBadge: '',
     calendarFilterIndex: 0, calendarFilterOptions: ['全部课程', '班课', '一对一'],
+    quarterFilterIndex: 0, quarterOptions: [ALL_QUARTERS],
     weekStart: '', weekLabel: '', weekDays: [], hours: [], pendingCourses: [], stoppedCourses: [],
     weekLessonCount: 0, overlapCount: 0, calendarTopAnchor: '',
     focusedId: '', focusedScheduleId: '', focusedDate: '',
@@ -78,7 +86,11 @@ Page({
         return {...row,...state,...courseState.bookingFlags(row),classDate,timeText:this.clockText(row),canComplete:[true,1,'1'].includes(row.canComplete),settlementText:row.settlementMethod==='P' ? `课包 · ${row.lessonCredits || '待核对'}次额度` : `单次付费 · ${({0:'未支付',1:'已支付',2:'已退款'})[row.payStatus] || row.payStatus || '未支付'}`}
       })
       const pendingCount = courseState.pendingCount(this._rows)
+      const selectedQuarter = this.data.quarterOptions[this.data.quarterFilterIndex]
+      const quarters = [...new Set(this._courses.map(courseQuarter).filter(Boolean))]
+      const quarterOptions = [ALL_QUARTERS, ...quarters.sort((a, b) => b.localeCompare(a, 'zh-CN', {numeric:true}))]
       this.setData({loadSucceeded:true,refreshError:'',timetable:this._courses,courseCount:this._courses.length,
+        quarterOptions,quarterFilterIndex:Math.max(0,quarterOptions.indexOf(selectedQuarter)),
         plannedLessonCount:this._courses.reduce((sum,course)=>sum+course.lessonCount,0),pendingCount,pendingBadge:courseState.badgeText(pendingCount)})
       this.refreshWeek(this.data.weekStart)
       this.refreshRecords()
@@ -116,12 +128,20 @@ Page({
     const courses = (this._courses || []).filter(course=>filter===0 || course.classMode===String(filter))
     const week=calendar.buildWeek(courses,date,this._timeSlots),axisKey=JSON.stringify(week.calendarTimeline)
     if(this._axisKey!==axisKey) { this._axisKey=axisKey; this._axisRevision=(this._axisRevision || 0)+1; week.calendarTopAnchor='calendar-top-'+this._axisRevision }
-    this.setData({...week,visibleCourses:courses})
+    const quarter = this.data.quarterOptions[this.data.quarterFilterIndex]
+    const visibleCourses = this.data.quarterFilterIndex ? courses.filter(course => courseQuarter(course) === quarter) : courses
+    this.setData({...week,visibleCourses})
   },
   onCalendarFilterChange(e) {
     const index = Number(e.detail.value)
     if (!this.current() || this.data.submitting || !Number.isInteger(index) || index<0 || index>2) return
     this.setData({calendarFilterIndex:index}); this.refreshWeek(this.data.weekStart)
+  },
+  onQuarterFilterChange(e) {
+    const index = Number(e.detail.value)
+    if (!this.current() || this.data.submitting || !Number.isInteger(index) || !this.data.quarterOptions[index]) return
+    this.setData({quarterFilterIndex:index})
+    this.refreshWeek(this.data.weekStart)
   },
   previousWeek() { this.shiftWeek(-7) },
   nextWeek() { this.shiftWeek(7) },

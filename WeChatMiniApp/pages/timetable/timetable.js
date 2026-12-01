@@ -321,7 +321,8 @@ Page(childContext.page({
   groupByPeriod(list) {
     const groups = []
     list.forEach((item) => {
-      const key = this.joinText([item.termName || '课程', item.periodName])
+      const year = item.courseYear ? String(item.courseYear).replace(/年$/, '') + '年' : ''
+      const key = this.joinText([year, item.termName || '课程', item.periodName])
       let group = groups.find((entry) => entry.key === key)
       if (!group) {
         group = { key, items: [] }

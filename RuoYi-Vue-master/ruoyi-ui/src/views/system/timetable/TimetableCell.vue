@@ -37,6 +37,7 @@
           <span class="miss-icon el-icon-warning"></span>{{ sch.lessonLocation }}
         </div>
 
+        <div class="course-meta-line" v-if="$courseDisplay(sch)">{{ $courseDisplay(sch) }}</div>
         <div class="card-footer">
           <span class="card-enroll" v-if="sch.enrolledCount!=null">报{{ sch.enrolledCount }}</span>
           <span v-if="!sch.timeSlot || !sch.startTime || !sch.endTime" class="text-missing">

@@ -16,10 +16,8 @@
         <el-form-item><el-button @click="reset">重置</el-button></el-form-item>
       </el-form>
       <el-table v-if="!courseId && queried" v-loading="loading" :data="filteredCourses" empty-text="没有符合条件的班级">
-        <el-table-column label="课程" min-width="220"><template slot-scope="{row}"><span>{{row.courseName}}</span><el-tag v-if="row.periodName" size="mini" style="margin-left:8px">{{row.periodName}}</el-tag></template></el-table-column>
+        <el-table-column label="课程" min-width="220"><template slot-scope="{row}"><span>{{row.courseName}}</span><div class="course-meta-line" v-if="$courseDisplay(row)">{{ $courseDisplay(row) }}</div></template></el-table-column>
         <el-table-column label="时段" prop="timeSlot" width="130"/>
-        <el-table-column label="年份" prop="year"/>
-        <el-table-column label="季度" prop="termName"/>
         <el-table-column label="年级" prop="gradeName"/>
         <el-table-column label="操作"><template slot-scope="{ row }">
           <el-button type="text" @click="courseId=String(row.scheduleId)">查看讲次</el-button>
@@ -27,8 +25,7 @@
       </el-table>
       <el-button v-if="courseId" size="small" @click="courseId=''">返回查询结果</el-button>
       <el-table v-if="courseId" v-loading="loading" :data="filtered" max-height="460" empty-text="暂无符合条件的课次">
-        <el-table-column label="课程" prop="courseName" min-width="150"/>
-        <el-table-column label="季度" prop="termName" width="90"/>
+        <el-table-column label="课程" prop="courseName" min-width="185"><template slot-scope="{ row }">{{ row.courseName }}<div v-if="$courseDisplay(row)" class="course-meta-line">{{ $courseDisplay(row) }}</div></template></el-table-column>
         <el-table-column label="年级" prop="gradeName" width="90"/>
         <el-table-column label="讲次" prop="lessonNo" width="70"/>
         <el-table-column label="上课日期" prop="classDate" width="115"/>

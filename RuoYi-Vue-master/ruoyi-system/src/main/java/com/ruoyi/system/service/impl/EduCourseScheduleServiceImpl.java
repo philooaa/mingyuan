@@ -103,11 +103,58 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         schedule.setCreateBy(SecurityUtils.getUsername());
         schedule.setCreateTime(DateUtils.getNowDate());
         int changed=eduCourseScheduleMapper.insertEduCourseSchedule(schedule);
+        if (changed > 0 && "2".equals(schedule.getClassMode())) {
+            requireUnadjustedSingleDates(ScheduleCalendar.dates(schedule, List.of()),
+                    availability.adjustments(schedule.getScheduleId(), true));
+        }
         if (changed>0 && ScheduleCalendar.CUSTOM_DATES.equals(schedule.getClassPattern())) saveRuleSnapshot(schedule);
         if (changed>0 && !"2".equals(schedule.getClassMode()) && schedule.getRequestedLessonCount()!=null)
             db.jdbc().update("UPDATE edu_course_schedule SET lesson_count_override=?,lesson_count_override_reason=? WHERE schedule_id=?", schedule.getRequestedLessonCount(), "新增排课时填写", schedule.getScheduleId());
         if(changed>0 && !"2".equals(schedule.getClassMode())) coursePrices.syncSchedulePricing(schedule.getScheduleId());
         return changed;
+    }
+
+    @Override @Transactional(rollbackFor = Exception.class)
+    public int appendSingleLessons(long scheduleId, LocalDate expectedEndDate, Integer lessonCount) {
+        require(SecurityUtils.isAdmin() || SecurityUtils.hasRole("admin"), "仅管理员可追加一对一课次");
+        require(lessonCount != null && lessonCount >= 1 && lessonCount <= 52, "每次可追加1至52讲");
+        requireOrdinarySchedule(scheduleId);
+        EduCourseSchedule before = selectEduCourseScheduleByScheduleId(scheduleId);
+        lockResources(List.of(before));
+        EduCourseSchedule current = eduCourseScheduleMapper.lockSchedule(scheduleId);
+        require(current != null && "2".equals(current.getClassMode()) && "0".equals(current.getStatus())
+                && "0".equals(current.getDelFlag()) && "WEEKLY".equals(current.getClassPattern()), "请选择已发布的每周一对一课程");
+        require(Objects.equals(before.getTeacherId(),current.getTeacherId()) && Objects.equals(before.getClassroomId(),current.getClassroomId()),
+                "排课已变化，请刷新后重试");
+        LocalDate last = ScheduleCalendar.date(current.getEndDate());
+        LocalDate first = ScheduleCalendar.date(current.getStartDate());
+        require(first != null && last != null && last.equals(expectedEndDate), "排课日期已变化，请刷新后重试");
+        LocalDate next = last.plusWeeks(1);
+        LocalDate newEnd = last.plusWeeks(lessonCount);
+        require(java.time.temporal.ChronoUnit.DAYS.between(first,newEnd)<=3660, "排课跨度不能超过10年");
+        var changes = availability.adjustments(scheduleId,true);
+        var previousDates = ScheduleCalendar.dates(current,changes);
+        current.setStartDate(java.sql.Date.valueOf(next));
+        current.setEndDate(java.sql.Date.valueOf(newEnd));
+        validate(current);
+        availability.validateSingle(current);
+        var plannedDates = ScheduleCalendar.dates(current,List.of());
+        requireUnadjustedSingleDates(plannedDates, changes);
+        require(Collections.disjoint(previousDates,plannedDates), "追加日期与该课程已调课的日期冲突");
+        availability.check(current,List.of());
+        var update = new EduCourseSchedule();
+        update.setScheduleId(scheduleId);
+        update.setEndDate(java.sql.Date.valueOf(newEnd));
+        update.setUpdateBy(SecurityUtils.getUsername());
+        update.setUpdateTime(DateUtils.getNowDate());
+        return eduCourseScheduleMapper.updateEduCourseSchedule(update);
+    }
+
+    private void requireUnadjustedSingleDates(Set<LocalDate> dates, List<Map<String,Object>> adjustments) {
+        for (var adjustment : adjustments) {
+            LocalDate date = ScheduleCalendar.date(adjustment.get("originalDate"));
+            require(date == null || !dates.contains(date), date + " 已有调课或停课记录，请核对后再排课");
+        }
     }
 
     @Override @Transactional(rollbackFor = Exception.class)

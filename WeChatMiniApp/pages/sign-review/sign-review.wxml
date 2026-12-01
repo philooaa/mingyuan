@@ -1,3 +1,4 @@
+<wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <import src="../../utils/attendance-filters.wxml"/>
 <view class="page">
   <view class="header">
@@ -20,7 +21,7 @@
       <view class="course-results-heading">找到 {{courses.length}} 个课程<text>点击查看出勤</text></view>
       <scroll-view scroll-y class="course-results-scroll">
         <view class="overview-course-option" wx:for="{{courses}}" wx:key="scheduleId" data-index="{{index}}" bindtap="chooseOverviewCourse" hover-class="course-option-pressed">
-          <view class="course-option-body"><view class="course-option-title">{{item.courseClassName || item.gradeName + item.subjectName}}</view><view class="course-option-meta">{{item.teacherName}} · {{item.courseYear || ''}} {{item.termName || ''}}</view><view class="course-option-time">{{item.periodName || ''}} {{item.timeSlot || ''}}</view></view>
+          <view class="course-option-body"><view class="course-option-title">{{item.courseClassName || item.gradeName + item.subjectName}}</view><view class="course-option-meta">{{item.teacherName}}</view><view class="course-option-time" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="course-option-time">{{item.timeSlot || ''}}</view></view>
           <text class="course-option-arrow">›</text>
         </view>
       </scroll-view>
@@ -63,7 +64,7 @@
       </view>
       <view class="meta">
         <text class="date">{{item.dateText}}</text>
-        <text class="tag" wx:if="{{item.periodName}}">{{item.periodName}}</text>
+        <text class="tag" wx:if="{{courseMeta.label(item, item.dateText)}}">{{courseMeta.label(item, item.dateText)}}</text>
         <text class="tag" wx:if="{{item.timeSlot}}">{{item.timeSlot}}</text>
         <text class="room" wx:if="{{item.room}}">{{item.room}}</text>
       </view>

@@ -5,7 +5,7 @@ const labels = rows => (rows || []).map(r => ({ value: r.value || r.dictLabel, l
 const rulesRoot = '/system/schedule-rules'
 
 Page({
-  data: { loading: false, ready: false, error: '', list: [], total: 0, keyword: '', pageNum: 1, pageSize: 20,
+  data: { loading: false, ready: false, manageSingle: false, error: '', list: [], total: 0, keyword: '', pageNum: 1, pageSize: 20,
     formOpen: false, saving: false, recognizing: false, formError: '', form: {}, campusOptions: [], teachers: [], fields: [], periods: [], classTypes: [], timeSlots: [], singleTimeSlots: [],
     modes: [{label:'班课',value:'1'},{label:'一对一',value:'2'}],
     patterns:[{label:'每周一次',value:'WEEKLY'},{label:'连上无假期',value:'DAILY'},{label:'上5休1',value:'DAILY_5_1'},{label:'上6休1',value:'DAILY_6_1'},{label:'上5休2',value:'DAILY_5_2'},{label:'上4休1',value:'DAILY_4_1'},{label:'其他（暂不排课）',value:'OTHER'},{label:'自定义日期规则',value:'CUSTOM_DATES'}],
@@ -31,11 +31,12 @@ Page({
     try {
       const [info,res]=await Promise.all([request({url:'/getInfo'}),request({url:root+'/options'})])
       if(!this.current() || version!==this._version)return
-      if(!staff(info.roles || (info.data || {}).roles))throw new Error('教务或管理员权限已被撤销')
+      const roles=info.roles || (info.data || {}).roles
+      if(!staff(roles))throw new Error('教务或管理员权限已被撤销')
       const d=res.data || {}, teachers=(d.teachers || []).map(t=>({...t,label:t.realName || t.nickName || t.userName,value:String(t.userId)}))
       const fields=[['termName','学期',d.terms],['periodName','期次或上课日',d.periods],['timeSlot','时段',d.timeSlots],['gradeName','年级',d.grades],['subjectName','学科',d.subjects]]
         .map(([key,label,options])=>({key,label,options:labels(options)}))
-      this.setData({periods:labels(d.periods),classTypes:labels(d.classTypes),timeSlots:labels(d.timeSlots),singleTimeSlots:labels(d.singleTimeSlots),campusOptions:Object.keys(d.classrooms || {}).filter(c=>c!=='未分配校区'),teachers,fields,ready:true})
+      this.setData({periods:labels(d.periods),classTypes:labels(d.classTypes),timeSlots:labels(d.timeSlots),singleTimeSlots:labels(d.singleTimeSlots),campusOptions:Object.keys(d.classrooms || {}).filter(c=>c!=='未分配校区'),teachers,fields,ready:true,manageSingle:roles.includes('admin')})
       if(this.data.formOpen) {
         this.setPeriodOptions()
         if(this.data.form.classPattern==='CUSTOM_DATES')await this.loadRules()
@@ -53,6 +54,22 @@ Page({
   search() { if(!this.data.saving) {this.setData({pageNum:1});this.load()} },
   previous() { if(this.data.pageNum>1 && !this.data.loading && !this.data.saving) {this.setData({pageNum:this.data.pageNum-1});this.load()} },
   next() { if(this.data.pageNum*this.data.pageSize<this.data.total && !this.data.loading && !this.data.saving) {this.setData({pageNum:this.data.pageNum+1});this.load()} },
+  chooseNewCourse() {
+    if(!this.current() || !this.data.ready || this.data.loading || this.data.saving)return
+    if(!this.data.manageSingle)return this.add()
+    wx.showActionSheet({
+      itemList:['班课','一对一'],
+      success:({tapIndex})=>{
+        if(tapIndex===0)this.add()
+        if(tapIndex===1)this.openSingle()
+      }
+    })
+  },
+  openSingle(e) {
+    if(!this.current() || !this.data.ready || !this.data.manageSingle || this.data.saving)return
+    const teacherId=String(e?.currentTarget.dataset.teacher || '')
+    wx.navigateTo({url:'/pages/admin-single-schedule/admin-single-schedule'+(/^[1-9]\d*$/.test(teacherId)?'?teacherId='+teacherId:'')})
+  },
   add() {
     if(!this.current() || !this.data.ready || this.data.loading || this.data.saving)return
     this._automaticCourseName=null

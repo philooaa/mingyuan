@@ -50,7 +50,7 @@ public class OneToOneEnrollmentService {
         return s.getStartTime() != null && LocalDateTime.of(date,s.getStartTime()).isAfter(LocalDateTime.now(ZONE));
     }
     public List<Map<String,Object>> available() {
-        var list = db.rows("SELECT s.schedule_id,s.teacher_id,COALESCE(NULLIF(s.campus_name,''),c.campus_name) AS campus_name,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),s.teacher_name) AS teacher_name,s.grade_name,s.subject_name,s.course_class_name,s.start_time,s.end_time,s.start_date,s.end_date,s.class_pattern,s.period_name,s.term_name,COALESCE(NULLIF(s.lesson_location,''),c.classroom_name,CONCAT(s.campus_name,'（教室待分配）')) AS lesson_location FROM edu_course_schedule s JOIN sys_user u ON u.user_id=s.teacher_id LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id WHERE s.class_mode='2' AND s.status='0' AND s.del_flag='0' AND s.recruit_status='0' AND u.status='0' AND u.del_flag='0' ORDER BY teacher_name,s.start_date,s.start_time,s.schedule_id");
+        var list = db.rows("SELECT s.schedule_id,s.teacher_id,COALESCE(NULLIF(s.campus_name,''),c.campus_name) AS campus_name,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),s.teacher_name) AS teacher_name,s.grade_name,s.subject_name,s.course_class_name,s.start_time,s.end_time,s.start_date,s.end_date,s.class_pattern,s.period_name,s.term_name,s.course_year,COALESCE(NULLIF(s.lesson_location,''),c.classroom_name,CONCAT(s.campus_name,'（教室待分配）')) AS lesson_location FROM edu_course_schedule s JOIN sys_user u ON u.user_id=s.teacher_id LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id WHERE s.class_mode='2' AND s.status='0' AND s.del_flag='0' AND s.recruit_status='0' AND u.status='0' AND u.del_flag='0' ORDER BY teacher_name,s.start_date,s.start_time,s.schedule_id");
         for (var item : list) {
             EduCourseSchedule s = schedules.selectEduCourseScheduleByScheduleId(id(item,"scheduleId"));
             var occupied = bookings(s.getScheduleId());
@@ -79,6 +79,45 @@ public class OneToOneEnrollmentService {
     }
     @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public int enroll(MiniAppEnrollmentBody body) {
+        registerLesson(body, SecurityUtils.getUserId(), null);
+        return 1;
+    }
+
+    public List<Map<String,Object>> adminStudentOptions(String keyword) {
+        administrator();
+        String search = keyword == null ? "" : keyword.trim();
+        check(search.length() >= 2 && search.length() <= 60, "请输入2至60个字符搜索学生或家长手机号");
+        String pattern = "%" + search + "%";
+        return db.rows("SELECT CAST(a.account_id AS CHAR) account_id,st.student_name,RIGHT(u.phonenumber,4) phone_tail "
+                + "FROM edu_student_lesson_account a JOIN edu_student st ON st.student_id=a.student_id "
+                + "AND st.parent_id=a.parent_id AND st.del_flag='0' "
+                + "JOIN sys_user u ON u.user_id=a.parent_id AND u.status='0' AND u.del_flag='0' "
+                + "WHERE (st.student_name LIKE ? OR u.phonenumber LIKE ?) ORDER BY st.student_name,a.account_id LIMIT 30",
+                pattern,pattern);
+    }
+
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public int adminEnroll(long scheduleId, Long accountId, List<LocalDate> dates, String settlementMethod) {
+        administrator();
+        check(accountId != null && dates != null && !dates.isEmpty() && dates.size() <= 52
+                && dates.stream().noneMatch(Objects::isNull), "请选择学员和1至52讲课次");
+        var selected = new TreeSet<>(dates);
+        check(selected.size()==dates.size(),"所选课次不能重复");
+        var owner = db.one("SELECT a.parent_id FROM edu_student_lesson_account a "
+                + "JOIN sys_user u ON u.user_id=a.parent_id AND u.status='0' AND u.del_flag='0' WHERE a.account_id=?",accountId);
+        long parentId = id(owner,"parentId");
+        for (LocalDate date : selected) {
+            var body = new MiniAppEnrollmentBody();
+            body.setScheduleId(scheduleId);
+            body.setClassDate(date.toString());
+            body.setLessonAccountId(accountId);
+            body.setSettlementMethod(settlementMethod);
+            registerLesson(body,parentId,"管理员代登记");
+        }
+        return selected.size();
+    }
+
+    private void registerLesson(MiniAppEnrollmentBody body, Long parentId, String source) {
         check(body != null && body.getScheduleId() != null && body.getClassDate() != null,"请选择具体上课日期");
         EduCourseSchedule s = schedules.lockSchedule(body.getScheduleId());
         check(s != null && "2".equals(s.getClassMode()) && "0".equals(s.getStatus()) && "0".equals(s.getRecruitStatus()),"课程未开放报名或已下架");
@@ -87,14 +126,14 @@ public class OneToOneEnrollmentService {
         LocalDate date = ScheduleCalendar.date(body.getClassDate());
         check(date != null && dates(s).contains(date) && future(s,date),"该日期不可报名或课程已开始");
         String name = body.getStudentName() == null ? "" : body.getStudentName().trim();
-        check(!name.isEmpty() && name.length() <= 30,"请填写30字以内的学生姓名");
+        check((source != null && body.getLessonAccountId() != null) || (!name.isEmpty() && name.length() <= 30),"请填写30字以内的学生姓名");
         check(body.getContactPhone() == null || body.getContactPhone().length() <= 11,"联系电话过长");
         var active = db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND del_flag='0' AND enrollment_status IN"+ACTIVE+" FOR UPDATE",s.getScheduleId(),date);
         check(active.isEmpty(),"该日期已有人报名，请选择其他日期");
         String settlement=body.getSettlementMethod() == null ? "C" : body.getSettlementMethod();
         check(List.of("C","P").contains(settlement),"请选择单次付费或课包");
         if("P".equals(settlement)) check(body.getLessonAccountId()!=null,"请先选择已有孩子的课包");
-        Map<String,Object> account=credits.enrollmentChild(SecurityUtils.getUserId(),body.getLessonAccountId(),name,s.getGradeName(),body.getContactPhone(),body.getStudentRequestKey());
+        Map<String,Object> account=credits.enrollmentChild(parentId,body.getLessonAccountId(),name,s.getGradeName(),body.getContactPhone(),body.getStudentRequestKey());
         name=account.get("studentName").toString();
         Long accountId=id(account,"accountId");
         String level=null; java.math.BigDecimal lessonCredits=null;
@@ -102,12 +141,12 @@ public class OneToOneEnrollmentService {
             Object configured=profile(s.getTeacherId()).get("teacherLevel");
             check(configured != null && List.of("elite","senior").contains(configured.toString()),"教师级别尚未配置，无法确定课包扣次；可选择单次付费");
             level=configured.toString(); lessonCredits=java.math.BigDecimal.valueOf("senior".equals(level) ? 2 : 1);
-            account=credits.ownForHold(accountId,SecurityUtils.getUserId(),name,lessonCredits);
+            account=credits.ownForHold(accountId,parentId,name,lessonCredits);
         }
         String code = "ENR"+UUID.randomUUID().toString().replace("-", "").substring(0,28);
         var values = new LinkedHashMap<String,Object>();
-        values.put("enrollment_code",code); values.put("schedule_id",s.getScheduleId()); values.put("parent_id",SecurityUtils.getUserId());
-        values.put("class_date",date); values.put("student_name",name); values.put("student_phone",""); values.put("contact_phone",body.getContactPhone());
+        values.put("enrollment_code",code); values.put("schedule_id",s.getScheduleId()); values.put("parent_id",parentId);
+        values.put("class_date",date); values.put("student_name",name); values.put("student_phone",""); values.put("contact_phone",source == null ? body.getContactPhone() : account.get("contactPhone"));
         values.put("enrollment_status","0"); values.put("pay_status","0"); values.put("status","0"); values.put("del_flag","0");
         values.put("settlement_method",settlement); values.put("lesson_account_id",accountId);
         values.put("lesson_credits",lessonCredits); values.put("teacher_level_snapshot",level);
@@ -117,9 +156,8 @@ public class OneToOneEnrollmentService {
         if("C".equals(settlement)) tuition.initializeBill(enrollmentId,SecurityUtils.getUserId());
         else db.update("edu_enrollment","enrollment_id",enrollmentId,Map.of("billing_status","CLOSED","billing_closed_time",LocalDateTime.now(ZONE),"billing_close_reason","课包额度结算，无单次现金账单"));
         if("P".equals(settlement)) credits.hold(account,enrollmentId,lessonCredits);
-        parent.insertInitialAttendance("ATT"+UUID.randomUUID().toString().replace("-", "").substring(0,28),s.getScheduleId(),enrollmentId,SecurityUtils.getUserId(),name,SecurityUtils.getUsername());
-        event(enrollmentId,"SUBMIT",null,"0",null);
-        return 1;
+        parent.insertInitialAttendance("ATT"+UUID.randomUUID().toString().replace("-", "").substring(0,28),s.getScheduleId(),enrollmentId,parentId,name,SecurityUtils.getUsername());
+        event(enrollmentId,"SUBMIT",null,"0",source);
     }
     private Map<String,Object> lock(Long enrollmentId, boolean teacher) {
         return lock(enrollmentId,teacher,false);
@@ -196,13 +234,15 @@ public class OneToOneEnrollmentService {
         db.update("edu_enrollment","enrollment_id",enrollmentId,values); event(enrollmentId,"REQUEST_CANCEL",before,before,reason); return 1;
     }
     public List<Map<String,Object>> transactions() {
-        return transactions(SecurityUtils.getUserId(),null);
+        return transactions(SecurityUtils.getUserId(),null,false);
     }
     public List<Map<String,Object>> adminTransactions(Long teacherId,Long scheduleId) {
-        administrator(); return transactions(teacherId,scheduleId);
+        administrator(); return transactions(teacherId,scheduleId,true);
     }
-    private List<Map<String,Object>> transactions(Long teacherId,Long scheduleId) {
-        return formatRows(db.rows("SELECT e.enrollment_id,e.schedule_id,e.parent_id,e.student_name,e.contact_phone,e.class_date,e.enrollment_status,e.cancel_request_status,e.cancel_request_reason,e.create_time,e.settlement_method,e.pay_status,e.lesson_credits,e.teacher_level_snapshot,e.lesson_completed_time,"+COMPLETED+","+PROCESSABLE+",(e.enrollment_status='1' AND e.cancel_request_status<>'1' AND e.lesson_completed_time IS NULL AND TIMESTAMP(e.class_date,s.end_time)<=? AND EXISTS(SELECT 1 FROM edu_class_sign_in r WHERE r.enrollment_id=e.enrollment_id AND r.schedule_id=e.schedule_id AND r.class_date=e.class_date AND r.del_flag='0' AND r.review_status<>'2' AND r.sign_status IN ('1','4','5'))) AS can_complete,s.teacher_id,s.teacher_name,s.grade_name,s.subject_name,s.course_class_name,s.start_time,s.end_time,COALESCE(NULLIF(s.lesson_location,''),c.classroom_name,CONCAT(s.campus_name,'（教室待分配）')) AS lesson_location FROM edu_enrollment e JOIN edu_course_schedule s ON s.schedule_id=e.schedule_id LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id WHERE (? IS NULL OR s.teacher_id=?) AND (? IS NULL OR s.schedule_id=?) AND s.class_mode='2' AND s.del_flag='0' AND e.class_date IS NOT NULL AND e.del_flag='0' ORDER BY (e.cancel_request_status='1' OR e.enrollment_status='0') DESC,e.class_date DESC,e.enrollment_id DESC",LocalDateTime.now(ZONE),LocalDateTime.now(ZONE),teacherId,teacherId,scheduleId,scheduleId));
+    private List<Map<String,Object>> transactions(Long teacherId,Long scheduleId,boolean includeCancelled) {
+        String statusFilter = includeCancelled ? "" : " AND COALESCE(e.enrollment_status,'') NOT IN ('2','已取消')";
+        return formatRows(db.rows("SELECT e.enrollment_id,e.schedule_id,e.parent_id,e.student_name,e.contact_phone,e.class_date,e.enrollment_status,e.cancel_request_status,e.cancel_request_reason,e.create_time,e.settlement_method,e.pay_status,e.lesson_credits,e.teacher_level_snapshot,e.lesson_completed_time,"+COMPLETED+","+PROCESSABLE+",(e.enrollment_status='1' AND e.cancel_request_status<>'1' AND e.lesson_completed_time IS NULL AND TIMESTAMP(e.class_date,s.end_time)<=? AND EXISTS(SELECT 1 FROM edu_class_sign_in r WHERE r.enrollment_id=e.enrollment_id AND r.schedule_id=e.schedule_id AND r.class_date=e.class_date AND r.del_flag='0' AND r.review_status<>'2' AND r.sign_status IN ('1','4','5'))) AS can_complete,s.teacher_id,s.teacher_name,s.grade_name,s.subject_name,s.course_year,s.term_name,s.period_name,s.course_class_name,s.start_time,s.end_time,COALESCE(NULLIF(s.lesson_location,''),c.classroom_name,CONCAT(s.campus_name,'（教室待分配）')) AS lesson_location FROM edu_enrollment e JOIN edu_course_schedule s ON s.schedule_id=e.schedule_id LEFT JOIN edu_classroom c ON c.classroom_id=s.classroom_id WHERE (? IS NULL OR s.teacher_id=?) AND (? IS NULL OR s.schedule_id=?) AND s.class_mode='2' AND s.del_flag='0' AND e.class_date IS NOT NULL AND e.del_flag='0'"
+                + statusFilter + " ORDER BY (e.cancel_request_status='1' OR e.enrollment_status='0') DESC,e.class_date DESC,e.enrollment_id DESC",LocalDateTime.now(ZONE),LocalDateTime.now(ZONE),teacherId,teacherId,scheduleId,scheduleId));
     }
     @Transactional(rollbackFor=Exception.class)
     public int complete(Long enrollmentId) {
