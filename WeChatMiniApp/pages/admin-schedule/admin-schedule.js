@@ -59,7 +59,7 @@ Page({
     this._formVersion=(this._formVersion || 0)+1
     this.resetRuleSelection()
     this.setSlotOptions('1')
-    this.setData({priceChoice:'',form:{campusName:'',courseYear:String(new Date().getFullYear()),courseClassName:'',scheduleCode:'',termName:'',periodName:'',timeSlot:'',startTime:'',endTime:'',gradeName:'',subjectName:'',teacherId:'',teacherLabel:'',classType:'',classMode:'1',classPattern:'WEEKLY',startDate:'',endDate:'',unitPrice:'',enrollLimit:'',recruitStatus:'0',status:'0',remark:''},patternIndex:0,formOpen:true,formError:''})
+    this.setData({priceChoice:'',form:{campusName:'',courseYear:String(new Date().getFullYear()),courseClassName:'',scheduleCode:'',termName:'',periodName:'',timeSlot:'',startTime:'',endTime:'',lessonHours:'',lessonHoursManual:false,gradeName:'',subjectName:'',teacherId:'',teacherLabel:'',classType:'',classMode:'1',classPattern:'WEEKLY',startDate:'',endDate:'',unitPrice:'',enrollLimit:'',recruitStatus:'0',status:'0',remark:''},patternIndex:0,formOpen:true,formError:''})
     this.setPeriodOptions()
   },
   async edit(e) {
@@ -76,6 +76,7 @@ Page({
       this.resetRuleSelection()
       this.setSlotOptions(f.classMode)
       this.setData({priceChoice:f.unitPrice == null ? '' : [220,250,280].includes(Number(f.unitPrice)) ? String(Number(f.unitPrice)) : '手动填写',form:{...f,teacherId:String(f.teacherId || ''),teacherLabel:teacher?teacher.label:f.teacherName,startDate:(f.startDate || '').slice(0,10),endDate:(f.endDate || '').slice(0,10)},patternIndex:this.patternIndexOf(f.classPattern),formOpen:true,formError:''})
+      this.refreshLessonHours()
       this.setPeriodOptions()
       if(f.classPattern==='CUSTOM_DATES') {
         this.setData({selectedRuleId:String(f.scheduleRuleId || ''),customDateText:(f.customDates || []).join('、')})
@@ -172,7 +173,18 @@ Page({
     } catch(e) {if(valid())this.setData({ruleError:e.message || '应用规则失败，请重试'})}
     finally {if(valid())this.setData({ruleLoading:false})}
   },
-  input(e) { if(this.current() && !this.data.saving)this.setData({['form.'+e.currentTarget.dataset.key]:e.detail.value}) },
+  input(e) {
+    if(!this.current() || this.data.saving)return
+    const key=e.currentTarget.dataset.key;this.setData({['form.'+key]:e.detail.value})
+    if(key==='lessonHours')this.setData({'form.lessonHoursManual':true})
+    if(['startTime','endTime'].includes(key))this.refreshLessonHours()
+  },
+  refreshLessonHours() {
+    const f=this.data.form;if(f.lessonHoursManual)return
+    const value=calculateLessonHours(f.startTime,f.endTime)
+    this.setData({'form.lessonHours':value==null?'':value,'form.lessonHoursManual':false})
+  },
+  resetLessonHours() {if(!this.current() || this.data.saving)return;this.setData({'form.lessonHoursManual':false});this.refreshLessonHours()},
   async recognizeName() {
     if(!this.current() || !this.data.formOpen || this.data.saving || this.data.recognizing)return
     const name=String(this.data.form.courseClassName || '').trim(), version=this._version, formVersion=this._formVersion, scheduleId=this.data.form.scheduleId || ''
@@ -262,6 +274,7 @@ Page({
       if(times.length===2) {change['form.startTime']=times[0].length===4?'0'+times[0]+':00':times[0]+':00';change['form.endTime']=times[1].length===4?'0'+times[1]+':00':times[1]+':00'}
     }
     this.setData(change)
+    if(['timeSlot','classMode'].includes(key))this.refreshLessonHours()
     if(key==='classPattern' || key==='classMode')this.setPeriodOptions(true)
     if(key==='classMode' && row.value==='2' && this.data.form.startDate)this.date({currentTarget:{dataset:{key:'startDate'}},detail:{value:this.data.form.startDate}})
     if(['gradeName','subjectName','classType'].includes(key))this.autoCourseName()
@@ -274,7 +287,9 @@ Page({
   },
   async save() {
     if(!this.current() || !this.data.ready || this.data.saving)return
+    this.refreshLessonHours()
     const f=this.data.form
+    if(f.lessonHoursManual && (!/^\d+(\.\d{1,2})?$/.test(String(f.lessonHours)) || Number(f.lessonHours)<=0 || Number(f.lessonHours)>24)){this.setData({formError:'每课次课时须大于0且不超过24，最多保留两位小数'});return}
     if(f.classPattern==='CUSTOM_DATES') {
       if(this.data.ruleLoading){this.setData({formError:'正在读取排课规则，请稍候'});return}
       if(this.data.ruleError){this.setData({formError:'排课规则未成功应用，请重新选择或重试'});return}
@@ -292,6 +307,7 @@ Page({
     const payload={...f,scheduleCode,teacherId:Number(f.teacherId),courseYear:Number(f.courseYear),unitPrice:f.unitPrice===''?null:f.unitPrice,enrollLimit:f.enrollLimit===''?null:Number(f.enrollLimit),startDate:f.startDate || null,endDate:f.endDate || null}
     if (!f.scheduleId && f.classMode !== '2') payload.requestedLessonCount=Number(f.requestedLessonCount)
     else delete payload.requestedLessonCount
+    payload.lessonHours=f.lessonHours===''?null:Number(f.lessonHours)
     delete payload.classroomId;delete payload.teacherLabel
     const version=this._version
     let saved=false
@@ -309,3 +325,8 @@ Page({
     finally { if(this._alive && this._token===wx.getStorageSync('token'))this.setData({saving:false});if(saved && this.current())await this.load() }
   }
 })
+
+function calculateLessonHours(start,end) {
+ const seconds=v=>{const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(v||''));return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?+m[1]*3600 + +m[2]*60 + +(m[3]||0):null}
+ const a=seconds(start),b=seconds(end);return a!==null&&b!==null&&b>a?Math.round((b-a)/36)/100:null
+}

@@ -1,0 +1,20 @@
+-- 班课每课次课时；只补齐课程字段，不重算已保存工资或改变上课次数、课包扣减。
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_course_schedule' AND column_name='lesson_hours'),'SELECT 1','ALTER TABLE edu_course_schedule ADD COLUMN lesson_hours DECIMAL(6,2) NULL DEFAULT NULL COMMENT ''每课次课时，按小时计算''');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_course_schedule' AND column_name='lesson_hours_manual'),'SELECT 1','ALTER TABLE edu_course_schedule ADD COLUMN lesson_hours_manual TINYINT(1) NOT NULL DEFAULT 0 COMMENT ''每课次课时是否手动设置''');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+UPDATE edu_course_schedule SET lesson_hours=ROUND(TIME_TO_SEC(TIMEDIFF(end_time,start_time))/3600,2) WHERE del_flag='0' AND COALESCE(class_mode,'1')<>'2' AND lesson_hours IS NULL AND COALESCE(lesson_hours_manual,0)=0 AND start_time IS NOT NULL AND end_time>start_time AND ROUND(TIME_TO_SEC(TIMEDIFF(end_time,start_time))/3600,2)>0;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='primary_class_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN primary_class_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='jh_class_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN jh_class_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='special_class_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN special_class_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='primary_1on1_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN primary_1on1_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='junior_1on1_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN junior_1on1_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='senior_1on1_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN senior_1on1_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;
+SET @hours_ddl=IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_teacher_salary_record' AND column_name='total_hours' AND numeric_scale<2),'ALTER TABLE edu_teacher_salary_record MODIFY COLUMN total_hours DECIMAL(9,2) DEFAULT 0.00','SELECT 1');
+PREPARE hours_stmt FROM @hours_ddl; EXECUTE hours_stmt; DEALLOCATE PREPARE hours_stmt;

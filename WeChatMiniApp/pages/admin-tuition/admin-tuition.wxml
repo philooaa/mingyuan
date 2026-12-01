@@ -15,6 +15,8 @@
       <view class="course-info-line">地点：{{course.placeText}}</view>
     </view>
   </view>
+  <view class="notice" wx:if="{{detail.canDeleteUnpaid}}">核价后72小时未支付将自动取消，历史超时订单也适用；有收款、待核验或考勤记录的保留人工核对。</view>
+  <button wx:if="{{allowed.deleteUnpaid && detail.canDeleteUnpaid}}" bindtap="deleteUnpaidOrder" disabled="{{submitting || loading}}">删除未缴费订单</button>
   <view class="workflow-progress {{detail.requiresConfirmation ? 'workflow-pending' : ''}}"><view class="title">{{detail.progressText}}</view><view class="muted" wx:if="{{detail.progressStage === 'WAIT_EDU_PRICE'}}">第一步尚未完成：由教务核定费用，管理员暂无需确认。</view><view class="muted" wx:elif="{{detail.progressStage === 'WAIT_EDU_COLLECT'}}">第一步已完成：等待教务登记实际收款，管理员暂无需确认。</view><view wx:elif="{{detail.requiresConfirmation}}">前两步已完成：请管理员核对下方收款记录后确认。</view><view wx:elif="{{detail.progressStage === 'COMPLETED'}}">三个步骤均已完成，可查看收款记录与收据。</view></view>
   <view class="notice" wx:if="{{detail.billingStatus === 'HISTORY_PENDING'}}">历史账单金额待核验，请使用网页专用历史核验流程，附凭证和实际时间。不能按0元处理或普通核价。</view>
   <view class="card" wx:if="{{detail.billType === 'CREDIT_PACKAGE' && detail.packageSnapshot}}"><view class="title">一对一课包购买</view><view>{{detail.packageSnapshot.packageCount}}包 · {{detail.packageSnapshot.credits}}基础次数</view><view>课包优惠 ¥{{detail.packageSnapshot.packageDiscount}} · 优惠券 ¥{{detail.packageSnapshot.couponDiscount}}</view><view>最终应付 ¥{{detail.packageSnapshot.payableAmount}}</view><view class="muted">系统核价，不支持手工改价或换券。{{detail.packageCreditedTime ? '收款已确认，次数已入账' : '确认线下收款后，次数才进入孩子账户'}}</view></view>

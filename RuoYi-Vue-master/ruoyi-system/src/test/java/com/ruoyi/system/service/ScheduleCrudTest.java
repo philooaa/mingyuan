@@ -48,6 +48,23 @@ public class ScheduleCrudTest {
             }
         }));
     }
+    @Test void courseHoursAreSavedForCreatesAndPartialUpdatesWithoutChangingTimeOrLessonCount(){
+        current.setClassMode("1");var s=course();s.setClassMode("1");s.setScheduleId(null);s.setStartTime(LocalTime.of(8,30));s.setEndTime(LocalTime.of(10,0));service.insertEduCourseSchedule(s);
+        assertEquals(new java.math.BigDecimal("1.50"),captured.getLessonHours());assertFalse(captured.getLessonHoursManual());
+        current.setLessonHours(new java.math.BigDecimal("2.00"));current.setLessonHoursManual(false);
+        var patch=new EduCourseSchedule();patch.setScheduleId(10L);patch.setLessonHours(new java.math.BigDecimal("1.75"));service.updateEduCourseSchedule(patch,true);
+        assertEquals(new java.math.BigDecimal("1.75"),captured.getLessonHours());assertTrue(captured.getLessonHoursManual());assertNull(captured.getStartTime());
+        current.setLessonHours(new java.math.BigDecimal("1.75"));current.setLessonHoursManual(true);
+        patch=new EduCourseSchedule();patch.setScheduleId(10L);patch.setCourseClassName("仅修改名称");service.updateEduCourseSchedule(patch,true);assertEquals(new java.math.BigDecimal("1.75"),captured.getLessonHours());
+        patch=new EduCourseSchedule();patch.setScheduleId(10L);patch.setLessonHoursManual(false);service.updateEduCourseSchedule(patch,true);assertEquals(CourseLessonHours.duration(current.getStartTime(),current.getEndTime()),captured.getLessonHours());
+    }
+    @Test void singleHoursCanBeEditedWithoutChangingTheReservedSlot(){
+        current.setClassMode("2");current.setLessonHours(new java.math.BigDecimal("2.00"));current.setLessonHoursManual(false);
+        var patch=new EduCourseSchedule();patch.setScheduleId(10L);patch.setLessonHours(new java.math.BigDecimal("1.50"));service.updateEduCourseSchedule(patch,true);
+        assertEquals(new java.math.BigDecimal("1.50"),captured.getLessonHours());assertTrue(captured.getLessonHoursManual());assertNull(captured.getStartTime());assertNull(captured.getEndTime());
+        var draft=new com.ruoyi.system.domain.TeacherOneToOneDraft();draft.classroomId=1L;draft.startDate=java.time.LocalDate.of(2028,1,1);draft.lessonHours=new java.math.BigDecimal("1.50");draft.lessonHoursManual=true;
+        var course=draft.toSchedule("数学",new ScheduleAvailabilityService.Slot("8:00-10:00",LocalTime.of(8,0),LocalTime.of(10,0)));assertEquals(draft.lessonHours,course.getLessonHours());assertTrue(course.getLessonHoursManual());
+    }
     @AfterEach void cleanup() { SecurityContextHolder.clearContext(); }
     @Test void enrolledSingleCannotBypassProtectionUsingImportTestSwitch() throws Exception {
         principal(1,"admin"); current.setClassMode("2"); db.activeEnrollments=1;

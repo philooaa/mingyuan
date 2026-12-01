@@ -761,6 +761,10 @@ public class TimetableImportService
                 }
                 else
                 {
+                    if(s.getStartTime()==null)s.setStartTime(exist.getStartTime());if(s.getEndTime()==null)s.setEndTime(exist.getEndTime());
+                    if(s.getClassMode()==null)s.setClassMode(exist.getClassMode());
+                    if(Boolean.TRUE.equals(exist.getLessonHoursManual())) {s.setLessonHours(exist.getLessonHours());s.setLessonHoursManual(true);}
+                    com.ruoyi.system.service.CourseLessonHours.normalize(s);
                     s.setUpdateTime(DateUtils.getNowDate());
                     courseScheduleMapper.updateEduCourseSchedule(s);
                     coursePrices.syncSchedulePricing(s.getScheduleId());
@@ -780,6 +784,7 @@ public class TimetableImportService
                 }
                 else
                 {
+                    com.ruoyi.system.service.CourseLessonHours.normalize(s);
                     s.setCreateTime(DateUtils.getNowDate());
                     courseScheduleMapper.insertEduCourseSchedule(s);
                     coursePrices.syncSchedulePricing(s.getScheduleId());

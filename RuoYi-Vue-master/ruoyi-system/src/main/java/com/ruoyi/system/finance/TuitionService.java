@@ -366,7 +366,7 @@ public class TuitionService {
   public Map<String, Object> listBills(long actor, boolean admin, Map<String, String> q) {
     actor(actor, admin);
     // 购物车订单里的单门课程不单独成账单，收款统一记在订单主账单上。
-    String where = " WHERE e.bill_type<>'COURSE_ITEM'";
+    String where = " WHERE e.bill_type<>'COURSE_ITEM' AND e.del_flag='0' AND "+UnpaidEnrollmentService.visibleSql("e");
     List<Object> a = new ArrayList<>();
     if(!str(q,"accountId").isEmpty()) {
       long account=id(q.get("accountId"));

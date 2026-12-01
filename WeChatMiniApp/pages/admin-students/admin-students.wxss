@@ -6,7 +6,9 @@
 .filter-tabs{display:flex;flex-wrap:wrap;gap:16rpx;padding:8rpx 32rpx 4rpx}
 .tab{padding:8rpx 22rpx;border-radius:999rpx;background:#fff;color:#4a5568;font-size:26rpx}
 .tab-active{background:#2b6de5;color:#fff;font-weight:600}
-.count-bar{padding:12rpx 32rpx 4rpx;font-size:24rpx;color:#8a95a3}
+.count-bar{padding:12rpx 32rpx 4rpx;font-size:24rpx;color:#8a95a3;display:flex;align-items:center;justify-content:space-between;min-height:64rpx}
+.edit-toggle{margin:0;background:transparent;color:#2459a8;font-size:25rpx;line-height:1.8;padding:4rpx 16rpx}.edit-toggle::after{border:0}
+.delete-profile{margin:18rpx 0 0;font-size:24rpx}
 .tip{padding:120rpx 0;text-align:center;font-size:26rpx;color:#8a95a3}
 .list{padding:0 24rpx}
 .row{background:#fff;border-radius:20rpx;padding:24rpx 28rpx;margin-bottom:18rpx;box-shadow:0 4rpx 16rpx rgba(28,37,48,.06)}
@@ -30,3 +32,5 @@
 .course-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}
 .course-name{font-size:28rpx;font-weight:600;color:#1c2530;flex:1;word-break:break-all}
 .course-sub{margin-top:8rpx;font-size:23rpx;color:#8a95a3}
+
+.order{border:1rpx solid #e6ebf2;border-radius:16rpx;padding:20rpx;margin-bottom:20rpx}.order>.course-head{margin-bottom:16rpx}.order button{margin:8rpx 10rpx 14rpx 0}

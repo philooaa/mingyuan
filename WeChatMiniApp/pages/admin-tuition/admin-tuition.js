@@ -77,6 +77,7 @@ Page({
       getApp().globalData.roles = info.roles || []
       if (!t.auth('staff')) throw new Error('收费角色权限已失效')
       const allowed = {}; ['list', 'query', 'price', 'collect', 'confirm'].forEach(p => { allowed[p] = t.can(`system:tuition:${p}`) }); allowed.confirm = allowed.confirm && this.paymentAdministrator(); allowed.close = allowed.collect && this.paymentAdministrator(); allowed.price = allowed.price && this.educationWorkspace(); allowed.collect = allowed.collect && this.educationWorkspace(); allowed.download = t.can('system:tuitionReceipt:download')
+      allowed.deleteUnpaid=['admin','education'].includes(access.selected())&&(t.can('system:enrollment:remove')||t.can('system:tuition:collect'))
       allowed.refundList = t.can('system:tuitionRefund:list'); allowed.refundQuery = t.can('system:tuitionRefund:query')
       this.setData({ allowed, confirmationOnly: this.paymentAdministrator() })
       if (!allowed[this.id ? 'query' : 'list']) throw new Error('当前账号没有收费查询权限')
@@ -270,6 +271,14 @@ Page({
       }
     } catch (error) { if (this._active && visit === this._visit) t.message(error) }
     finally { if (this._active && visit === this._visit) this.setData({ submitting: false }) }
+  },
+  async deleteUnpaidOrder(){
+    if(!this._active||this.data.submitting||!this.data.allowed.deleteUnpaid||!this.data.detail?.canDeleteUnpaid||!t.auth('staff')||!['admin','education'].includes(access.selected())||!(t.can('system:enrollment:remove')||t.can('system:tuition:collect'))||t.savedIntent('admin-payment',this.id))return;
+    const visit=this._visit,token=wx.getStorageSync('token'),id=this.id;this.setData({submitting:true});
+    const current=()=>this._active&&visit===this._visit&&wx.getStorageSync('token')===token&&['admin','education'].includes(access.selected());
+    try{if(!await t.confirm('删除未缴费订单','合并订单中的全部课程将一起取消并释放名额。后端会再次核对收款及上课记录。')||!current())return;
+      await t.request({url:`${t.adminUrl}/${encodeURIComponent(id)}/unpaid`,method:'DELETE'});if(current()){this.id='';wx.showToast({title:'未缴费订单已删除',icon:'none'});await this.load(true)}
+    }catch(error){if(current())t.message(error)}finally{if(current())this.setData({submitting:false})}
   },
   async receipt(e) { if (!t.can('system:tuitionReceipt:download')) return; try { await t.downloadReceipt(String(e.currentTarget.dataset.id), true) } catch (error) { t.message(error) } }
 })

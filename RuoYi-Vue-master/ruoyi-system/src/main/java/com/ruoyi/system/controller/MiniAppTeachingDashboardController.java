@@ -13,7 +13,41 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("@ss.hasRole('admin') and @ss.hasPermi('system:enrollment:list') and @ss.hasPermi('system:tuition:list')")
 public class MiniAppTeachingDashboardController {
     private final ShopRepository db;
-    public MiniAppTeachingDashboardController(ShopRepository db) { this.db = db; }
+    private final com.ruoyi.system.service.TeachingStatisticsService statistics;
+    public MiniAppTeachingDashboardController(ShopRepository db,com.ruoyi.system.service.TeachingStatisticsService statistics) { this.db = db;this.statistics=statistics; }
+
+    @GetMapping("/statistics/options")
+    public AjaxResult statisticsOptions(){return AjaxResult.success(statistics.options());}
+    @GetMapping("/statistics/summary")
+    public AjaxResult statisticsSummary(@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo){
+        return AjaxResult.success(statistics.summary(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo)));
+    }
+    @GetMapping("/statistics/details")
+    public AjaxResult statisticsDetails(@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam String metric,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.details(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo),metric,page,pageSize));
+    }
+
+    @GetMapping("/statistics/students")
+    public AjaxResult statisticsStudents(@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam String metric,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.students(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo),metric,page,pageSize));
+    }
+    @GetMapping("/statistics/student-details")
+    public AjaxResult statisticsStudentDetails(@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam String metric,@RequestParam String studentKey,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.studentDetails(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo),metric,studentKey,page,pageSize));
+    }
+
+    @GetMapping("/statistics/courses")
+    public AjaxResult statisticsCourses(@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.courseStatistics(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo),page,pageSize));
+    }
+    @GetMapping("/statistics/course-students")
+    public AjaxResult statisticsCourseStudents(@RequestParam Long scheduleId,@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.courseStudents(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo,scheduleId),page,pageSize));
+    }
+    @GetMapping("/statistics/course-student-lessons")
+    public AjaxResult statisticsCourseStudentLessons(@RequestParam Long scheduleId,@RequestParam String studentKey,@RequestParam(required=false) Integer courseYear,@RequestParam(required=false) String termName,@RequestParam(required=false) String stage,@RequestParam(required=false) String subjectName,@RequestParam(required=false) Long teacherId,@RequestParam(required=false) Integer lessonNo,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int pageSize){
+        return AjaxResult.success(statistics.courseStudentLessons(new com.ruoyi.system.service.TeachingStatisticsService.Filter(courseYear,termName,stage,subjectName,teacherId,lessonNo,scheduleId),studentKey,page,pageSize));
+    }
 
     @GetMapping("/lesson-details")
     public AjaxResult lessonDetails(@RequestParam Long scheduleId, @RequestParam String date) {

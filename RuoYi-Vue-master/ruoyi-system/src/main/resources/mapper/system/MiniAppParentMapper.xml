@@ -98,6 +98,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         left join edu_classroom c on c.classroom_id = s.classroom_id
         where e.parent_id = #{parentId}
           and e.del_flag = '0'
+          and not (e.billing_status='CLOSED' and coalesce(e.billing_close_reason,'') in ('删除未缴费订单','核价后72小时未支付，系统自动取消'))
         order by e.create_time desc, e.enrollment_id desc
     </select>
 

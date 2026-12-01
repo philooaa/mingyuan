@@ -34,6 +34,11 @@
           <el-form-item label="年级" required><el-select v-model="form.gradeName" :disabled="busy" filterable><el-option v-for="g in dims.grades" :key="g.value" :value="g.value" :label="g.label" /></el-select></el-form-item>
           <el-form-item label="课程名称" required><el-input v-model="form.courseClassName" :disabled="busy" maxlength="100" placeholder="请输入课程名称" /></el-form-item>
           <el-form-item label="课时单价" :required="!editing"><el-input-number v-model="form.unitPrice" :disabled="busy" :min="0" :precision="2" placeholder="请输入大于0的金额" /></el-form-item>
+          <el-form-item label="每课次课时" required>
+            <el-input-number v-model="form.lessonHours" :disabled="busy" :min="0.01" :max="24" :precision="2" :step="0.5" @change="form.lessonHoursManual = true" />
+            <el-button type="text" :disabled="busy" @click="resetSingleHours">恢复自动计算</el-button>
+            <div>{{form.lessonHoursManual ? '手动设置' : '按所选时段自动计算'}}，单位：小时</div>
+          </el-form-item>
           <el-form-item label="空闲教室" required><el-select v-model="form.classroomId" :disabled="busy" filterable><el-option v-for="r in selectedCell.classrooms" :key="r.classroomId" :value="r.classroomId" :label="`${r.campusName} · ${r.classroomName}`" /></el-select></el-form-item>
           <el-form-item><el-button type="primary" :loading="busy" :disabled="loading || !!error || !profile.teacherSubject" @click="save">{{ editing ? '保存调整' : '发布一节课程' }}</el-button></el-form-item>
         </el-form>
@@ -44,6 +49,7 @@
           <el-table-column prop="teacherName" label="教师" width="100" />
           <el-table-column label="年级 / 学科" width="140"><template slot-scope="s">{{ s.row.gradeName }} / {{ s.row.subjectName }}</template></el-table-column>
           <el-table-column label="日期 / 时段" min-width="180"><template slot-scope="s">{{ s.row.startDate || '日期待核对' }}{{ s.row.endDate !== s.row.startDate ? ' 至 ' + s.row.endDate : '' }}<br>{{ s.row.timeSlot }}</template></el-table-column>
+          <el-table-column prop="lessonHours" label="每课次课时" width="110" />
           <el-table-column label="状态" width="80"><template slot-scope="s">{{ s.row.status === '0' ? '已发布' : '已撤回' }}</template></el-table-column>
           <el-table-column label="操作" width="210"><template slot-scope="s">
             <el-button type="text" size="mini" :disabled="busy || loading || !!error" @click="viewBookings(s.row)">预约</el-button>
@@ -84,6 +90,7 @@
 </template>
 
 <script>
+import { calculateLessonHours } from '@/utils/courseLessonHours'
 import { singleProfile, singleAvailability, singleCourses, singleBookings, publishSingle, updateSingle, withdrawSingle, decideSingle, completeSingle, singleHistory } from '@/api/system/oneToOne'
 import { getToken } from '@/utils/auth'
 
@@ -92,7 +99,7 @@ export default {
   props: { dims: { type: Object, required: true } },
   data() {
     return { visible: false, tab: 'slots', teacherId: null, date: '', profile: {}, cells: [], courses: [], bookings: [], pendingCount: 0,
-      loading: false, busy: false, error: '', version: 0, selectedCell: null, editing: null, form: { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null },
+      loading: false, busy: false, error: '', version: 0, selectedCell: null, editing: null, form: { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null, lessonHours: null, lessonHoursManual: false },
       scheduleId: null, keyword: '', pendingOnly: false, coursePageNum: 1, bookingPageNum: 1, historyOpen: false, historyLoading: false, historyVersion: 0, events: [] }
   },
   computed: {
@@ -111,13 +118,13 @@ export default {
       if (this.busy) return
       this.visible = true; this.tab = tab; this.teacherId = row.teacherId || null; this.date = row.startDate || this.today()
       this.editing = null; this.scheduleId = tab === 'bookings' ? row.scheduleId || null : null; this.keyword = ''; this.pendingOnly = false
-      this.form = { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null }; this.coursePageNum = 1; this.bookingPageNum = 1
+      this.form = { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null, lessonHours: null, lessonHoursManual: false }; this.coursePageNum = 1; this.bookingPageNum = 1
       await this.refresh()
     },
     close() { if (this.busy) return; this.visible = false; this.version++; this.historyVersion++; this.historyOpen = false },
     allowTabChange() { return !this.busy },
     changeTeacher() {
-      this.editing = null; this.selectedCell = null; this.form = { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null }; this.scheduleId = null
+      this.editing = null; this.selectedCell = null; this.form = { gradeName: '', courseClassName: '', classroomId: null, unitPrice: null, lessonHours: null, lessonHoursManual: false }; this.scheduleId = null
       this.coursePageNum = 1; this.bookingPageNum = 1
       return this.refresh()
     },
@@ -136,15 +143,23 @@ export default {
     isSelected(c) { return this.selectedCell && this.selectedCell.date === c.date && this.selectedCell.timeSlot === c.timeSlot },
     pickCell(c) {
       if (this.busy || this.loading || this.error || !this.flag(c.canPublish)) return
-      this.selectedCell = c; this.form.classroomId = null
+      this.selectedCell = c; this.form.classroomId = null; this.syncSingleHours(c)
     },
+    syncSingleHours(cell = this.selectedCell) {
+      if (!cell || this.form.lessonHoursManual) return
+      const parts = String(cell.timeSlot || '').split(/[-–—]/)
+      this.$set(this.form, 'lessonHours', calculateLessonHours(cell.startTime || (parts[0] || '').trim(), cell.endTime || (parts[1] || '').trim()))
+    },
+    resetSingleHours() { this.$set(this.form, 'lessonHoursManual', false); this.syncSingleHours() },
     async save() {
       if (this.busy || this.loading || this.error || !this.teacherId) return
       const c = this.selectedCell && this.cells.find(c => c.date === this.selectedCell.date && c.timeSlot === this.selectedCell.timeSlot)
       if (!c || !this.flag(c.canPublish) || !c.classrooms.some(r => String(r.classroomId) === String(this.form.classroomId))) { this.$message.warning('请重新选择空闲时段和教室'); return }
       if (!this.form.gradeName || !this.form.courseClassName.trim() || !this.profile.teacherSubject) { this.$message.warning('请填写年级、课程名称，并配置教师学科'); return }
       if (!this.editing && !(Number(this.form.unitPrice) > 0)) { this.$message.warning('课时单价必须大于0'); return }
-      const data = { teacherId: this.teacherId, classroomId: this.form.classroomId, timeSlot: c.timeSlot, startDate: c.date, gradeName: this.form.gradeName, courseClassName: this.form.courseClassName.trim(), unitPrice: this.form.unitPrice }
+      this.syncSingleHours(c)
+      if (!(Number(this.form.lessonHours)>0 && Number(this.form.lessonHours)<=24)) { this.$message.warning('请填写大于0且不超过24的每课次课时'); return }
+      const data = { lessonHours: this.form.lessonHours, lessonHoursManual: !!this.form.lessonHoursManual, teacherId: this.teacherId, classroomId: this.form.classroomId, timeSlot: c.timeSlot, startDate: c.date, gradeName: this.form.gradeName, courseClassName: this.form.courseClassName.trim(), unitPrice: this.form.unitPrice }
       this.busy = true
       try {
         if (this.editing) await updateSingle(this.editing.scheduleId, data); else await publishSingle(data)
@@ -155,7 +170,7 @@ export default {
     async editCourse(row) {
       if (this.busy || !row.canEdit) return
       this.teacherId = row.teacherId; this.editing = row; this.date = row.startDate || this.today(); this.tab = 'slots'
-      this.form = { gradeName: row.gradeName, courseClassName: row.courseClassName, classroomId: null, unitPrice: row.unitPrice || null }; await this.refresh()
+      this.form = { gradeName: row.gradeName, courseClassName: row.courseClassName, classroomId: null, unitPrice: row.unitPrice || null, lessonHours: row.lessonHours == null ? null : Number(row.lessonHours), lessonHoursManual: this.flag(row.lessonHoursManual) }; await this.refresh()
     },
     cancelEdit() { if (this.busy) return; this.editing = null; return this.refresh() },
     viewBookings(row) { if (this.busy) return; this.scheduleId = row.scheduleId; this.tab = 'bookings'; this.bookingPageNum = 1; return this.refresh() },

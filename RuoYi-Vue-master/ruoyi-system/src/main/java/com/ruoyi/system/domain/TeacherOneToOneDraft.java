@@ -13,6 +13,8 @@ public class TeacherOneToOneDraft {
     public String courseClassName;
     public java.math.BigDecimal unitPrice;
 
+    public java.math.BigDecimal lessonHours;
+    public Boolean lessonHoursManual;
     public LocalDate startDate;
     public EduCourseSchedule toSchedule(String configuredSubject, com.ruoyi.system.service.ScheduleAvailabilityService.Slot slot) {
         if (startDate == null || classroomId == null || slot == null)
@@ -22,6 +24,7 @@ public class TeacherOneToOneDraft {
         s.setClassroomId(classroomId); s.setLessonLocation(""); s.setGradeName(gradeName); s.setSubjectName(configuredSubject);
         s.setCourseClassName(courseClassName == null ? null : courseClassName.trim());
         s.setUnitPrice(unitPrice);
+        s.setLessonHours(lessonHours);s.setLessonHoursManual(lessonHoursManual);
         s.setClassMode("2"); s.setClassType("一对一"); s.setStatus("0"); s.setRecruitStatus("0");
         s.setCourseYear((long) startDate.getYear());
         // 按首课日期区分既有若依网格定位，避免不同日期的同一时段被唯一键误判。

@@ -31,7 +31,7 @@ import com.ruoyi.system.service.TeacherClassAttendanceService;
  * 教师薪资结算 服务实现
  *
  * 课时口径：
- * - 班课：终审通过的实际课次计 1 次课，保留原排课课时计价资格（含录播/请假），时长取课次快照
+ * - 班课：按有效排课日期计课次，每课次课时乘对应时薪，不依赖考勤审核
  * - 一对一：按实到学员人次计，每人次 1 次课，时长取排课时长（默认配置时长）
  * - 学段：初一~初三=初中，高一~高三=高中，其余=小学
  *
@@ -83,6 +83,8 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
             }
             else if (saved != null)
             {
+                r = com.ruoyi.system.service.SalaryClassProjection.apply(saved,r);
+                list.set(index,r);
                 r.setRecordId(saved.getRecordId());
                 r.setConfirmStatus(saved.getConfirmStatus());
                 r.setConfirmBy(saved.getConfirmBy());
@@ -93,6 +95,10 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
                 r.setConfirmStatus("0");
             }
         }
+        var query=new EduTeacherSalaryRecord();query.setSalaryMonth(salaryMonth);
+        var included=new HashSet<Long>();list.forEach(r -> included.add(r.getTeacherId()));
+        for(var saved:recordMapper.selectRecordList(query))if(included.add(saved.getTeacherId()))list.add(saved);
+        list.sort((a,b)->a.getTeacherId().compareTo(b.getTeacherId()));
         return list;
     }
 
@@ -201,14 +207,17 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
         {
             configMap.put(c.getTeacherId(), c);
         }
-        // Only terminally approved attendance supplies payable occurrences.
+        // 班课按排课计薪；一对一和班课人次提成继续使用终审通过的到课记录。
         Map<Long, double[]> hoursMap = new HashMap<>();   // 六类小时数
         Map<Long, long[]> countMap = new HashMap<>();     // 六类节数
         var monthlySessions=recordMapper.selectMonthlySessions(salaryMonth);
         var classAttendanceCounts=TeacherClassAttendanceService.effectiveCounts(
                 TeacherClassAttendanceService.automaticCounts(monthlySessions),recordMapper.selectMonthlyAttendanceOverrides(salaryMonth));
         Set<Long> involved = new HashSet<>();
-        for (Map<String, Object> s : monthlySessions)
+        var payableSessions=new ArrayList<Map<String,Object>>(com.ruoyi.system.service.PlannedClassSalary.sessions(salaryMonth,
+                recordMapper.selectPlannedClassSchedules(),recordMapper.selectSalaryAdjustments(),recordMapper.selectSalaryLessons()));
+        monthlySessions.stream().filter(row -> "2".equals(String.valueOf(row.get("classMode")))).forEach(payableSessions::add);
+        for (Map<String, Object> s : payableSessions)
         {
             Long teacherId = toLong(s.get("teacherId"));
             if (teacherId == null) continue;
@@ -219,6 +228,8 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
             double defHours = cfg != null && cfg.getClassHoursPerSession() != null
                     ? cfg.getClassHoursPerSession().doubleValue() : 2.0;
             double sessionHours = sessionHours(s.get("startTime"), s.get("endTime"), defHours);
+            if((Boolean.TRUE.equals(s.get("lessonHoursManual")) || "1".equals(String.valueOf(s.get("lessonHoursManual")))) && s.get("lessonHours")!=null)
+                sessionHours=com.ruoyi.system.service.CourseLessonHours.valid(new BigDecimal(s.get("lessonHours").toString())).doubleValue();
             String classMode = s.get("classMode") == null ? "1" : String.valueOf(s.get("classMode"));
             String stage = String.valueOf(s.get("stage"));
 
@@ -271,7 +282,7 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
             BigDecimal lessonAmount = BigDecimal.ZERO;
             for (int i = 0; i < 6; i++)
             {
-                hoursBd[i] = BigDecimal.valueOf(hours[i]).setScale(1, RoundingMode.HALF_UP);
+                hoursBd[i] = BigDecimal.valueOf(hours[i]).setScale(2, RoundingMode.HALF_UP);
                 amountBd[i] = hoursBd[i].multiply(rates[i]).setScale(2, RoundingMode.HALF_UP);
                 totalLessons += counts[i];
                 totalHours = totalHours.add(hoursBd[i]);
@@ -311,7 +322,7 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
             r.setSenior1on1Hours(hoursBd[SENIOR_1ON1]);
             r.setSenior1on1Amount(amountBd[SENIOR_1ON1]);
             r.setTotalLessons(totalLessons);
-            r.setTotalHours(totalHours.setScale(1, RoundingMode.HALF_UP));
+            r.setTotalHours(totalHours.setScale(2, RoundingMode.HALF_UP));
             r.setLessonAmount(lessonAmount);
             r.setCommissionAmount(commission);
             r.setClassAttendanceCount(attendanceCount);
@@ -436,19 +447,21 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
         return v.length() < 10 ? null : LocalDate.parse(v.substring(0, 10));
     }
 
-    /** 课次时长（小时）：优先取排课起止时间差，异常时用默认时长 */
-    private double sessionHours(Object startObj, Object endObj, double defaultHours)
-    {
-        if (startObj instanceof Date && endObj instanceof Date)
-        {
-            long ms = ((Date) endObj).getTime() - ((Date) startObj).getTime();
-            double h = ms / 3600000.0;
-            if (h > 0 && h <= 6)
-            {
-                return h;
-            }
-        }
+    /** 按实际上课起止时间计算；支持 JDBC Time、LocalTime 和 HH:mm:ss 字符串。 */
+    private double sessionHours(Object startObj,Object endObj,double defaultHours) {
+        try {
+            java.time.LocalTime start=asTime(startObj),end=asTime(endObj);
+            var hours=com.ruoyi.system.service.CourseLessonHours.duration(start,end);
+            if(hours!=null && hours.signum()>0)return hours.doubleValue();
+        } catch(RuntimeException ignored) { }
         return defaultHours;
+    }
+    private java.time.LocalTime asTime(Object value) {
+        if(value==null)return null;
+        if(value instanceof java.time.LocalTime t)return t;
+        if(value instanceof java.sql.Time t)return t.toLocalTime();
+        if(value instanceof Date d)return java.time.Instant.ofEpochMilli(d.getTime()).atZone(java.time.ZoneId.systemDefault()).toLocalTime();
+        return java.time.LocalTime.parse(value.toString());
     }
 
     private BigDecimal rate(EduTeacherSalaryConfig cfg, java.util.function.Function<EduTeacherSalaryConfig, BigDecimal> getter)

@@ -20,6 +20,15 @@ public class EduEnrollment extends BaseEntity
     /** 报名ID */
     private Long enrollmentId;
     private Long studentId;
+    private String billType;
+    private Long orderEnrollmentId;
+    private String orderEnrollmentCode;
+    public String getOrderEnrollmentCode(){return orderEnrollmentCode;}
+    public void setOrderEnrollmentCode(String value){orderEnrollmentCode=value;}
+    public String getBillType(){return billType;}
+    public void setBillType(String value){billType=value;}
+    public Long getOrderEnrollmentId(){return orderEnrollmentId;}
+    public void setOrderEnrollmentId(Long value){orderEnrollmentId=value;}
     public Long getStudentId() { return studentId; }
     public void setStudentId(Long value) { studentId = value; }
     private Long lessonAccountId;

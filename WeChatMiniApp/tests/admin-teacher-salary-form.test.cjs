@@ -48,25 +48,14 @@ for (const configId of [null, 12]) {
 }
 
 
-test('class attendance edits and reset are separate from salary and keep the selected month', async () => {
-  const {p,requests}=setup(12,async o=>({data:{salaryMonth:'2026-11',automaticCount:8,count:o.data.count==null?8:o.data.count,manual:o.data.count!=null}}))
-  p.data.canAdjustAttendance=true;p.data.attendanceMonth='2026-11';p.data.attendanceInfo={count:8};p.data.attendanceInput='12'
-  p.data.editForm.classAttendanceUnitPrice='2.35'
-  await p.saveAttendance();assert.equal(requests[0].data.count,12);assert.match(requests[0].url,/salaryMonth=2026-11/)
-  assert.equal(p.data.attendanceTotal,'28.20')
-  await p.resetAttendance();assert.equal(requests[1].data.count,null);assert.equal(p.data.attendanceInput,'8')
-  assert.equal(p.data.attendanceTotal,'18.80')
-  assert.equal(p.data.editForm.ratePrimaryClass,'');assert.equal(requests.length,2)
-  p.data.attendanceInput='1.5';await p.saveAttendance();assert.equal(requests.length,2)
-})
-
-test('commission preview updates immediately and clearing the unit price saves zero',async()=>{
-  const {p,requests,type}=setup(12)
-  p.attendanceInputChange({detail:{value:'3'}});type('classAttendanceUnitPrice','0.10')
-  assert.equal(p.data.attendanceTotal,'0.30')
-  p.attendanceInputChange({detail:{value:'0'}});assert.equal(p.data.attendanceTotal,'0.00')
-  type('baseSalary','100');type('classAttendanceUnitPrice','');await p.saveEdit()
-  assert.equal(requests[0].data.classAttendanceUnitPrice,0)
+test('teacher management retains unit price without monthly count editing or attendance requests',async()=>{
+ const {p,requests,type}=setup(12)
+ type('baseSalary','100');type('classAttendanceUnitPrice','');await p.saveEdit()
+ assert.equal(requests[0].data.classAttendanceUnitPrice,0)
+ const markup=fs.readFileSync(path.join(pageDir,'admin-teachers.wxml'),'utf8')
+ assert.doesNotMatch(markup,/bindtap="(?:saveAttendance|resetAttendance)"|bindinput="attendanceInputChange"/)
+ assert.equal(typeof p.saveAttendance,'undefined')
+ assert.match(markup,/教学数据看板/)
 })
 
 test('invalid unit prices cannot be saved and failed config reads never open a blank editor',async()=>{

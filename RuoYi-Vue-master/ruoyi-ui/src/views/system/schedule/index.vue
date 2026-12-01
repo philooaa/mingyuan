@@ -16,8 +16,8 @@
       <el-form-item label="课程年份" prop="courseYear" v-show="showAdvancedFilters">
         <el-date-picker v-model="queryParams.courseYear" type="year" value-format="yyyy" placeholder="请选择年份" clearable @change="handleQuery" />
       </el-form-item>
-      <el-form-item label="学期" prop="termName" v-show="showAdvancedFilters">
-        <el-select v-model="queryParams.termName" filterable clearable placeholder="全部学期" @change="handleQuery"><el-option v-for="item in dims.terms" :key="item.value" :label="item.label" :value="item.value" /></el-select>
+      <el-form-item label="季度" prop="termName" v-show="showAdvancedFilters">
+        <el-select v-model="queryParams.termName" filterable clearable placeholder="全部季度" @change="handleQuery"><el-option v-for="item in dims.terms" :key="item.value" :label="item.label" :value="item.value" /></el-select>
       </el-form-item>
       <el-form-item label="期次或上课日" prop="periodName">
         <el-select v-model="queryParams.periodName" filterable clearable placeholder="全部期次或上课日" @change="handleQuery"><el-option v-for="item in periodOptions(queryParams.termName)" :key="item.value" :label="item.label" :value="item.value" /></el-select>
@@ -45,8 +45,8 @@
       <el-form-item label="科目" prop="subjectName">
         <el-select v-model="queryParams.subjectName" filterable clearable placeholder="全部学科" @change="handleQuery"><el-option v-for="item in dims.subjects" :key="item.value" :label="item.label" :value="item.value" /></el-select>
       </el-form-item>
-      <el-form-item label="教师姓名" prop="teacherName">
-        <el-select v-model="queryParams.teacherName" filterable clearable placeholder="全部教师" @change="handleQuery"><el-option v-for="item in dims.teachers" :key="item.userId" :label="item.nickName + '（' + item.userName + '）'" :value="item.nickName" /></el-select>
+      <el-form-item label="教师姓名" prop="params.teacherUserId">
+        <el-select v-model="queryParams.params.teacherUserId" filterable clearable placeholder="全部教师" @change="handleQuery"><el-option v-for="item in dims.teachers" :key="item.userId" :label="item.nickName + '（' + item.userName + '）'" :value="item.userId" /></el-select>
       </el-form-item>
       <el-form-item label="已报名人数" prop="enrolledCount" v-show="showAdvancedFilters">
         <el-input
@@ -152,7 +152,7 @@
       <el-table-column v-if="showDetailedColumns" key="detail-classroomId" label="教室ID" align="center" prop="classroomId" />
       <el-table-column label="自定义上课地点" align="center" prop="lessonLocation" min-width="160" />
       <el-table-column v-if="showDetailedColumns" key="detail-courseYear" label="课程年份" align="center" prop="courseYear" />
-      <el-table-column v-if="showDetailedColumns" key="detail-termName" label="学期" align="center" prop="termName" />
+      <el-table-column v-if="showDetailedColumns" key="detail-termName" label="季度" align="center" prop="termName" />
       <el-table-column v-if="showDetailedColumns" key="detail-periodName" label="期次或上课日" align="center" prop="periodName" />
       <el-table-column v-if="showDetailedColumns" key="detail-timeSlot" label="时段" align="center" prop="timeSlot" />
       <el-table-column v-if="showDetailedColumns" key="detail-startTime" label="开始时间" align="center" prop="startTime" width="180">
@@ -182,6 +182,7 @@
           <span style="color: #c0c4cc"> / {{ scope.row.enrollLimit > 0 ? scope.row.enrollLimit : '不限' }}</span>
         </template>
       </el-table-column>
+      <el-table-column label="每课次课时" width="130"><template slot-scope="s">{{ s.row.lessonHours == null ? '待配置' : s.row.lessonHours + ' 小时' }}</template></el-table-column>
       <el-table-column label="课时单价" align="center" prop="unitPrice" />
       <el-table-column label="招生状态" align="center"><template slot-scope="scope">{{ { '0': '可报名', '1': '停招', '2': '满班' }[scope.row.recruitStatus] || '未知' }}</template></el-table-column>
       <el-table-column label="排课状态" align="center"><template slot-scope="scope">{{ scope.row.status === '1' ? '停用' : '正常' }}</template></el-table-column>
@@ -244,8 +245,8 @@
             </el-form-item>
           </el-col>
           <el-col :span="24">
-            <el-form-item label="学期" prop="termName">
-              <el-select v-model="form.termName" filterable placeholder="请选择学期" style="width:100%"><el-option v-for="item in dims.terms" :key="item.value" :label="item.label" :value="item.value" /></el-select>
+            <el-form-item label="季度" prop="termName">
+              <el-select v-model="form.termName" filterable placeholder="请选择季度" style="width:100%"><el-option v-for="item in dims.terms" :key="item.value" :label="item.label" :value="item.value" /></el-select>
             </el-form-item>
           </el-col>
           <el-col :span="24"><schedule-rule-picker :form="form" /></el-col>
@@ -278,6 +279,13 @@
               </el-time-picker>
             </el-form-item>
           </el-col>
+        <el-col :span="24">
+          <el-form-item label="每课次课时" prop="lessonHours">
+            <el-input-number v-model="form.lessonHours" :min="0.01" :max="24" :precision="2" :step="0.5" @change="manualLessonHours" />
+            <el-button type="text" @click="resetLessonHours">恢复自动计算</el-button>
+            <div class="form-hint">{{ form.lessonHoursManual ? '手动设置' : '按结束时间减开始时间自动计算' }}，单位：小时；1 次课程可为 1.5 或 2 课时。</div>
+          </el-form-item>
+        </el-col>
           <el-col :span="24">
             <el-form-item label="年级" prop="gradeName">
               <el-select v-model="form.gradeName" @change="autoCourseName" filterable placeholder="请选择年级" style="width:100%"><el-option v-for="item in dims.grades" :key="item.value" :label="item.label" :value="item.value" /></el-select>
@@ -367,6 +375,7 @@
 </template>
 
 <script>
+import { calculateLessonHours } from '@/utils/courseLessonHours'
 import ScheduleRulePicker from "@/components/ScheduleRulePicker"
 import { listSchedule, getSchedule, delSchedule, addSchedule, updateSchedule } from "@/api/system/schedule"
 import { getTimetableDimensions } from "@/api/system/timetable"
@@ -414,11 +423,13 @@ export default {
         termName: null,
         periodName: null,
         timeSlot: null,
+        lessonHours: null, lessonHoursManual: false,
         startTime: null,
         endTime: null,
         gradeName: null,
         subjectName: null,
-        teacherName: null,
+        // 昵称仅用于展示；按账号 ID 筛选，分页和导出共用同一条件。
+        params: { teacherUserId: null },
         classType: null,
         enrolledCount: null,
         enrollLimit: null,
@@ -434,6 +445,7 @@ export default {
       form: {},
       // 表单校验
       rules: {
+        lessonHours: [{ validator: (rule, value, callback) => (Number(value)>0 && Number(value)<=24) ? callback() : callback(new Error('请填写0至24之间的课时数（不含0）')), trigger: 'change' }],
         unitPrice: [{ validator: (rule, value, callback) => this.form.scheduleId || (value !== null && value !== undefined && Number(value) > 0) ? callback() : callback(new Error('课时单价必须大于0')), trigger: 'change' }],
         lessonLocation: [{ validator: (rule, value, callback) => this.form.classMode !== '2' || (value && value.trim()) ? callback() : callback(new Error("请填写上课地点")), trigger: "blur" }],
         teacherId: [{ required: true, message: "请选择教师账号", trigger: "change" }],
@@ -441,7 +453,7 @@ export default {
           { validator: (rule, value, callback) => this.form.classMode === '2' || value ? callback() : callback(new Error("请选择教室")), trigger: "change" }
         ],
         termName: [
-          { required: true, message: "学期不能为空", trigger: "blur" }
+          { required: true, message: "季度不能为空", trigger: "blur" }
         ],
         periodName: [
           { validator: (rule, value, callback) => value && (this.form.classMode === '2' || this.form.classPattern === 'CUSTOM_DATES' || isWeekday(value) === (this.form.classPattern === 'WEEKLY')) ? callback() : callback(new Error(this.form.classPattern === 'WEEKLY' ? '请选择上课星期' : '请选择期次')), trigger: 'change' }
@@ -472,9 +484,11 @@ export default {
     }
   },
   watch: {
+    'form.startTime'() { this.syncLessonHours() },
+    'form.endTime'() { this.syncLessonHours() },
     'form.startDate'() { this.syncSingleDay() },
     'form.classMode'(mode) {
-      this.syncSingleDay()
+      this.syncSingleDay(); this.syncLessonHours()
       if (mode === '2' && !(this.dims.singleTimeSlots || []).some(s => s.value === this.form.timeSlot)) {
         this.form.timeSlot = ''; this.form.startTime = null; this.form.endTime = null
       }
@@ -485,6 +499,13 @@ export default {
     getTimetableDimensions().then(response => { this.dims = response.data || this.dims }).catch(() => {})
   },
   methods: {
+    syncLessonHours() {
+      if (!this.form.lessonHoursManual)
+        this.$set(this.form, 'lessonHours', calculateLessonHours(this.form.startTime, this.form.endTime))
+    },
+    manualLessonHours() { this.$set(this.form, 'lessonHoursManual', true) },
+    resetLessonHours() { this.$set(this.form, 'lessonHoursManual', false); this.syncLessonHours() },
+
     async openLessonCountEditor() {
       await this.$nextTick()
       const editor=this.$refs.lessonCounts
@@ -546,6 +567,7 @@ export default {
         termName: null,
         periodName: null,
         timeSlot: null,
+        lessonHours: null, lessonHoursManual: false,
         startTime: null,
         endTime: null,
         startDate: null, endDate: null, classPattern: 'WEEKLY',

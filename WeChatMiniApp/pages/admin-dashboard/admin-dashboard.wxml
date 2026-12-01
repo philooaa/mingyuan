@@ -1,14 +1,58 @@
 <view class="page">
- <view class="topbar"><view wx:if="{{section !== 'home'}}" class="back" bindtap="goBack">‹ 返回</view><view class="title">{{section === 'home' ? '教学数据看板' : section === 'lessons' ? '本周消课' : section === 'history' ? '历周消课统计' : section === 'teachers' ? '教师学生数' : section === 'finance' ? '财务驾驶舱' : section === 'finance-months' ? '月度财务' : section === 'finance-sources' ? '收入来源' : section === 'salaries' ? '教师工资' : section === 'expenses' ? '成本支出' : '本周退费明细'}}</view></view>
- <view wx:if="{{loading}}" class="muted">加载中…</view><view wx:if="{{error}}" class="card" bindtap="load">{{error}}，点击重试</view>
+ <view class="topbar"><view wx:if="{{section !== 'home'}}" class="back" bindtap="goBack">‹ 返回</view><view class="title">{{section === 'home' ? '教学数据看板' : section === 'statistics' ? '统计数据' : section === 'course-students' ? '课程学员总览' : section === 'lessons' ? '本周消课' : section === 'history' ? '历周消课统计' : section === 'teachers' ? '教师学生数' : section === 'finance' ? '财务驾驶舱' : section === 'finance-months' ? '月度财务' : section === 'finance-sources' ? '收入来源' : section === 'salaries' ? '教师工资' : section === 'expenses' ? '成本支出' : '本周退费明细'}}</view></view>
+ <view wx:if="{{loading && section !== 'statistics' && section !== 'course-students'}}" class="muted">加载中…</view><view wx:if="{{error && section !== 'statistics' && section !== 'course-students'}}" class="card" bindtap="load">{{error}}，点击重试</view>
+ <block wx:if="{{section === 'statistics'}}">
+  <view class="card statistics-filter">
+   <view class="statistics-filter-head"><text>统计筛选</text><text class="back" bindtap="resetStatistics">重置</text></view>
+   <view wx:if="{{statsOptionsLoading}}" class="muted">筛选项加载中…</view>
+   <view class="statistics-fields"><picker wx:for="{{statsFields}}" wx:key="key" range="{{item.options}}" range-key="label" value="{{item.index}}" data-key="{{item.key}}" bindchange="statisticsChange" disabled="{{statsOptionsLoading}}"><view class="statistics-field"><view class="muted">{{item.label}}</view><view class="statistics-selection">{{item.current}} ▾</view></view></picker></view>
+   <view class="muted">按课程年份、季度统计；两个数据使用相同筛选条件。</view>
+  </view>
+  <view wx:if="{{statsLoading}}" class="muted">统计中…</view><view wx:if="{{statsError}}" class="card" bindtap="retryStatistics">{{statsError}} · 点击重试</view>
+  <view class="statistics-totals">
+   <view class="statistics-total"><view class="muted">已报名数据人次</view><view class="statistics-number">{{statsReport ? statsReport.registeredCount : '—'}}<text> 人次</text></view><view class="muted">有效报名及线下在班学员</view></view>
+   <view class="statistics-total consumed"><view class="muted">已消课数据人次</view><view class="statistics-number">{{statsReport ? statsReport.consumedCount : '—'}}<text> 人次</text></view><view class="muted">已复核到课并完成上课</view></view>
+  </view>
+  <view class="muted statistics-rule">报名：同一学生每门课程计1人次，不含试听；消课按每次到课累计，一对一仍按1.5人次。</view>
+  <view class="heading">课程统计 · 共 {{statsCoursesTotal}} 门</view>
+  <view class="muted">先选课程，再查看学员总览及每讲消课详情。</view>
+  <view wx:if="{{!statsLoading && !statsError && statsReport && !statsCourses.length}}" class="card">当前条件下暂无课程</view>
+  <view wx:for="{{statsCourses}}" wx:key="scheduleId" class="card statistics-course" data-index="{{index}}" bindtap="openStatsCourse">
+   <view class="statistics-course-head"><text>{{item.courseClassName}}</text><text>›</text></view>
+   <view class="muted">{{item.courseYear}} · {{item.termName}} · {{item.gradeName}} · {{item.subjectName}}</view>
+   <view class="muted">教师：{{item.teacherName}}</view>
+   <view class="statistics-course-counts"><view>已报名<text>{{item.registeredCount}} 人次</text></view><view>已消课<text>{{item.consumedCount}} 人次</text></view></view>
+   <view class="muted">查看学生消课总览 ›</view>
+  </view>
+  <button wx:if="{{statsCoursesHasMore}}" bindtap="moreStatsCourses" loading="{{statsLoading}}" disabled="{{statsLoading}}">加载更多课程</button>
+  <view class="card" data-section="history" bindtap="openSection">历史各周消课统计 ›</view>
+ </block>
  <block wx:if="{{section === 'home'}}">
-  <picker mode="date" value="{{date}}" bindchange="dateChange"><view class="card">选择日期：{{date}}　›<view class="muted">统计周：{{weekStart}} 至 {{weekEnd}}</view></view></picker>
   <view class="menu-grid">
-   <view class="menu-card" data-section="lessons" bindtap="openSection"><view class="menu-icon">课</view><view class="menu-title">本周消课</view><view class="muted">{{total}} 人次 · 查看每讲明细</view></view>
-   <view class="menu-card" data-section="history" bindtap="openSection"><view class="menu-icon">统</view><view class="menu-title">统计数据</view><view class="muted">查看此前各周消课</view></view>
+   <view class="menu-card" data-section="lessons" bindtap="openSection"><view class="menu-icon">课</view><view class="menu-title">本周消课</view><view class="muted">按日期查看每讲明细</view></view>
+   <view class="menu-card" data-section="statistics" bindtap="openSection"><view class="menu-icon">统</view><view class="menu-title">统计数据</view><view class="muted">课程报名、消课及每讲明细</view></view>
    <view class="menu-card" data-section="teachers" bindtap="openSection"><view class="menu-icon">师</view><view class="menu-title">教师学生数</view><view class="muted">按课程、时段、季度筛选</view></view>
    <view class="menu-card" data-section="finance" bindtap="openSection"><view class="menu-icon">财</view><view class="menu-title">财务驾驶舱</view><view class="muted">收入、成本及利润</view></view>
   </view>
+ </block>
+ <block wx:if="{{section === 'course-students'}}">
+  <view class="card statistics-course">
+   <view class="statistics-course-head">{{statsCourse.courseClassName}}</view>
+   <view class="muted">{{statsCourse.courseYear}} · {{statsCourse.termName}} · {{statsCourse.gradeName}} · {{statsCourse.subjectName}}</view>
+   <view class="muted">教师：{{statsCourse.teacherName}}</view>
+   <view class="statistics-course-counts"><view>已报名<text>{{statsCourse.registeredCount}} 人次</text></view><view>已消课<text>{{statsCourse.consumedCount}} 人次</text></view></view>
+  </view>
+  <view class="heading">学员消课总览 · 共 {{statsDetailsTotal}} 人</view>
+  <view class="muted">每名学生仅显示一次，点击查看该课程每一讲的消课情况。</view>
+  <view wx:if="{{statsDetailsLoading}}" class="muted">总览加载中…</view><view wx:if="{{statsDetailsError}}" class="card" bindtap="retryStatisticsDetails">{{statsDetailsError}} · 点击重试</view>
+  <view wx:if="{{!statsDetailsLoading && !statsDetailsError && !statsRows.length}}" class="card">当前条件下暂无学员</view>
+  <view wx:for="{{statsRows}}" wx:key="studentKey" class="card statistics-detail" data-index="{{index}}" bindtap="openStatsStudent">
+   <view class="statistics-detail-head"><text>{{item.studentName}}</text><text>›</text></view>
+   <view class="muted">{{item.registeredCount ? '有效报名 / 在班学员' : '历史到课 / 试听等到课学员'}}</view>
+   <view class="statistics-course-counts"><view>已报名<text>{{item.registeredCount}} 人次</text></view><view>已消课<text>{{item.consumedCount}} 人次</text></view></view>
+   <view class="muted">已消课 {{item.consumedActualCount}} 讲 · 查看每讲详情 ›</view>
+  </view>
+  <button wx:if="{{statsHasMore}}" bindtap="moreStatistics" loading="{{statsDetailsLoading}}" disabled="{{statsDetailsLoading}}">加载更多学员</button>
  </block>
  <block wx:if="{{section === 'lessons'}}">
   <picker mode="date" value="{{date}}" bindchange="dateChange"><view class="card">{{date}}　›<view class="muted">统计周：{{weekStart}} 至 {{weekEnd}}</view></view></picker>
@@ -18,12 +62,69 @@
  </block>
  <block wx:if="{{section === 'history'}}"><view class="muted">不含本周，每次查看更早 12 周</view><view wx:for="{{historyRows}}" wx:key="weekStart" class="card">{{item.weekStart}} 起 · {{item.consumptionCount}} 人次<view class="muted">实际到课 {{item.actualCount}} 人次</view></view><view wx:if="{{!historyRows.length && !historyLoading && !historyError}}" class="card">该时间范围暂无记录</view><view wx:if="{{historyError}}" class="card" bindtap="retryHistory">{{historyError}} · 点击重试</view><button bindtap="moreHistory" loading="{{historyLoading}}" disabled="{{historyLoading}}">查看更早 12 周</button></block>
  <block wx:if="{{section === 'teachers'}}"><view class="muted">按课程分别计数，同一学生报多门课重复计数</view><view class="filters"><picker range="{{terms}}" value="{{termIndex}}" data-key="termIndex" bindchange="change"><view>{{terms[termIndex]}} ▾</view></picker><picker range="{{courses}}" value="{{courseIndex}}" data-key="courseIndex" bindchange="change"><view>{{courses[courseIndex]}} ▾</view></picker><picker range="{{times}}" value="{{timeIndex}}" data-key="timeIndex" bindchange="change"><view>{{times[timeIndex]}} ▾</view></picker></view><view wx:if="{{!loading && !error && !teachers.length}}" class="muted">暂无符合条件的数据</view><view class="card" wx:for="{{teachers}}" wx:key="key">{{item.name}} <text class="count">{{item.count}} 人</text></view></block>
- <block wx:if="{{section === 'finance'}}"><view class="muted">按所选日期统计；工资按月度金额和所选天数比例分摊</view><view class="filters"><picker mode="date" value="{{beginDate}}" data-key="beginDate" bindchange="financeDate"><view>开始：{{beginDate}} ▾</view></picker><picker mode="date" value="{{endDate}}" data-key="endDate" bindchange="financeDate"><view>结束：{{endDate}} ▾</view></picker></view><view wx:if="{{financeLoading}}" class="muted">正在加载财务数据…</view><view wx:if="{{financeError}}" class="card" bindtap="loadFinance">{{financeError}} · 点击重试</view><view wx:if="{{!finance && !financeLoading && !financeError}}" class="muted">财务驾驶舱需要相应权限</view>
+ <block wx:if="{{section === 'finance'}}"><view class="muted">班课按已排课统计课时工资；一对一按复核到课统计。工资按月度金额和所选天数比例分摊</view><view class="filters"><picker mode="date" value="{{beginDate}}" data-key="beginDate" bindchange="financeDate"><view>开始：{{beginDate}} ▾</view></picker><picker mode="date" value="{{endDate}}" data-key="endDate" bindchange="financeDate"><view>结束：{{endDate}} ▾</view></picker></view><view wx:if="{{financeLoading}}" class="muted">正在加载财务数据…</view><view wx:if="{{financeError}}" class="card" bindtap="loadFinance">{{financeError}} · 点击重试</view><view wx:if="{{!finance && !financeLoading && !financeError}}" class="muted">财务驾驶舱需要相应权限</view>
  <view class="finance-grid" wx:if="{{finance}}"><view class="finance-item">确认收入<view>{{finance.summary.confirmedRevenue}} 元</view></view><view class="finance-item">退款<view>{{finance.summary.refundTotal}} 元</view></view><view class="finance-item">合同金额<view>{{finance.summary.contractAmount}} 元</view></view><view class="finance-item">欠款<view>{{finance.summary.receivable}} 元</view></view><view class="finance-item" data-section="salaries" bindtap="openSection">教师工资 ›<view>{{finance.summary.teacherSalary}} 元</view></view><view class="finance-item" data-section="expenses" bindtap="openSection">成本支出 ›<view>{{finance.summary.expenseTotal}} 元</view></view><view class="finance-item">毛利<view>{{finance.summary.grossProfit}} 元</view></view><view class="finance-item">净利润<view>{{finance.summary.netProfit}} 元</view></view></view>
  <view class="card" wx:if="{{finance}}" data-section="finance-sources" bindtap="openSection">收入来源　›</view><view class="card" data-section="refunds" bindtap="openSection">本周退费明细 · {{refundTotal}} 元　›</view></block>
- <block wx:if="{{section === 'salaries' || section === 'expenses'}}"><view class="muted">{{beginDate}} 至 {{endDate}}</view><view wx:if="{{section === 'salaries'}}" class="muted">点击录入或修改整月工资，区间金额按天数分摊。已确认记录也可修改；未生成的月工资可手工录入。</view><view wx:else class="muted">点击记录修改成本金额；新增成本日期为所选结束日期</view><button wx:if="{{section === 'expenses'}}" bindtap="addExpense" disabled="{{entrySaving}}">新增成本</button><view wx:if="{{entriesLoading}}" class="muted">加载中…</view><view wx:if="{{entriesError}}" class="card" bindtap="reloadEntries">{{entriesError}} · 点击重试</view><view wx:if="{{!entriesLoading && !entriesError && !entries.length}}" class="card">当前区间暂无记录</view><view class="card" wx:for="{{entries}}" wx:key="index" data-index="{{index}}" bindtap="editEntry"><block wx:if="{{section === 'salaries'}}"><view>{{item.teacherName}} · {{item.salaryMonth}}　›</view><view wx:if="{{item.missing}}" class="muted">尚无工资记录 · 点击录入</view><view wx:else class="muted">整月 {{item.totalAmount}} 元 · 区间 {{item.periodAmount}} 元 · {{item.confirmStatus === '1' ? '已确认' : '待确认'}}</view></block><block wx:else><view>{{item.title}} · {{item.amount}} 元　›</view><view class="muted">{{item.expenseDate}} · {{item.detail}}</view></block></view></block>
+ <block wx:if="{{section === 'salaries' || section === 'expenses'}}"><view class="muted">{{beginDate}} 至 {{endDate}}</view><view wx:if="{{section === 'salaries'}}" class="muted">班课课时工资按有效排课自动统计，未确认工资随排课更新；已确认工资按保存记录展示。点击查看明细、调整班课人次。</view><view wx:else class="muted">点击记录修改成本金额；新增成本日期为所选结束日期</view><button wx:if="{{section === 'expenses'}}" bindtap="addExpense" disabled="{{entrySaving}}">新增成本</button><view wx:if="{{entriesLoading}}" class="muted">加载中…</view><view wx:if="{{entriesError}}" class="card" bindtap="reloadEntries">{{entriesError}} · 点击重试</view><view wx:if="{{!entriesLoading && !entriesError && !entries.length}}" class="card">当前区间暂无记录</view><view class="card" wx:for="{{entries}}" wx:key="index" data-index="{{index}}" bindtap="editEntry"><block wx:if="{{section === 'salaries'}}"><view>{{item.teacherName}} · {{item.salaryMonth}}　›</view><view class="muted">{{item.totalHours}} 小时 · 整月 {{item.totalAmount}} 元 · 区间 {{item.periodAmount}} 元 · {{item.missing ? '未保存预估' : item.confirmStatus === '1' ? '已确认' : '待确认预估'}}</view></block><block wx:else><view>{{item.title}} · {{item.amount}} 元　›</view><view class="muted">{{item.expenseDate}} · {{item.detail}}</view></block></view></block>
  <block wx:if="{{section === 'finance-months'}}"><view class="card" wx:for="{{finance.monthlyTrend}}" wx:key="month">{{item.month}}<view class="muted">收入 {{item.confirmedRevenue}} 元 · 净利润 {{item.netProfit}} 元</view></view></block>
  <block wx:if="{{section === 'finance-sources'}}"><view class="card" wx:for="{{finance.revenueBySource}}" wx:key="name">{{item.name}}：{{item.value}} 元</view></block>
  <block wx:if="{{section === 'refunds'}}"><view class="muted">{{weekStart}} 至 {{weekEnd}}</view><view wx:if="{{!refunds.length}}" class="card">本周暂无成功退费</view><view class="card" wx:for="{{refunds}}" wx:key="refundId">{{item.studentName}} · {{item.approvedAmount}} 元<view class="muted">{{item.completedTime}}</view></view></block>
  <view class="overlay" wx:if="{{detailOpen}}"><view class="panel"><view class="heading">{{detailTitle}}</view><view class="muted" bindtap="closeDetail">关闭 ×</view><scroll-view scroll-y class="panel-list"><view wx:if="{{detailLoading}}">加载中…</view><view wx:if="{{detailError}}">{{detailError}}</view><view wx:for="{{detailRows}}" wx:key="recordKey" class="card">{{item.studentName}} · {{item.courseClassName}} · {{item.consumptionCount}} 人次</view><view wx:if="{{!detailLoading && !detailError && !detailRows.length}}">暂无记录</view></scroll-view></view></view>
+ <view class="overlay" wx:if="{{statsStudentOpen}}" bindtap="closeStatsStudent">
+  <view class="panel statistics-student-panel" catchtap="noop">
+   <view class="statistics-student-header"><view class="heading">{{statsStudent.studentName}} · 每讲消课详情</view><view class="back" bindtap="closeStatsStudent">关闭 ×</view></view>
+   <view class="muted">{{statsCourse.courseClassName}}</view>
+   <view class="muted">共 {{statsStudentTotal}} 讲 · 已消课 {{statsStudent.consumedActualCount}} 讲 / {{statsStudent.consumedCount}} 人次</view>
+   <scroll-view scroll-y class="statistics-student-scroll">
+    <view wx:if="{{statsStudentLoading}}" class="muted">记录加载中…</view>
+    <view wx:if="{{statsStudentError}}" class="card" bindtap="retryStatsStudent">{{statsStudentError}} · 点击重试</view>
+    <view wx:if="{{!statsStudentLoading && !statsStudentError && !statsStudentRows.length}}" class="card">当前筛选下暂无记录</view>
+    <view wx:for="{{statsStudentRows}}" wx:key="recordKey" class="card statistics-student-record">
+     <view class="statistics-detail-head"><text>{{item.lessonNo ? '第' + item.lessonNo + '讲' : '历史补录'}}</text><text class="{{item.consumed ? 'statistics-consumed' : 'muted'}}">{{item.consumptionStatus}}</text></view>
+     <view class="muted">{{item.classDate || item.originalDate || '日期待核对'}}</view>
+     <view wx:if="{{item.startTime && item.endTime}}" class="muted">{{item.startTime}}—{{item.endTime}}</view>
+     <view class="muted">教师：{{item.teacherName}}</view>
+     <view class="muted">消课 {{item.personCount}} 人次</view>
+    </view>
+    <view class="muted">未消课：尚无已结束且最终复核通过的到课记录。</view>
+    <button wx:if="{{statsStudentHasMore}}" bindtap="moreStatsStudent" loading="{{statsStudentLoading}}" disabled="{{statsStudentLoading}}">加载更多记录</button>
+   </scroll-view>
+  </view>
+ </view>
+ <view class="overlay" wx:if="{{salaryOpen}}" bindtap="closeSalary">
+  <view class="panel salary-panel" catchtap="noop">
+   <view class="salary-header"><view class="heading">薪资组成明细</view><view class="back" bindtap="closeSalary">关闭</view></view>
+   <scroll-view scroll-y class="salary-scroll">
+    <view wx:if="{{salaryLoading}}" class="muted">加载中…</view>
+    <view wx:elif="{{salaryError}}" class="card" bindtap="reloadSalary">{{salaryError}} · 点击重试</view>
+    <block wx:elif="{{salaryDetail}}">
+     <view class="heading">{{salaryDetail.record.teacherName}} · {{salaryDetail.record.salaryMonth}}</view>
+     <view class="muted">班课课时工资 = 当月排课次数 × 每课次课时 × 对应时薪。一对一按复核到课统计。以下为整月工资；所选区间 {{beginDate}} 至 {{endDate}} 按天数分摊。</view>
+     <view wx:if="{{salaryDetail.missing}}" class="salary-notice">尚无工资记录，以下为自动计算预估，已纳入看板工资估算。保存人次将生成该教师本月工资。</view>
+     <view wx:else class="muted">{{salaryDetail.record.confirmStatus === '1' ? '已确认 · 按保存记录展示' : '待确认 · 班课按排课、一对一按到课实时计算'}}</view>
+     <view class="salary-line"><text>基本工资</text><text>{{salaryDetail.baseAmount}} 元</text></view>
+     <view wx:for="{{salaryDetail.breakdown}}" wx:key="key" class="salary-part"><view class="salary-line"><text>{{item.label}}</text><text>{{item.amount}} 元</text></view><view class="muted">{{item.count}} 节／人次 · {{item.hours}} 小时</view></view>
+     <view class="salary-line"><text>课时费合计</text><text>{{salaryDetail.lessonAmount}} 元</text></view>
+     <view class="salary-line"><text>固定提成</text><text>{{salaryDetail.fixedCommission}} 元</text></view>
+     <view class="salary-line"><text>班课人次提成（已保存）</text><text>{{salaryDetail.attendanceCommission}} 元</text></view>
+     <view wx:if="{{salaryDetail.hasOther}}" class="salary-line"><text>其他调整／未拆分金额</text><text>{{salaryDetail.otherAmount}} 元</text></view>
+     <view class="salary-line salary-total"><text>整月工资合计</text><text>{{salaryDetail.totalAmount}} 元</text></view>
+     <view class="salary-line"><text>所选区间金额{{salaryDetail.missing ? '（预览）' : ''}}</text><text>{{salaryDetail.periodAmount}} 元</text></view>
+     <view class="heading">班课人次提成</view>
+     <view class="salary-line"><text>每人次单价</text><text>{{salaryDetail.attendanceUnitPrice}} 元／人次</text></view>
+     <view class="muted">{{salaryDetail.missing ? '单价取当前薪资标准' : '单价取本月工资记录'}}；修改标准请到教师管理。</view>
+     <view wx:if="{{salaryDetail.attendanceError}}" class="salary-notice">{{salaryDetail.attendanceError}}</view>
+     <block wx:if="{{salaryDetail.attendance}}">
+      <view class="muted">{{salaryDetail.record.salaryMonth}} 自动统计：{{salaryDetail.attendance.automaticCount}} 人次 · {{salaryDetail.attendance.manual ? '已手动调整' : '自动生成'}}</view>
+      <view class="salary-line"><text>班课人次</text><input class="salary-input" type="number" value="{{salaryAttendanceInput}}" bindinput="salaryAttendanceInput" disabled="{{!salaryCanAdjust || salarySaving || salaryNeedsRefresh}}"/></view>
+      <view class="salary-line"><text>提成预览</text><text>{{salaryAttendanceTotal}} 元</text></view>
+      <view class="muted">提成 = 班课人次 × 每人次单价。按终审通过的班课到课人数累计，含试听和调课；一对一不计。保存后立即更新本月提成和工资总额，其他薪资组成保持不变。</view>
+      <view class="salary-actions" wx:if="{{salaryCanAdjust}}"><button size="mini" type="primary" bindtap="saveSalaryAttendance" loading="{{salarySaving}}" disabled="{{salarySaving || salaryNeedsRefresh}}">保存人次并更新工资</button><button size="mini" bindtap="resetSalaryAttendance" disabled="{{salarySaving || salaryNeedsRefresh}}">恢复自动统计</button></view>
+     </block>
+     <view wx:if="{{salaryNeedsRefresh}}" class="salary-notice" bindtap="reloadSalary">保存结果需核对，点击刷新明细后再操作。</view>
+     <button wx:if="{{salaryCanEditTotal}}" bindtap="editSalaryTotal" disabled="{{salarySaving || salaryNeedsRefresh}}">{{salaryDetail.missing ? '手工录入整月总额' : '修改整月总额'}}</button>
+    </block>
+   </scroll-view>
+  </view>
+ </view>
 </view>

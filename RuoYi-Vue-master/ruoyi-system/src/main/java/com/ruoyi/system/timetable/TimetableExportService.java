@@ -33,7 +33,7 @@ import com.ruoyi.system.domain.EduCourseSchedule;
 
 /**
  * 可视化课表导出。
- * <p>第一张表「课表」按屏幕上的版式原样导出：纵轴=时段、横轴=教室、表头按校区合并；
+ * <p>第一张表「课表」按屏幕上的版式原样导出：纵轴=教室、横轴=开课档位、教室按校区分组；
  * 第二张表「排课明细」是同一批数据的平表，方便教务筛选、透视、发群。
  * <p>只导出当前筛选条件下的数据（年份/学期/期次/校区/年级/科目/教师），与页面所见一致。
  */
@@ -45,16 +45,10 @@ public class TimetableExportService
     private static final String PH_UNKNOWN_SLOT = "未指定时段";
 
     public void export(HttpServletResponse response, String fileBaseName, String title, String subtitle,
-                       List<EduClassroom> rooms, List<String> slots, List<EduCourseSchedule> rows) throws IOException
+                       List<EduClassroom> rooms, List<EduCourseSchedule> rows) throws IOException
     {
-        try (XSSFWorkbook wb = new XSSFWorkbook())
+        try (XSSFWorkbook wb = buildWorkbook(title, subtitle, rooms, rows))
         {
-            Map<Long, EduClassroom> roomById = new LinkedHashMap<>();
-            for (EduClassroom r : rooms) if (r.getClassroomId() != null) roomById.put(r.getClassroomId(), r);
-
-            buildMatrixSheet(wb, title, subtitle, rooms, slots, rows);
-            buildDetailSheet(wb, rows, roomById);
-
             String fileName = URLEncoder.encode(fileBaseName, "UTF-8").replaceAll("\\+", "%20");
             response.reset();
             response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -69,130 +63,61 @@ public class TimetableExportService
     // =================================================================
     // 第一张表：矩阵课表（与页面版式一致）
     // =================================================================
-    private void buildMatrixSheet(Workbook wb, String title, String subtitle, List<EduClassroom> rooms,
-                                  List<String> slots, List<EduCourseSchedule> rows)
-    {
-        Sheet sheet = wb.createSheet("课表");
-        StyleKit kit = new StyleKit(wb);
-
-        // 横轴：按校区分组，顺序沿用教室列表本身的顺序（与页面一致）
-        Map<String, List<EduClassroom>> byCampus = new LinkedHashMap<>();
-        for (EduClassroom r : rooms)
-        {
-            String campus = StringUtils.isEmpty(r.getCampusName()) ? "未分配校区" : r.getCampusName();
-            byCampus.computeIfAbsent(campus, k -> new ArrayList<>()).add(r);
-        }
-        boolean hasUnspecRoom = rows.stream().anyMatch(s -> s.getClassroomId() == null);
-        boolean hasUnspecSlot = rows.stream().anyMatch(s -> StringUtils.isEmpty(s.getTimeSlot()));
-
-        int totalCols = 1 + rooms.size() + (hasUnspecRoom ? 1 : 0);
-
-        // ① 标题 + 副标题（筛选条件、导出时间）
-        Row titleRow = sheet.createRow(0);
-        titleRow.setHeightInPoints(26);
-        Cell tc = titleRow.createCell(0);
-        tc.setCellValue(title);
-        tc.setCellStyle(kit.title);
-        sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, Math.max(0, totalCols - 1)));
-
-        Row subRow = sheet.createRow(1);
-        Cell sc = subRow.createCell(0);
-        sc.setCellValue(subtitle);
-        sc.setCellStyle(kit.subtitle);
-        sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, Math.max(0, totalCols - 1)));
-
-        // ② 表头两行：校区（跨列） + 教室
-        Row campusRow = sheet.createRow(2);
-        Row roomRow = sheet.createRow(3);
-        campusRow.setHeightInPoints(20);
-        roomRow.setHeightInPoints(32);
-
-        Cell corner = campusRow.createCell(0);
-        corner.setCellValue("时段 ↓ / 教室 →");
-        corner.setCellStyle(kit.header);
-        sheet.addMergedRegion(new CellRangeAddress(2, 3, 0, 0));
-
-        int col = 1;
-        for (Map.Entry<String, List<EduClassroom>> en : byCampus.entrySet())
-        {
-            int span = en.getValue().size();
-            Cell h = campusRow.createCell(col);
-            h.setCellValue("— " + en.getKey() + "（" + span + " 间）—");
-            h.setCellStyle(kit.header);
-            if (span > 1) sheet.addMergedRegion(new CellRangeAddress(2, 2, col, col + span - 1));
-            else if (span == 0) continue;
-            for (int i = 0; i < span; i++)
-            {
-                EduClassroom r = en.getValue().get(i);
-                Cell rc = roomRow.createCell(col + i);
-                String roomName = nvl(r.getClassroomName());
-                String code = StringUtils.trimToEmpty(r.getSheetCode());
-                // 教室名里通常已经带了编码（万达W1），只有没带时才补一行编码，避免出现「万达W1 / W1」
-                rc.setCellValue(StringUtils.isEmpty(code) || roomName.contains(code)
-                        ? roomName : roomName + "\n" + code);
-                rc.setCellStyle(kit.header);
+    XSSFWorkbook buildWorkbook(String title, String subtitle, List<EduClassroom> rooms, List<EduCourseSchedule> rows) {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        try {
+            var completeRooms = new LinkedHashMap<Long, EduClassroom>();
+            for (var room : rooms) completeRooms.put(room.getClassroomId(), room);
+            for (var course : rows) if (course.getClassroomId() != null && !completeRooms.containsKey(course.getClassroomId())) {
+                var room = new EduClassroom();room.setClassroomId(course.getClassroomId());
+                room.setClassroomName("教室 #"+course.getClassroomId());room.setCampusName(course.getCampusName());
+                completeRooms.put(room.getClassroomId(), room);
             }
-            col += span;
-        }
-        if (hasUnspecRoom)
-        {
-            Cell u = campusRow.createCell(col);
-            u.setCellValue(PH_UNKNOWN_ROOM);
-            u.setCellStyle(kit.headerWarn);
-            sheet.addMergedRegion(new CellRangeAddress(2, 3, col, col));
-        }
-
-        // ③ 数据行：一格可有多门课（冲突），逐条换行输出
-        Map<String, List<EduCourseSchedule>> cellMap = new LinkedHashMap<>();
-        for (EduCourseSchedule s : rows)
-        {
-            String key = key(s.getClassroomId(), s.getTimeSlot());
-            cellMap.computeIfAbsent(key, k -> new ArrayList<>()).add(s);
-        }
-
-        int r = 4;
-        for (String slot : slots)
-        {
-            r = writeSlotRow(sheet, kit, r, slot, rooms, hasUnspecRoom, cellMap);
-        }
-        if (hasUnspecSlot)
-        {
-            writeSlotRow(sheet, kit, r, null, rooms, hasUnspecRoom, cellMap);
-        }
-
-        // ④ 列宽 / 冻结
-        sheet.setColumnWidth(0, 16 * 256);
-        for (int i = 1; i < totalCols; i++) sheet.setColumnWidth(i, 18 * 256);
-        sheet.createFreezePane(1, 4);
+            buildMatrixSheet(wb, title, subtitle, new ArrayList<>(completeRooms.values()), rows);
+            buildDetailSheet(wb, rows, completeRooms);
+            return wb;
+        } catch (RuntimeException ex) { try { wb.close(); } catch (IOException ignored) { } throw ex; }
     }
 
-    /** 写一行「时段 + 各教室格子」，返回下一行行号。 */
-    private int writeSlotRow(Sheet sheet, StyleKit kit, int rowIdx, String slot, List<EduClassroom> rooms,
-                             boolean hasUnspecRoom, Map<String, List<EduCourseSchedule>> cellMap)
-    {
-        Row row = sheet.createRow(rowIdx);
-        row.setHeightInPoints(46);
-
-        Cell head = row.createCell(0);
-        head.setCellValue(slot == null ? PH_UNKNOWN_SLOT : slot);
-        head.setCellStyle(slot == null ? kit.headerWarn : kit.slotHead);
-
-        int c = 1;
-        for (EduClassroom room : rooms)
-        {
-            Cell cell = row.createCell(c++);
-            List<EduCourseSchedule> list = cellMap.get(key(room.getClassroomId(), slot));
-            cell.setCellValue(list == null ? "" : cellText(list));
-            cell.setCellStyle(kit.cell);
+    private void buildMatrixSheet(Workbook wb, String title, String subtitle, List<EduClassroom> rooms,
+                                  List<EduCourseSchedule> rows) {
+        Sheet sheet = wb.createSheet("课表");StyleKit kit = new StyleKit(wb);
+        List<String> columns = TimetableStartBuckets.columns(rows);int totalCols = 2+columns.size();
+        Row titleRow = sheet.createRow(0);titleRow.setHeightInPoints(26);set(titleRow,0,title,kit.title);
+        sheet.addMergedRegion(new CellRangeAddress(0,0,0,totalCols-1));
+        Row subRow = sheet.createRow(1);subRow.setHeightInPoints(28);set(subRow,0,subtitle,kit.subtitle);
+        sheet.addMergedRegion(new CellRangeAddress(1,1,0,totalCols-1));
+        Row header = sheet.createRow(2);header.setHeightInPoints(26);
+        set(header,0,"校区",kit.header);set(header,1,"教室",kit.header);
+        for(int i=0;i<columns.size();i++)set(header,i+2,columns.get(i),PH_UNKNOWN_SLOT.equals(columns.get(i))?kit.headerWarn:kit.header);
+        Map<String,List<EduCourseSchedule>> cells = new LinkedHashMap<>();
+        rows.stream().sorted(java.util.Comparator.comparing(TimetableStartBuckets::start,java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+            .forEach(course -> cells.computeIfAbsent(key(course.getClassroomId(),TimetableStartBuckets.bucket(course)), k -> new ArrayList<>()).add(course));
+        Map<String,List<EduClassroom>> groups = new LinkedHashMap<>();
+        for(var room:rooms)groups.computeIfAbsent(StringUtils.isEmpty(room.getCampusName())?"未分配校区":room.getCampusName(),k->new ArrayList<>()).add(room);
+        if(rows.stream().anyMatch(c->c.getClassroomId()==null)) {
+            var room=new EduClassroom();room.setClassroomName(PH_UNKNOWN_ROOM);
+            groups.computeIfAbsent("未分配",k->new ArrayList<>()).add(room);
         }
-        if (hasUnspecRoom)
-        {
-            Cell cell = row.createCell(c);
-            List<EduCourseSchedule> list = cellMap.get(key(null, slot));
-            cell.setCellValue(list == null ? "" : cellText(list));
-            cell.setCellStyle(kit.cellWarn);
+        groups.values().forEach(list -> list.sort(TimetableRoomOrder.comparator()));
+        int rowIndex=3;
+        for(var group:groups.entrySet())for(var room:group.getValue()) {
+            Row row=sheet.createRow(rowIndex++);int lines=3;
+            set(row,0,group.getKey(),kit.slotHead);
+            String name=nvl(room.getClassroomName()), code=StringUtils.trimToEmpty(room.getSheetCode());
+            set(row,1,code.isEmpty()||name.contains(code)?name:name+"\n"+code,kit.slotHead);
+            for(int i=0;i<columns.size();i++) {
+                var courses=cells.getOrDefault(key(room.getClassroomId(),columns.get(i)),List.of());
+                String text=cellText(courses);lines=Math.max(lines,text.split("\n",-1).length);
+                set(row,i+2,text,room.getClassroomId()==null||PH_UNKNOWN_SLOT.equals(columns.get(i))?kit.cellWarn:kit.cell);
+            }
+            row.setHeightInPoints(Math.min(409,Math.max(60,lines*14)));
         }
-        return rowIdx + 1;
+        sheet.setColumnWidth(0,14*256);sheet.setColumnWidth(1,22*256);
+        for(int i=2;i<totalCols;i++)sheet.setColumnWidth(i,26*256);
+        sheet.createFreezePane(2,3);sheet.setFitToPage(true);sheet.getPrintSetup().setLandscape(true);
+        sheet.getPrintSetup().setFitWidth((short)1);sheet.getPrintSetup().setFitHeight((short)0);
+        sheet.setRepeatingRows(new CellRangeAddress(0,2,-1,-1));
     }
 
     /** 一格内的文本：课程一行、教师一行；同格多门课之间用分隔线隔开。 */
@@ -203,7 +128,13 @@ public class TimetableExportService
         {
             EduCourseSchedule s = list.get(i);
             if (i > 0) sb.append("\n— — —\n");
-            sb.append(courseLabel(s)).append('\n').append(teacherLabel(s));
+            sb.append(courseLabel(s)).append('\n').append(teacherLabel(s)).append('\n');
+            if (s.getStartTime() != null && s.getEndTime() != null) {
+                sb.append(s.getStartTime().format(HH_MM)).append("–").append(s.getEndTime().format(HH_MM));
+            } else {
+                sb.append(StringUtils.isNotEmpty(s.getTimeSlot()) ? s.getTimeSlot()
+                    : s.getStartTime() != null ? s.getStartTime().format(HH_MM) : "时间待补");
+            }
         }
         return sb.toString();
     }
@@ -232,7 +163,7 @@ public class TimetableExportService
         Sheet sheet = wb.createSheet("排课明细");
         StyleKit kit = new StyleKit(wb);
         String[] heads = { "学期", "期次", "时段", "开始时间", "结束时间", "校区", "教室", "年级", "科目", "班型",
-                           "课程班名称", "教师", "报名数", "招生状态", "状态" };
+                           "课程班名称", "教师", "报名数", "招生状态", "状态", "每课次课时" };
         Row head = sheet.createRow(0);
         head.setHeightInPoints(22);
         for (int i = 0; i < heads.length; i++)
@@ -263,8 +194,9 @@ public class TimetableExportService
             set(row, c++, s.getEnrolledCount() == null ? "" : String.valueOf(s.getEnrolledCount()), kit.cell);
             set(row, c++, recruitLabel(s.getRecruitStatus()), kit.cell);
             set(row, c++, "1".equals(s.getStatus()) ? "停用" : "正常", kit.cell);
+            set(row, c++, s.getLessonHours()==null ? "" : s.getLessonHours().toPlainString(), kit.cell);
         }
-        int[] widths = { 8, 10, 14, 10, 10, 8, 16, 10, 10, 10, 26, 12, 8, 10, 8 };
+        int[] widths = { 8, 10, 14, 10, 10, 8, 16, 10, 10, 10, 26, 12, 8, 10, 8, 12 };
         for (int i = 0; i < widths.length; i++) sheet.setColumnWidth(i, widths[i] * 256);
         sheet.createFreezePane(0, 1);
     }

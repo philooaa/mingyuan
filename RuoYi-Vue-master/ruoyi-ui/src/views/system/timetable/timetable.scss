@@ -1,6 +1,6 @@
 /* =========================================================
    名远教育 · 可视化课表 样式
-   布局：横轴 = 教室（按校区表头分组），纵轴 = 时段
+   布局：横轴 = 开课档位，纵轴 = 教室（按校区分组）
    同一格允许多门课程（同时间同地点冲突 → 红色感叹号）
    ========================================================= */
 
@@ -54,7 +54,8 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: auto;
-  min-width: 1600px;
+  width: 100%;
+  min-width: 1100px;
   font-size: 12px;
 
   th, td {
@@ -73,8 +74,7 @@
     position: sticky;
     z-index: 3;
   }
-  thead tr:nth-child(1) th { top: 0; height: 34px; }
-  thead tr:nth-child(2) th { top: 34px; height: 34px; }
+  thead tr th { top: 0; height: 46px; }
 }
 
 /* 左上角表头 */
@@ -161,7 +161,7 @@
 
 /* 数据格 */
 .tt-grid-cell {
-  min-width: 132px;
+  min-width: 160px;
   transition: background .15s;
   &:hover { background: #f5faff; }
   .tt-cell { width: 100%; }
@@ -179,6 +179,21 @@
 .tt-slot-row.is-placeholder-row .time-label { color: #f56c6c; }
 
 /* ===== 单元格组件 ===== */
+.tt-table .tt-campus-head, .tt-campus-cell { width: 76px; min-width: 76px; max-width: 76px; left: 0; }
+.tt-table .tt-room-head, .tt-room-cell { width: 144px; min-width: 144px; max-width: 144px; left: 76px; }
+.tt-campus-cell, .tt-room-cell {
+  box-sizing: border-box;
+  position: sticky; z-index: 2; background: #f4f8fd;
+  padding: 12px 8px !important; text-align: center; vertical-align: middle !important;
+  color: #234464; font-weight: 600; border-right: 2px solid #dce8fa !important;
+}
+.tt-campus-cell .campus-count { font-size: 11px; color: #909399; margin-top: 8px; font-weight: 400; }
+.tt-room-cell .room-name { display: block; line-height: 1.6; overflow-wrap: anywhere; }
+.tt-room-cell .room-code { display: inline-block; margin-top: 6px; padding: 2px 6px; background: #e5f0fd; border-radius: 4px; font-size: 11px; }
+.tt-th-slot { min-width: 160px; text-align: center; font-size: 15px; color: #1e548b !important; }
+.tt-room-row > td, .tt-room-row > th { border-top: 0; }
+// 课程卡片由子组件渲染，穿透样式作用域以保留颜色、按钮和实际时间样式。
+.tt-grid-cell ::v-deep {
 .tt-cell {
   display: flex; flex-direction: column; gap: 3px;
   padding: 3px 4px;
@@ -237,6 +252,7 @@
   .card-grade   { font-size: 12px; color: #606266; font-weight: 600; line-height: 1.35; padding-right: 16px; }
   .card-subject { font-size: 13px; color: #303133; font-weight: 700; line-height: 1.35; word-break: break-all; }
   .card-teacher { font-size: 12px; color: #606266; line-height: 1.35; }
+  .card-time { font-size: 12px; color: #175a94; line-height: 1.5; font-weight: 600; }
   .card-location {
     font-size: 11px; line-height: 1.35;
     word-break: break-all;
@@ -334,9 +350,13 @@
   &.is-add-more .add-icon { opacity: .55; }
 }
 
-.tt-grid-cell:hover .tt-empty-cell .add-icon {
+.tt-cell:hover .tt-empty-cell .add-icon {
   opacity: 1; color: #409EFF;
 }
+
+}
+
+.text-missing { color: #f56c6c !important; }
 
 .tt-empty {
   padding: 40px 0;

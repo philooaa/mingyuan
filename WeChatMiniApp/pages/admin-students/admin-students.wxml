@@ -9,7 +9,7 @@
     <text wx:for="{{statusOptions}}" wx:key="value" class="tab {{filterStatus === item.value ? 'tab-active' : ''}}" data-value="{{item.value}}" bindtap="onStatus">{{item.label}}</text>
   </view>
 
-  <view class="count-bar">共 {{total}} 名学生</view>
+  <view class="count-bar"><text>共 {{total}} 名学生</text><button wx:if="{{canEditProfiles}}" class="edit-toggle" size="mini" bindtap="toggleEditing" disabled="{{loading || deletingProfile}}">{{editMode ? '完成' : '编辑'}}</button></view>
 
   <view wx:if="{{loading}}" class="tip">加载中…</view>
   <view wx:elif="{{showEmpty}}" class="tip">暂无学生档案</view>
@@ -20,8 +20,9 @@
         <text class="row-name">{{item.studentName}}</text>
         <text class="badge {{item.activeCount > 0 ? 'ok' : 'gray'}}">{{item.statusText}}</text>
       </view>
-      <view class="row-sub">家长手机：{{item.parentPhone || '未填写'}}　共报名 {{item.courseCount}} 门课</view>
+      <view class="row-sub">家长手机：{{item.parentPhone || '未填写'}}　{{item.courseCount}} 门课程</view>
       <view class="row-sub">最近报名：{{item.latestDate || '—'}}</view>
+      <button wx:if="{{canEditProfiles && editMode && item.canDeleteProfile}}" class="delete-profile" size="mini" type="warn" data-key="{{item.key}}" catchtap="deleteProfile" disabled="{{loading || deletingProfile}}">删除档案</button>
     </view>
     <view wx:if="{{hasMore}}" class="more-tip">上拉加载更多…</view>
     <view wx:else class="more-tip">没有更多了</view>
@@ -37,8 +38,12 @@
       <view class="info"><text class="info-k">报名课程</text><text class="info-v">{{detail.courseCount}} 门（在读 {{detail.activeCount}} 门）</text></view>
       <button wx:if="{{canManageAccounts}}" size="mini" bindtap="openStudentAccount">查看家长与课次账户</button>
 
-      <view class="section-title">报名课程</view>
-      <view class="course" wx:for="{{detail.courses}}" wx:key="enrollmentId" wx:for-item="c">
+      <view class="section-title">具体订单 · {{detail.orderCount}} 笔</view>
+      <view class="order" wx:for="{{detail.orders}}" wx:key="orderId" wx:for-item="order">
+       <view class="course-head"><text class="course-name">{{order.orderCode}}</text><text class="badge gray">{{order.paymentStatusText}}</text></view>
+       <button wx:if="{{canDeleteOrders && order.canDelete}}" size="mini" type="warn" data-id="{{order.orderId}}" bindtap="deleteOrder" disabled="{{deletingOrder}}">删除未缴费订单</button>
+       <button size="mini" data-id="{{order.orderId}}" bindtap="openOrder">查看订单账单</button>
+      <view class="course" wx:for="{{order.courses}}" wx:key="enrollmentId" wx:for-item="c">
         <view class="course-head">
           <text class="course-name">{{c.courseClassName}}</text>
           <text class="badge {{c.paymentStatusText === '已支付' ? 'ok' : 'gray'}}">{{c.paymentStatusText}}</text>
@@ -49,6 +54,7 @@
         <view class="course-sub">报名：{{c.createTime}}　编号：{{c.enrollmentCode}}</view>
         <button size="mini" data-id="{{c.enrollmentId}}" bindtap="openEnrollment">报名详情 / 换课</button>
         <view class="course-sub" wx:if="{{c.remark}}">备注：{{c.remark}}</view>
+      </view>
       </view>
       <view wx:if="{{!detail.courses.length}}" class="tip">暂无报名课程</view>
     </view>

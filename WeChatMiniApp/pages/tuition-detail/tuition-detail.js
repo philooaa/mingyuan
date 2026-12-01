@@ -34,6 +34,14 @@ Page(childContext.page({
     } catch (error) { if (this._active && visit === this._visit) t.message(error) }
     finally { if (this._active && visit === this._visit) this.setData({ submitting: false }) }
   },
+  async deleteUnpaidOrder(){
+    if(!this._active||this.data.submitting||!t.auth('parent')||!this.data.detail?.canDeleteUnpaid||t.savedIntent('payment',this.id))return;
+    const visit=this._visit,token=wx.getStorageSync('token');this.setData({submitting:true});
+    const current=()=>this._active&&visit===this._visit&&wx.getStorageSync('token')===token&&childContext.current(this._childTicket);
+    try{if(!await t.confirm('删除未缴费订单','合并订单中的全部课程将一起取消并释放名额。已有收款、待核验或考勤记录时不会删除。')||!current())return;
+      await t.request({parentScope:this._parentScope,url:`${t.parentUrl}/${encodeURIComponent(this.id)}/unpaid`,method:'DELETE',...(this.accountId?{data:{accountId:this.accountId}}:{})});if(current()){wx.showToast({title:'未缴费订单已删除',icon:'none'});wx.navigateBack()}
+    }catch(error){if(current())t.message(error)}finally{if(current())this.setData({submitting:false})}
+  },
   receipts() { wx.navigateTo({ url: `/pages/tuition-receipt/tuition-receipt?id=${encodeURIComponent(this.id)}${this.accountId?'&accountId='+encodeURIComponent(this.accountId):this._parentScope?'&unlinked=1':''}` }) },
   refunds() { if (this.data.detail && this.data.detail.billType === 'CREDIT_PACKAGE') return; wx.navigateTo({ url: `/pages/tuition-refund/tuition-refund?id=${encodeURIComponent(this.id)}${this.accountId?'&accountId='+encodeURIComponent(this.accountId):this._parentScope?'&unlinked=1':''}` }) }
 }, {route:'/pages/tuition-detail/tuition-detail',detail:true}))

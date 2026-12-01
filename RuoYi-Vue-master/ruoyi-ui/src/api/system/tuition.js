@@ -74,3 +74,5 @@ export function historyEvidence(id) {
 export function refundTargets(id) {
   return request({ url: '/system/tuition/' + id + '/refund-targets', method: 'get' })
 }
+
+export function deleteUnpaidTuition(id) { return request({ url: '/system/tuition/' + encodeURIComponent(String(id)) + '/unpaid', method: 'delete' }) }

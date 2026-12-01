@@ -9,7 +9,8 @@ function render(name, extra = {}) {
   const script = sfc.script.content.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '').replace(/^import\s+[\s\S]*?\sfrom\s+['"][^'"]+['"];?[ \t]*$/gm, '').replace('export default', 'definition =')
   const context = { definition: null, passwordRule: {}, Treeselect: {}, TreePanel: {}, ExcelImportDialog: {}, UserViewDrawer: {}, ReferralRewards: {}, ScheduleRulePicker: {}, OneToOneManager: {}, CourseLessonCountEditor: {}, money: v => v, label: v => v, statusType: () => '', clearInterval() {}, getToken: () => 'test-token', process: { env: {} } }
   const periods = fs.readFileSync(path.join(__dirname, '../src/utils/class-period.js'), 'utf8').replace(/^export /gm, '')
-  vm.runInNewContext(periods + '\n' + script, context)
+  const hours=fs.readFileSync(path.join(__dirname,'../src/utils/courseLessonHours.js'),'utf8').replace(/^export /gm,'')
+  vm.runInNewContext(hours + '\n' + periods + '\n' + script, context)
   const definition = context.definition
   const dictionary = { type: { edu_subject: subjects.map((label, i) => ({ label, value: 'subject-' + i })), edu_grade: [{ label: '五年级', value: 'g5' }], sys_normal_disable: [], sys_user_sex: [] } }
   const compiled = compiler.compileToFunctions(sfc.template.content)
@@ -78,4 +79,9 @@ test('choosing a timetable slot updates actual start and end times used for sche
   assert.equal(instance.form.startTime, '14:00:00'); assert.equal(instance.form.endTime, '16:00:00')
   instance.onTimeSlotChange('8:00-10:00')
   assert.equal(instance.form.startTime, '08:00:00'); assert.equal(instance.form.endTime, '10:00:00')
+})
+
+test('schedule lesson-hours input calculates from real times, retains overrides and resets without changing billing count',()=>{
+ const {instance}=render('schedule');instance.form={classMode:'1',startTime:'08:30:00',endTime:'10:00:00',lessonHours:null,lessonHoursManual:false,requestedLessonCount:12};instance.syncLessonHours();assert.equal(instance.form.lessonHours,1.5)
+ instance.form.lessonHours=1.75;instance.manualLessonHours();instance.form.endTime='10:30:00';instance.syncLessonHours();assert.equal(instance.form.lessonHours,1.75);instance.resetLessonHours();assert.equal(instance.form.lessonHours,2);assert.equal(instance.form.requestedLessonCount,12)
 })
