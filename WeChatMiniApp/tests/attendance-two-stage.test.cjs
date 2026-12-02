@@ -110,3 +110,21 @@ test('parent binding keeps lookup errors in the dialog and lets the first matchi
  await p.confirmBinding()
  assert.equal(calls.find(o=>o.url.endsWith('/103/parent')).data.phone,'13800000001')
 })
+
+test('parent binding lookup settles while the roster page is temporarily hidden',async()=>{
+ let page,finish
+ const wx={getStorageSync:()=> 'token'}
+ const request=o=>o.url.endsWith('/binding-candidates')?new Promise(resolve=>finish=resolve):Promise.resolve({data:[]})
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-roster/attendance-roster.js'),'utf8'),{Page:p=>page=p,require:()=>({request,base:'/miniapp/staff/attendance',compareGrades:()=>0}),wx})
+ const p={...page,data:structuredClone(page.data),_active:true,_token:'token',setData(v){Object.assign(this.data,v)}}
+ p.data.rows=[{studentId:101,studentName:'同名学员'}]
+ const lookup=p.bindParent({currentTarget:{dataset:{index:0}}})
+ p.onHide()
+ finish({data:[{studentId:202,studentName:'同名学员'}]})
+ await lookup
+ assert.equal(p.data.busy,false)
+ assert.equal(p.data.bindingLoaded,true)
+ p.onShow()
+ p.chooseBinding({currentTarget:{dataset:{index:0}}})
+ assert.equal(p.data.bindingIndex,0)
+})
