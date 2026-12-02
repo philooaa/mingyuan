@@ -14,7 +14,7 @@ const paramsFor = teacher => teacher ? { teacherId: teacher.userId } : {}
 
 Page({
   data: {
-    tab: 'slots', teachers: [], grades: [], teacher: null, profile: {},
+    tab: 'slots', teachers: [], grades: [], teacher: null,
     date: '', day: '', days: [], slots: [], visibleSlots: [], pendingCount: 0,
     selected: null, draft: draft(), editing: null, courses: [], bookings: [], bookingCourse: null,
     action: null, history: null, loading: false, saving: false, error: '', formError: ''
@@ -67,10 +67,9 @@ Page({
       const { tab, teacher, date, editing, bookingCourse } = this.data
       const params = paramsFor(teacher)
       if (tab === 'slots' && teacher) {
-        const [profile, availability] = await Promise.all([
-          request({ url: base + '/profile', data: params }),
-          request({ url: base + '/availability', data: { ...params, date, ...(editing ? { excludeId: editing.scheduleId } : {}) } })
-        ])
+        const availability = await request({
+          url: base + '/availability', data: { ...params, date, ...(editing ? { excludeId: editing.scheduleId } : {}) }
+        })
         if (!valid()) return
         const { cells = [], pendingScheduleCount = 0 } = availability.data || {}
         const slots = cells.map((cell, index) => ({
@@ -80,7 +79,7 @@ Page({
         const days = [...new Set(slots.map(cell => cell.date))].map(value => ({
           value, label: weekdays[parseDate(value).getDay()], short: value.slice(5)
         }))
-        this.setData({ profile: profile.data || {}, slots, days, pendingCount: pendingScheduleCount })
+        this.setData({ slots, days, pendingCount: pendingScheduleCount })
         this.showDay(days.some(d => d.value === date) ? date : days[0]?.value)
       } else if (tab === 'courses') {
         const { data = [] } = await request({ url: base + '/courses', data: params })
@@ -166,9 +165,8 @@ Page({
     this.setData({ draft: { ...this.data.draft, [e.currentTarget.dataset.key]: e.detail.value } })
   },
   saveCourse() {
-    const { selected, teacher, editing, profile, draft: form } = this.data
+    const { selected, teacher, editing, draft: form } = this.data
     if (!selected || !teacher || !this.current() || this.data.saving || this.data.loading || this.data.error) return
-    if (!profile.teacherSubject) return this.setData({ formError: '请先配置教师的授课学科。' })
     if (!form.courseClassName.trim() || !form.gradeName || !form.classroomId) {
       return this.setData({ formError: '请填写课程名称，并选择年级和教室。' })
     }

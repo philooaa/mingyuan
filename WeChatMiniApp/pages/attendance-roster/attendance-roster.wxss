@@ -21,3 +21,25 @@
 .filter-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-entry { margin-top: 16rpx; }
 .pending-course { margin-top: 16rpx; padding-top: 12rpx; border-top: 1rpx solid #edf1f6; }
+.binding-overlay { position: fixed; inset: 0; z-index: 30; display: none; align-items: flex-end; }
+.binding-open { display: flex; }
+.binding-backdrop { position: absolute; inset: 0; background: rgba(20, 33, 52, .48); }
+.binding-sheet { position: relative; width: 100%; border-radius: 28rpx 28rpx 0 0; background: #fff; color: #202c3e; padding-bottom: env(safe-area-inset-bottom); }
+.binding-header { padding: 28rpx 28rpx 20rpx; border-bottom: 1rpx solid #e7edf5; }
+.binding-title { font-size: 34rpx; font-weight: 700; }
+.binding-student { margin-top: 6rpx; font-size: 26rpx; color: #52647b; overflow-wrap: anywhere; }
+.binding-body { box-sizing: border-box; max-height: 46vh; overflow-y: auto; padding: 20rpx 28rpx; }
+.binding-label { font-size: 26rpx; font-weight: 600; margin-bottom: 12rpx; }
+.binding-hint { color: #52647b; font-size: 26rpx; line-height: 1.55; }
+.binding-option { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-bottom: 12rpx; padding: 16rpx 18rpx; border: 2rpx solid #e0e7f1; border-radius: 12rpx; }
+.binding-selected { border-color: #2157ca; background: #edf3ff; }
+.binding-option-main { min-width: 0; overflow-wrap: anywhere; }
+.binding-option-details { margin-top: 6rpx; font-size: 24rpx; color: #52647b; }
+.binding-indicator { flex: 0 0 36rpx; width: 36rpx; height: 36rpx; border-radius: 50%; border: 2rpx solid #9aa8bf; text-align: center; line-height: 32rpx; }
+.binding-selected .binding-indicator { background: #2157ca; border-color: #2157ca; color: #fff; }
+.phone-label { margin-top: 18rpx; }
+.binding-phone { height: 80rpx; padding: 0 18rpx; }
+.binding-error { margin-top: 12rpx; color: #a52c27; font-size: 26rpx; line-height: 1.45; }
+.binding-retry { margin-top: 12rpx; }
+.binding-footer { display: flex; gap: 16rpx; padding: 18rpx 28rpx; border-top: 1rpx solid #e7edf5; }
+.binding-action { flex: 1; min-width: 0; min-height: 80rpx; display: flex; align-items: center; justify-content: center; }

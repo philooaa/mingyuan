@@ -7,7 +7,6 @@
         </el-select>
       </el-form-item>
       <el-form-item><el-button icon="el-icon-refresh" :disabled="busy" :loading="loading" @click="refresh">刷新</el-button></el-form-item>
-      <span v-if="teacherId && !loading && !error" class="profile">{{ profile.teacherSubject || '尚未配置学科' }} · {{ { elite: '精英教师', senior: '资深教师' }[profile.teacherLevel] || '尚未配置等级' }}</span>
     </el-form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="mb16" />
     <el-tabs v-model="tab" :before-leave="allowTabChange">
@@ -53,7 +52,6 @@
               <el-button v-if="editing" type="text" :disabled="busy" @click="cancelEdit">退出调整</el-button>
             </div>
             <p v-if="editing" class="help">正在调整「{{ editing.courseClassName }}」，请重新选择时段和教室。已有报名或历史的课程不能直接改期。</p>
-            <el-alert v-if="!loading && !error && !profile.teacherSubject" title="请先在用户管理中配置该教师的授课学科" type="warning" :closable="false" class="mb16" />
             <div v-if="!selectedCell" class="slot-empty">选择上课时段后填写课程信息。</div>
             <template v-else>
               <div class="selected-slot" aria-live="polite">
@@ -77,7 +75,7 @@
                   <p class="help">从所选日期起，每周同一时段、同一教室上课。</p>
                 </el-form-item>
                 <div class="publish-actions">
-                  <el-button type="primary" :loading="busy" :disabled="loading || !!error || !profile.teacherSubject" @click="save">{{ editing ? '保存调整' : '发布课程' }}</el-button>
+                  <el-button type="primary" :loading="busy" :disabled="loading || !!error" @click="save">{{ editing ? '保存调整' : '发布课程' }}</el-button>
                 </div>
               </el-form>
             </template>
@@ -88,7 +86,6 @@
         <el-table v-loading="loading" :data="coursePage" size="small" max-height="480">
           <el-table-column prop="courseClassName" label="课程" min-width="170"><template slot-scope="{ row }">{{ row.courseClassName }}<div class="course-meta-line" v-if="$courseDisplay(row)">{{ $courseDisplay(row) }}</div></template></el-table-column>
           <el-table-column prop="teacherName" label="教师" width="100" />
-          <el-table-column label="年级 / 学科" width="140"><template slot-scope="s">{{ s.row.gradeName }} / {{ s.row.subjectName }}</template></el-table-column>
           <el-table-column label="日期 / 时段" min-width="180"><template slot-scope="s">{{ s.row.startDate || '日期待核对' }}{{ s.row.endDate !== s.row.startDate ? ' 至 ' + s.row.endDate : '' }}<br>{{ s.row.timeSlot }}</template></el-table-column>
           <el-table-column prop="lessonHours" label="每课次课时" width="110" />
           <el-table-column label="状态" width="80"><template slot-scope="s">{{ s.row.status === '0' ? '已发布' : '已撤回' }}</template></el-table-column>
@@ -162,7 +159,7 @@
 
 <script>
 import { calculateLessonHours } from '@/utils/courseLessonHours'
-import { singleProfile, singleAvailability, singleCourses, singleBookings, publishSingle, updateSingle, withdrawSingle, decideSingle, completeSingle, singleHistory, appendSingleLessons, searchSingleStudents, registerSingleStudent } from '@/api/system/oneToOne'
+import { singleAvailability, singleCourses, singleBookings, publishSingle, updateSingle, withdrawSingle, decideSingle, completeSingle, singleHistory, appendSingleLessons, searchSingleStudents, registerSingleStudent } from '@/api/system/oneToOne'
 import { getToken } from '@/utils/auth'
 
 const blankForm = () => ({ gradeName: '', courseClassName: '', classroomId: null, unitPrice: null, lessonCount: 1, lessonHours: null, lessonHoursManual: false })
@@ -171,7 +168,7 @@ export default {
   name: 'OneToOneManager',
   props: { dims: { type: Object, required: true } },
   data() {
-    return { visible: false, tab: 'slots', teacherId: null, date: '', profile: {}, cells: [], courses: [], bookings: [], pendingCount: 0,
+    return { visible: false, tab: 'slots', teacherId: null, date: '', cells: [], courses: [], bookings: [], pendingCount: 0,
       loading: false, busy: false, error: '', version: 0, selectedCell: null, editing: null, form: blankForm(), courseAction: null,
       scheduleId: null, keyword: '', pendingOnly: false, coursePageNum: 1, bookingPageNum: 1, historyOpen: false, historyLoading: false, historyVersion: 0, events: [] }
   },
@@ -204,12 +201,12 @@ export default {
     },
     async refresh() {
       const version = ++this.version, session = getToken(), teacher = this.teacherId
-      this.selectedCell = null; this.form.classroomId = null; this.cells = []; this.profile = {}; this.courses = []; this.bookings = []; this.pendingCount = 0; this.error = ''; this.loading = true
+      this.selectedCell = null; this.form.classroomId = null; this.cells = []; this.courses = []; this.bookings = []; this.pendingCount = 0; this.error = ''; this.loading = true
       try {
-        const [courses, bookings, profile, available] = await Promise.all([singleCourses(teacher), singleBookings(teacher, this.scheduleId),
-          teacher ? singleProfile(teacher) : Promise.resolve({ data: {} }), teacher ? singleAvailability(teacher, this.date, this.editing && this.editing.scheduleId) : Promise.resolve({ data: { cells: [] } })])
+        const [courses, bookings, available] = await Promise.all([singleCourses(teacher), singleBookings(teacher, this.scheduleId),
+          teacher ? singleAvailability(teacher, this.date, this.editing && this.editing.scheduleId) : Promise.resolve({ data: { cells: [] } })])
         if (!this.visible || version !== this.version || session !== getToken()) return
-        this.courses = courses.data || []; this.bookings = bookings.data || []; this.profile = profile.data || {}; this.cells = available.data.cells || []; this.pendingCount = available.data.pendingScheduleCount || 0
+        this.courses = courses.data || []; this.bookings = bookings.data || []; this.cells = available.data.cells || []; this.pendingCount = available.data.pendingScheduleCount || 0
       } catch (e) { if (version === this.version && this.visible) this.error = '加载失败，请刷新重试；不会把未加载的时段当作空闲。' }
       finally { if (version === this.version) this.loading = false }
     },
@@ -229,7 +226,7 @@ export default {
       if (this.busy || this.loading || this.error || !this.teacherId) return
       const c = this.selectedCell && this.cells.find(c => c.date === this.selectedCell.date && c.timeSlot === this.selectedCell.timeSlot)
       if (!c || !this.flag(c.canPublish) || !c.classrooms.some(r => String(r.classroomId) === String(this.form.classroomId))) { this.$message.warning('请重新选择空闲时段和教室'); return }
-      if (!this.form.gradeName || !this.form.courseClassName.trim() || !this.profile.teacherSubject) { this.$message.warning('请填写年级、课程名称，并配置教师学科'); return }
+      if (!this.form.gradeName || !this.form.courseClassName.trim()) { this.$message.warning('请填写年级和课程名称'); return }
       if (!this.editing && !(Number(this.form.unitPrice) > 0)) { this.$message.warning('课时单价必须大于0'); return }
       this.syncSingleHours(c)
       if (!(Number(this.form.lessonHours)>0 && Number(this.form.lessonHours)<=24)) { this.$message.warning('请填写大于0且不超过24的每课次课时'); return }
@@ -345,7 +342,6 @@ export default {
 
 <style scoped>
 .mb16 { margin-bottom: 16px; }
-.profile { line-height: 32px; color: #175696; }
 .teacher-toolbar .el-form-item { margin-bottom: 10px; }
 .schedule-layout { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
 .schedule-panel { min-width: 0; padding: 14px; border: 1px solid #e1e8f2; border-radius: 10px; }

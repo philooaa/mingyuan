@@ -36,8 +36,7 @@ public class OneToOneEnrollmentService {
     }
     public String subject(Long teacherId) {
         Object value = profile(teacherId).get("teacherSubject");
-        check(value != null && !value.toString().isBlank(), "尚未配置授课学科，请联系后台管理员配置");
-        return value.toString();
+        return value == null || value.toString().isBlank() ? "未设置学科" : value.toString();
     }
     public boolean isSingle(Long scheduleId) {
         var schedule = schedules.selectEduCourseScheduleByScheduleId(scheduleId);

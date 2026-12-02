@@ -30,7 +30,6 @@
         <view class="card">
           <view class="section-heading">
             <view class="title">上课时段</view>
-            <text class="muted">{{profile.teacherSubject}}</text>
           </view>
           <view class="week-bar">
             <button size="mini" class="quiet" data-days="-7" bindtap="moveWeek" disabled="{{saving}}">‹ 上一周</button>
@@ -74,9 +73,8 @@
           <view class="label">讲数</view>
           <input class="field" type="number" maxlength="3" value="{{draft.lessonCount}}" data-key="lessonCount" bindinput="inputDraft" disabled="{{saving}}"/>
           <view class="hint">从所选日期起，每周同一时段、同一教室上课。</view>
-          <view wx:if="{{!profile.teacherSubject}}" class="error">请先在网页端用户管理配置教师的授课学科。</view>
           <view wx:if="{{formError}}" class="error" role="alert">{{formError}}</view>
-          <button class="primary submit" bindtap="saveCourse" loading="{{saving}}" disabled="{{saving || !profile.teacherSubject}}">{{editing ? '保存调整' : '发布课程'}}</button>
+          <button class="primary submit" bindtap="saveCourse" loading="{{saving}}" disabled="{{saving}}">{{editing ? '保存调整' : '发布课程'}}</button>
         </view>
         <view wx:elif="{{formError}}" class="notice error" role="alert">{{formError}}</view>
       </block>
@@ -90,7 +88,7 @@
           <view class="title">{{item.courseClassName}}</view>
           <text class="badge {{item.status === '0' ? 'open' : ''}}">{{item.status === '0' ? '已发布' : '已撤回'}}</text>
         </view>
-        <view class="muted">{{item.teacherName}} · {{item.gradeName}} · {{item.subjectName}}</view>
+        <view class="muted">{{item.teacherName}}</view>
         <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view>
         <view class="course-time">{{item.startDate || '日期待核对'}}{{item.endDate && item.endDate !== item.startDate ? ' 至 ' + item.endDate : ''}}</view>
         <view class="muted">{{item.timeSlot}} · {{item.dates.length}} 讲</view>

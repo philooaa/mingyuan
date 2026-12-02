@@ -17,7 +17,6 @@ function setup(roles = ['admin']) {
     return { data: {
       '/miniapp/staff/schedule/options': { teachers: [{ userId: 7, nickName: '老师甲' }], grades: [{ value: '初一', label: '初一' }] },
       [base + '/courses']: [course],
-      [base + '/profile']: { teacherSubject: '数学' },
       [base + '/availability']: { cells: [cell], days: [cell.date] },
       [base + '/student-options']: [{ accountId: 8, studentName: '学员甲' }]
     }[opts.url] }
@@ -30,7 +29,7 @@ function setup(roles = ['admin']) {
   page.onLoad({})
   return { page, requests, storage }
 }
-test('admin selects a free classroom and submits multiple weekly lessons to the shared endpoint', async () => {
+test('admin submits multiple weekly lessons without a teacher profile', async () => {
   const { page, requests } = setup()
   await page.onShow()
   await page.pickTeacher(event({}, 0))
@@ -43,6 +42,7 @@ test('admin selects a free classroom and submits multiple weekly lessons to the 
   await page.saveCourse()
   const saved = requests.find(r => r.method === 'POST')
   assert.equal(saved.url, base + '/courses')
+  assert.ok(requests.every(r => r.url !== base + '/profile'))
   assert.equal(saved.data.lessonCount, 3)
   assert.equal(saved.data.classroomId, 34)
   assert.equal(saved.data.startDate, cell.date)

@@ -193,6 +193,15 @@ class AdminOneToOneMysqlTest {
         assertThrows(ServiceException.class,()->db.transactions().execute(s->controller.publish(other)));
         assertThrows(ServiceException.class,()->db.transactions().execute(s->controller.withdraw(1L)));
     }
+    @Test void publicationAndEditAllowTeachersWithoutAProfile(){
+        var day=LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(40);
+        db.jdbc().update("DELETE FROM edu_teacher_profile WHERE user_id=10");
+        var response=db.transactions().execute(tx->controller.publish(draft(day)));
+        long id=((Number)response.get("data")).longValue();
+        assertEquals("未设置学科",db.one("SELECT subject_name FROM edu_course_schedule WHERE schedule_id=?",id).get("subjectName"));
+        db.transactions().execute(tx->controller.edit(id,draft(day.plusDays(1))));
+        assertEquals(day.plusDays(1).toString(),db.jdbc().queryForObject("SELECT CAST(start_date AS CHAR) FROM edu_course_schedule WHERE schedule_id=?",String.class,id));
+    }
     @Test void publicationRejectsInvalidTeachersSlotsAndRoomExclusion(){
         var day=LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(42);
         var d=draft(day);d.teacherId=20L;assertThrows(ServiceException.class,()->controller.publish(d));

@@ -42,6 +42,15 @@ public class OneToOneFlowTest {
     MiniAppEnrollmentBody body(int weeks) {
         var b=new MiniAppEnrollmentBody(); b.setScheduleId(10L); b.setClassDate(LocalDate.now().plusDays(7 + 7*weeks).toString()); b.setStudentName("学生甲"); return b;
     }
+    @Test void missingTeacherSubjectUsesFallbackForAnActiveTeacher() {
+        assertEquals("数学", service.subject(21L));
+        db.teacherProfile = Map.of();
+        assertEquals("未设置学科", service.subject(21L));
+        db.teacherProfile = Map.of("teacherSubject", " ");
+        assertEquals("未设置学科", service.subject(21L));
+        db.teacherProfile = null;
+        assertThrows(ServiceException.class, () -> service.subject(21L));
+    }
     @Test void pendingOccupiesOnlyOneDateAndRetainsUnpaid() {
         ScheduleCrudTest.principal(31,"parent"); assertEquals(1,service.enroll(body(0)));
         assertEquals("0",db.records.get(1L).get("enrollmentStatus")); assertEquals("0",db.records.get(1L).get("payStatus"));
@@ -78,6 +87,7 @@ public class OneToOneFlowTest {
     }
     static class MemoryDb extends ShopRepository {
         Map<Long,Map<String,Object>> records=new LinkedHashMap<>(); List<Map<String,Object>> events=new ArrayList<>(); int invalidated; boolean attended;
+        Map<String,Object> teacherProfile = Map.of("teacherSubject","数学");
         MemoryDb() {super(new DriverManagerDataSource());}
         @Override public Map<String,Object> one(String sql,Object... a) {
             var e=records.get(Long.valueOf(a[0].toString())); if(e==null)throw new ServiceException("不存在");
@@ -85,7 +95,7 @@ public class OneToOneFlowTest {
             return Map.of("scheduleId",10L,"parentId",e.get("parentId"),"teacherId",21L);
         }
         @Override public List<Map<String,Object>> rows(String sql,Object... a) {
-            if(sql.contains("teacher_subject"))return List.of(Map.of("teacherSubject","数学"));
+            if(sql.contains("teacher_subject"))return teacherProfile == null ? List.of() : List.of(teacherProfile);
             if(sql.contains("sign_in_id")||sql.contains("attendance_id"))return attended ? List.of(Map.of("id",1)) : List.of();
             if(sql.contains("class_date IS NULL")) return List.of();
             if(sql.contains("FOR UPDATE"))return records.values().stream().filter(e->e.get("classDate").toString().equals(a[1].toString())&&List.of("0","1").contains(e.get("enrollmentStatus"))).toList();

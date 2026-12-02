@@ -2,10 +2,28 @@ const {compareGrades}=require('../../utils/grade-order')
 const {request,base,range}=require('../../utils/attendance-workflow')
 const courseFilters=[{field:'teacherName',label:'全部老师'},{field:'gradeName',label:'全部年级'},{field:'subjectName',label:'全部科目'}]
 Page({
- data:{bindingStudent:null,bindingCandidates:[],bindingIndex:-1,bindingPhone:'',showPending:false,pendingRows:[],filteredPending:[],pendingQuery:'',courses:[],allCourses:[],courseFilters:[],terms:["全部年份 / 学期"],termIndex:0,courseQuery:"",offlineName:'',showExisting:false,lessons:[],students:[],rows:[],courseIndex:-1,lessonIndex:0,studentIndex:-1,keyword:'',form:{scheduleId:'',studentId:'',enrollmentId:'',startLesson:1,endLesson:'',source:'OFFLINE',paymentStatus:'UNPAID',reason:''},sources:['线下/历史插班','正常报名','试听','临时调课'],payments:['未收费','历史收费已核对','沿用报名'],sourceIndex:0,paymentIndex:0,error:'',busy:false},
+ data:{bindingStudent:null,bindingLoaded:false,bindingError:'',bindingCandidates:[],bindingIndex:-1,bindingPhone:'',showPending:false,pendingRows:[],filteredPending:[],pendingQuery:'',courses:[],allCourses:[],courseFilters:[],terms:["全部年份 / 学期"],termIndex:0,courseQuery:"",offlineName:'',showExisting:false,lessons:[],students:[],rows:[],courseIndex:-1,lessonIndex:0,studentIndex:-1,keyword:'',form:{scheduleId:'',studentId:'',enrollmentId:'',startLesson:1,endLesson:'',source:'OFFLINE',paymentStatus:'UNPAID',reason:''},sources:['线下/历史插班','正常报名','试听','临时调课'],payments:['未收费','历史收费已核对','沿用报名'],sourceIndex:0,paymentIndex:0,error:'',busy:false},
  onPullDownRefresh(){return this.loadCourses().finally(()=>wx.stopPullDownRefresh())},
- onShow(){this._active=true;this._token=wx.getStorageSync('token');this.loadCourses()},onHide(){this._active=false},onUnload(){this._active=false},current(){return this._active&&this._token===wx.getStorageSync('token')},
- async run(action){if(this.data.busy)return;this.setData({busy:true,error:''});try{await action()}catch(e){if(this.current())this.setData({error:e.message||'操作失败'})}finally{if(this.current())this.setData({busy:false})}},
+ onShow(){
+  const token=wx.getStorageSync('token')
+  if(this._token!==undefined&&this._token!==token)this.setData({bindingStudent:null,busy:false})
+  this._active=true
+  this._token=token
+  if(!this.data.bindingStudent)return this.loadCourses()
+ },
+ onHide(){this._active=false},
+ onUnload(){this._active=false;this._unloaded=true},
+ current(allowHidden=false,token=this._token){
+  return !this._unloaded&&(allowHidden||this._active)&&token===this._token&&token===wx.getStorageSync('token')
+ },
+ async run(action,errorField='error'){
+  if(this.data.busy)return
+  const token=this._token,allowHidden=errorField==='bindingError'
+  this.setData({busy:true,[errorField]:''})
+  try{await action()}
+  catch(e){if(this.current(allowHidden,token))this.setData({[this.data.bindingStudent?errorField:'error']:e.message||'操作失败'})}
+  finally{if(this.current(allowHidden,token))this.setData({busy:false})}
+ },
  loadCourses(){return this.run(async()=>{const r=await request({url:base+'/courses'});if(!this.current())return;const courses=(r.data||[]).map(c=>({...c,label:[c.courseName,this.courseTerm(c)].filter(Boolean).join(' · ')}));this.setData({allCourses:courses,courseFilters:courseFilters.map(filter=>{
   const options=[...new Set(courses.map(course=>course[filter.field]).filter(Boolean))]
   if(filter.field==='gradeName')options.sort(compareGrades)
@@ -32,7 +50,7 @@ Page({
  toggleExisting(){this.setData({showExisting:!this.data.showExisting})},
  async course(index){const c=this.data.courses[index];this.setData({courseIndex:index,lessons:[],rows:[],lessonIndex:0,form:{...this.data.form,scheduleId:c?String(c.scheduleId):''}});if(!c)return;const r=await request({url:base+'/lessons',data:{scheduleId:c.scheduleId}});if(!this.current())return;this.setData({lessons:(r.data||[]).map(l=>({...l,label:`第${l.lessonNo}讲 · ${l.classDate}${l.locked?'（已锁定）':''}`}))});await this.roster()},
  pickCourse(e){this.run(()=>this.course(Number(e.detail.value)))},pickLesson(e){this.setData({lessonIndex:Number(e.detail.value)});this.run(()=>this.roster())},
- async roster(){const l=this.data.lessons[this.data.lessonIndex];if(!l)return;const r=await request({url:base+'/roster',data:{scheduleId:this.data.form.scheduleId,lessonId:l.lessonId}});if(this.current())this.setData({rows:r.data||[]})},
+ async roster(allowHidden=false,token=this._token){const l=this.data.lessons[this.data.lessonIndex];if(!l)return;const r=await request({url:base+'/roster',data:{scheduleId:this.data.form.scheduleId,lessonId:l.lessonId}});if(this.current(allowHidden,token))this.setData({rows:r.data||[]})},
  input(e){const f=e.currentTarget.dataset.field;if(f==='keyword')this.setData({keyword:e.detail.value});else this.setData({form:{...this.data.form,[f]:e.detail.value}})},
  search(){return this.run(async()=>{const r=await request({url:base+'/students',data:{keyword:this.data.keyword}});if(this.current())this.setData({students:(r.data||[]).map(s=>({...s,label:`${s.studentName} · 档案${s.studentId} · ${s.contactPhone||''}`})),studentIndex:-1,form:{...this.data.form,studentId:''}})})},
  pickStudent(e){const i=Number(e.detail.value),s=this.data.students[i];if(s)this.setData({studentIndex:i,form:{...this.data.form,studentId:String(s.studentId)}})},
@@ -73,20 +91,31 @@ Page({
  },
  bindParent(e){
   const student=(this.data.showPending?this.data.filteredPending:this.data.rows)[e.currentTarget.dataset.index]
-  if(!student)return
-  return this.run(async()=>{
-   const result=await request({url:base+'/students/'+student.studentId+'/binding-candidates'})
-   if(!this.current())return
-   const candidates=(result.data||[]).map(row=>({...row,label:[row.studentName,'档案 '+row.studentId,row.contactPhone].filter(Boolean).join(' · ')}))
-   this.setData({bindingStudent:student,bindingCandidates:candidates,bindingIndex:-1,bindingPhone:''})
-  })
+  if(!student||this.data.busy)return
+  this.setData({bindingStudent:{studentId:student.studentId,studentName:student.studentName},bindingLoaded:false,bindingError:'',bindingCandidates:[],bindingIndex:-1,bindingPhone:'',error:''})
+  return this.loadBindingCandidates()
  },
- cancelBinding(){if(!this.data.busy)this.setData({bindingStudent:null,error:''})},
- chooseBinding(e){this.setData({bindingIndex:Number(e.detail.value)})},
- inputBindingPhone(e){this.setData({bindingPhone:e.detail.value})},
+ loadBindingCandidates(){
+  const student=this.data.bindingStudent
+  if(!student||this.data.bindingLoaded)return
+  const token=this._token
+  return this.run(async()=>{
+   const result=await request({url:base+'/students/'+student.studentId+'/binding-candidates',timeout:15000})
+   if(!this.current(true,token))return
+   this.setData({bindingLoaded:true,bindingCandidates:result.data||[]})
+  },'bindingError')
+ },
+ cancelBinding(){if(!this.data.busy)this.setData({bindingStudent:null,bindingError:''})},
+ holdBindingBackdrop(){},
+ chooseBinding(e){
+  const index=Number(e.currentTarget.dataset.index)
+  if(!this.data.busy&&this.data.bindingCandidates[index])this.setData({bindingIndex:index,bindingError:''})
+ },
+ inputBindingPhone(e){this.setData({bindingPhone:e.detail.value,bindingError:''})},
  confirmBinding(){
-  const {bindingStudent,bindingCandidates,bindingIndex,bindingPhone}=this.data
-  if(!bindingStudent)return
+  const {bindingStudent,bindingLoaded,bindingCandidates,bindingIndex,bindingPhone}=this.data
+  if(!bindingStudent||!bindingLoaded)return
+  const token=this._token
   return this.run(async()=>{
    const url=base+'/students/'+bindingStudent.studentId
    if(bindingCandidates.length){
@@ -98,12 +127,12 @@ Page({
     if(!/^1[3-9][0-9]{9}$/.test(phone))throw new Error('请输入家长已注册的11位手机号')
     await request({url:url+'/parent',method:'PUT',data:{phone}})
    }
-   if(!this.current())return
+   if(!this.current(true,token))return
    this.setData({bindingStudent:null,pendingRows:this.data.pendingRows.filter(row=>row.studentId!==bindingStudent.studentId)})
    this.filterPending()
-   if(this.data.form.scheduleId)await this.roster()
-   if(this.current())wx.showToast({title:'已关联'})
-  })
+   if(this.data.form.scheduleId)await this.roster(true,token)
+   if(this.current(false,token))wx.showToast({title:'已关联'})
+  },'bindingError')
  },
  remove(e){const row=this.data.rows[e.currentTarget.dataset.index];if(!row||this.data.busy)return;wx.showModal({title:'从第几讲起移出？',editable:true,placeholderText:'输入生效讲次，历史点名保留',success:r=>{if(!r.confirm||!this.current())return;const n=Number(r.content);if(!Number.isInteger(n)||n<1){this.setData({error:'请输入有效讲次'});return}this.run(async()=>{await request({url:base+'/roster/'+(row.membershipId?row.membershipId:'enrollment/'+row.enrollmentId),method:'PUT',data:{scheduleId:this.data.form.scheduleId,effectiveLesson:n,reason:this.data.form.reason}});if(this.current())await this.roster()})}})}
 })

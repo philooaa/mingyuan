@@ -3,19 +3,6 @@
   <view class="title">{{showPending ? '待绑定学员' : '补录学员'}}</view>
   <button class="secondary pending-entry" bindtap="togglePending" disabled="{{busy}}">{{showPending ? '返回补录学员' : '查看待绑定学员'}}</button>
   <view class="error" wx:if="{{error}}">{{error}}</view>
-  <view class="panel filters" wx:if="{{bindingStudent}}">
-    <view class="student-name">关联 {{bindingStudent.studentName}}</view>
-    <picker wx:if="{{bindingCandidates.length}}" range="{{bindingCandidates}}" range-key="label"
-      value="{{bindingIndex < 0 ? 0 : bindingIndex}}" bindchange="chooseBinding" disabled="{{busy}}">
-      <view class="field picker">{{bindingCandidates[bindingIndex].label || '请选择已核实的同名档案'}} <text>▾</text></view>
-    </picker>
-    <input wx:else class="field" type="number" maxlength="11" placeholder="未找到档案，请输入家长注册手机号"
-      value="{{bindingPhone}}" bindinput="inputBindingPhone" disabled="{{busy}}"/>
-    <view class="student-actions">
-      <button class="secondary" size="mini" bindtap="cancelBinding" disabled="{{busy}}">取消</button>
-      <button class="primary" size="mini" bindtap="confirmBinding" disabled="{{busy || (bindingCandidates.length ? bindingIndex < 0 : !bindingPhone)}}">确认关联</button>
-    </view>
-  </view>
   <block wx:if="{{showPending}}">
     <view class="panel">
       <input class="field" placeholder="搜索学生姓名或课程" value="{{pendingQuery}}" bindinput="searchPending"/>
@@ -93,4 +80,46 @@
     </view>
   </view>
   </block>
+
+  <view class="binding-overlay {{bindingStudent ? 'binding-open' : ''}}">
+    <view class="binding-backdrop" catchtouchmove="holdBindingBackdrop"></view>
+    <view class="binding-sheet">
+      <view class="binding-header">
+        <view class="binding-title">绑定家长</view>
+        <view class="binding-student">{{bindingStudent.studentName}}</view>
+      </view>
+      <view class="binding-body">
+        <view wx:if="{{!bindingLoaded}}" class="binding-hint">
+          <view wx:if="{{busy}}">正在查询同名档案…</view>
+          <block wx:else>
+            <view class="binding-error">{{bindingError}}</view>
+            <button class="secondary binding-retry" size="mini" bindtap="loadBindingCandidates">重试查询</button>
+          </block>
+        </view>
+        <block wx:elif="{{bindingCandidates.length}}">
+          <view class="binding-label">选择已核实的学生档案</view>
+          <view wx:for="{{bindingCandidates}}" wx:key="studentId" class="binding-option {{bindingIndex === index ? 'binding-selected' : ''}}"
+            data-index="{{index}}" bindtap="chooseBinding">
+            <view class="binding-option-main">
+              <view class="student-name">{{item.studentName}}</view>
+              <view class="binding-option-details">档案 {{item.studentId}}<text wx:if="{{item.contactPhone}}"> · {{item.contactPhone}}</text></view>
+            </view>
+            <view class="binding-indicator">{{bindingIndex === index ? '✓' : ''}}</view>
+          </view>
+        </block>
+        <block wx:else>
+          <view class="binding-hint">未找到同名档案，可通过家长已注册的手机号绑定。</view>
+          <view class="binding-label phone-label">家长注册手机号</view>
+          <input class="field binding-phone" type="number" maxlength="11" placeholder="请输入 11 位手机号"
+            value="{{bindingPhone}}" bindinput="inputBindingPhone" disabled="{{busy}}"/>
+        </block>
+        <view class="binding-error" wx:if="{{bindingLoaded && bindingError}}">{{bindingError}}</view>
+      </view>
+      <view class="binding-footer">
+        <button class="secondary binding-action" bindtap="cancelBinding" disabled="{{busy}}">取消</button>
+        <button class="primary binding-action" bindtap="confirmBinding" loading="{{busy && bindingLoaded}}"
+          disabled="{{busy || !bindingLoaded || (bindingCandidates.length ? bindingIndex < 0 : bindingPhone.length !== 11)}}">确认绑定</button>
+      </view>
+    </view>
+  </view>
 </view>
