@@ -73,3 +73,40 @@ test('teacher lesson status follows submission and final review, independent of 
  assert.equal(p.data.pendingSignCount,3);assert.equal(p.data.signedCount,2);assert.equal(p.data.confirmedCount,1)
  assert.equal(p.data.items[2].attendanceTone,'lesson-signed');assert.equal(p.data.items[4].attendanceTone,'lesson-confirmed')
 })
+
+test('parent binding keeps lookup errors in the dialog and lets the first matching record be selected',async()=>{
+ let page,lookup=0;const calls=[]
+ const wx={getStorageSync:()=> 'token',showToast(){}}
+ const request=async o=>{
+  calls.push(o)
+  if(o.url.endsWith('/binding-candidates')){
+   if(o.url.includes('/103/'))return {data:[]}
+   if(++lookup===1)throw new Error('查询失败')
+   return {data:[{studentId:202,studentName:'同名学员',contactPhone:'13800000000'}]}
+  }
+  return {data:[]}
+ }
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-roster/attendance-roster.js'),'utf8'),{Page:p=>page=p,require:()=>({request,base:'/miniapp/staff/attendance'}),wx})
+ const p={...page,data:structuredClone(page.data),_active:true,_token:'token',setData(v){Object.assign(this.data,v)}}
+ p.data.showPending=true;p.data.filteredPending=[{studentId:101,studentName:'同名学员',courses:[]}]
+ await p.bindParent({currentTarget:{dataset:{index:0}}})
+ assert.equal(p.data.bindingStudent.studentId,101)
+ assert.equal(p.data.bindingLoaded,false)
+ assert.equal(p.data.bindingError,'查询失败')
+ await p.confirmBinding();assert.equal(calls.filter(o=>o.method==='PUT').length,0)
+ await p.loadBindingCandidates();assert.equal(p.data.bindingLoaded,true)
+ await p.confirmBinding();assert.equal(calls.filter(o=>o.method==='PUT').length,0)
+ p.chooseBinding({currentTarget:{dataset:{index:0}}})
+ await p.confirmBinding()
+ assert.match(calls.find(o=>o.method==='PUT').url,/students\/101\/existing\/202$/)
+ assert.equal(p.data.bindingStudent,null)
+ p.data.filteredPending=[{studentId:103,studentName:'新学员',courses:[]}]
+ await p.bindParent({currentTarget:{dataset:{index:0}}})
+ assert.equal(p.data.bindingCandidates.length,0)
+ p.inputBindingPhone({detail:{value:'10000000000'}})
+ await p.confirmBinding()
+ assert.match(p.data.bindingError,/已注册的11位手机号/)
+ p.inputBindingPhone({detail:{value:'13800000001'}})
+ await p.confirmBinding()
+ assert.equal(calls.find(o=>o.url.endsWith('/103/parent')).data.phone,'13800000001')
+})

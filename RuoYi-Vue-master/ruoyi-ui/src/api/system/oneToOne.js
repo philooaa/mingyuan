@@ -1,7 +1,6 @@
 import request from '@/utils/request'
 
 const base = '/system/schedule/single'
-export const singleProfile = teacherId => request({ url: base + '/profile', params: { teacherId } })
 export const singleAvailability = (teacherId, date, excludeId) => request({ url: base + '/availability', params: { teacherId, date, ...(excludeId ? { excludeId } : {}) } })
 export const singleCourses = teacherId => request({ url: base + '/courses', params: { ...(teacherId ? { teacherId } : {}) } })
 export const singleBookings = (teacherId, scheduleId) => request({ url: base + '/bookings', params: { ...(teacherId ? { teacherId } : {}), ...(scheduleId ? { scheduleId } : {}) } })

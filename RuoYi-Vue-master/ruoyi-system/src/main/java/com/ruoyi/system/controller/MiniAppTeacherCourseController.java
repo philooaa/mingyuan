@@ -57,7 +57,7 @@ public class MiniAppTeacherCourseController extends BaseController
     @Log(title = "教师新增排课", businessType = BusinessType.INSERT)
     public AjaxResult add(@RequestBody com.ruoyi.system.domain.TeacherOneToOneDraft draft)
     {
-        EduCourseSchedule input = draft.toSchedule(singleService.subject(SecurityUtils.getUserId()),availability.slot(draft.timeSlot));
+        EduCourseSchedule input = draft.toSchedule(null,availability.slot(draft.timeSlot));
         fixedTeacher(input);
         scheduleService.insertEduCourseSchedule(input);
         return success(input.getScheduleId());

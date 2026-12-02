@@ -83,9 +83,9 @@ public class AdminOneToOneController extends BaseController {
         if(!"2".equals(s.getClassMode()))throw new ServiceException("请选择一对一课程");
         return s;
     }
-    private EduCourseSchedule build(Draft body, int maxLessons) {
+    private EduCourseSchedule build(Draft body, int maxLessons, String subject) {
         if(body==null || body.teacherId==null)throw new ServiceException("请选择教师账号");
-        var s=body.toSchedule(single.subject(body.teacherId),availability.slot(body.timeSlot));s.setTeacherId(body.teacherId);
+        var s=body.toSchedule(subject,availability.slot(body.timeSlot));s.setTeacherId(body.teacherId);
         int count=body.lessonCount==null ? 1 : body.lessonCount;
         if (count<1 || count>maxLessons) throw new ServiceException("讲数须为1至" + maxLessons + "讲");
         s.setEndDate(java.sql.Date.valueOf(body.startDate.plusWeeks(count-1L)));
@@ -94,7 +94,7 @@ public class AdminOneToOneController extends BaseController {
     @PostMapping("/courses")
     @Log(title="管理员发布一对一",businessType=BusinessType.INSERT)
     public AjaxResult publish(@RequestBody Draft body) {
-        var s=build(body,52);schedules.insertEduCourseSchedule(s);return success(s.getScheduleId());
+        var s=build(body,52,null);schedules.insertEduCourseSchedule(s);return success(s.getScheduleId());
     }
     @PostMapping("/courses/{id}/lessons")
     @Log(title="一对一追加课次",businessType=BusinessType.INSERT)
@@ -117,7 +117,7 @@ public class AdminOneToOneController extends BaseController {
     public AjaxResult edit(@PathVariable Long id,@RequestBody Draft body) {
         var before=course(id);
         if(body==null || !Objects.equals(before.getTeacherId(),body.teacherId))throw new ServiceException("更换教师须先撤回原课程，再重新发布");
-        var s=build(body,523);s.setScheduleId(id);return toAjax(schedules.updateEduCourseSchedule(s));
+        var s=build(body,523,before.getSubjectName());s.setScheduleId(id);return toAjax(schedules.updateEduCourseSchedule(s));
     }
     @PostMapping("/courses/{id}/withdraw")
     @Log(title="管理员撤回一对一",businessType=BusinessType.UPDATE)
