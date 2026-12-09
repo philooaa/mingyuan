@@ -1,17 +1,21 @@
 const { request } = require('../../utils/request')
+const access = require('../../utils/access')
 
 Page({
   data: {
     loading: false,
     groups: [],
     total: 0,
+    canAssignRooms: false,
     // 新增/编辑弹层
     editVisible: false,
     editForm: null,
     campusOptions: ['万达', '百家湖']
   },
 
-  onShow() { this.load() },
+  onShow() { this.setData({canAssignRooms:this.canAssignRooms()});this.load() },
+  canAssignRooms() { return ['admin','education'].includes(access.selected()) && access.staff() && access.can('system:schedule:list') },
+  openRoomAssignment() { if(this.canAssignRooms())wx.navigateTo({url:'/pages/admin-room-assign/admin-room-assign'}) },
   onPullDownRefresh() { this.load().finally(() => wx.stopPullDownRefresh()) },
 
   async load() {

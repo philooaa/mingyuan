@@ -97,7 +97,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         left join sys_user teacher on teacher.user_id = s.teacher_id
         left join edu_classroom c on c.classroom_id = s.classroom_id
         where e.parent_id = #{parentId}
-          and e.del_flag = '0'
+          and e.del_flag = '0' and s.del_flag = '0'
           and not (e.billing_status='CLOSED' and coalesce(e.billing_close_reason,'') in ('删除未缴费订单','核价后72小时未支付，系统自动取消'))
         order by e.create_time desc, e.enrollment_id desc
     </select>
@@ -186,7 +186,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             a.adjusted_date as adjustedDate,
             a.reason
         from edu_schedule_adjustment a
-        join edu_course_schedule s on s.schedule_id = #{scheduleId}
+        join edu_course_schedule s on s.schedule_id = #{scheduleId} and s.del_flag='0'
         where a.schedule_id = s.schedule_id
            or (
              a.schedule_id = 0

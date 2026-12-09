@@ -25,6 +25,7 @@ class AttendanceTeacherMakeupMysqlTest {
         f.tx(()->{for(String name:List.of("20261106_attendance_lesson_roster.sql","20261118_attendance_lesson_guests.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql"))for(int i=0;i<2;i++)for(String sql:Files.readString(Path.of("../../database/migrations/"+name)).split(";"))if(!sql.isBlank())f.db.jdbc().execute(sql);return null;});
         f.db.jdbc().execute("ALTER TABLE edu_student ADD student_phone VARCHAR(11)");
         f.db.jdbc().execute("CREATE TABLE sys_dict_data(dict_label VARCHAR(30),dict_type VARCHAR(30),dict_value VARCHAR(30),status CHAR(1),dict_code BIGINT)");
+        f.db.jdbc().execute("DROP TABLE edu_student_lesson_account");
         f.db.jdbc().execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,student_id BIGINT,remaining_credits INT DEFAULT 10,reserved_credits INT DEFAULT 0,consumed_credits INT DEFAULT 0,request_key VARCHAR(50),create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME)");
         f.db.jdbc().update("INSERT INTO edu_student_lesson_account(account_id,parent_id,student_id) VALUES(1,30,1),(2,30,2)");
         rosters=new AttendanceLessonRosterService(f.db);service=new AttendanceMakeupService(f.db,rosters);

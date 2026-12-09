@@ -8,18 +8,21 @@ function compareSubjects(a,b) {
 const labels = { subjectName: '全部学科', gradeName: '全部年级', teacherName: '全部老师' }
 const teacherLabels = {year:'全部年份',termName:'全部季度',lessonNo:'全部讲次',gradeName:'全部年级'}
 const reviewLabels = {...teacherLabels,teacherName:'全部教师'}
+function fieldValue(row, field) {
+  return field === 'lessonNo' ? (row.displayLessonNo || row.lessonNo) : row[field]
+}
 function state(rows = [], selected = {}, teacher = false, review = false) {
   const fields = teacher ? teacherLabels : review ? reviewLabels : labels
   const filterOptions = {}, filterIndexes = {}
   for (const field of Object.keys(fields)) {
-    const values = [...new Set(rows.map(row => String(row[field] || '').trim()).filter(Boolean))].sort(field === 'gradeName' ? compareGrades : field === 'subjectName' ? compareSubjects : (a,b) => a.localeCompare(b,'zh-CN',{numeric:true}))
+    const values = [...new Set(rows.map(row => String(fieldValue(row, field) || '').trim()).filter(Boolean))].sort(field === 'gradeName' ? compareGrades : field === 'subjectName' ? compareSubjects : (a,b) => a.localeCompare(b,'zh-CN',{numeric:true}))
     filterOptions[field] = [fields[field], ...values]
     filterIndexes[field] = Math.max(0, filterOptions[field].indexOf(selected[field]))
   }
   return { filterOptions, filterIndexes }
 }
 function matches(row, selected = {}, teacher = false, review = false) {
-  return (!selected.filterDate || String(row.classDate || '').slice(0,10) === selected.filterDate) && Object.keys(teacher ? teacherLabels : review ? reviewLabels : labels).every(field => !selected[field] || String(row[field] || '').trim() === selected[field])
+  return (!selected.filterDate || String(row.classDate || '').slice(0,10) === selected.filterDate) && Object.keys(teacher ? teacherLabels : review ? reviewLabels : labels).every(field => !selected[field] || String(fieldValue(row, field) || '').trim() === selected[field])
 }
 function change(data, event) {
   const field = event.currentTarget.dataset.field

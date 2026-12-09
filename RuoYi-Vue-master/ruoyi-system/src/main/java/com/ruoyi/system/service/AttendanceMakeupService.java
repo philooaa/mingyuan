@@ -36,13 +36,13 @@ public class AttendanceMakeupService {
         var assigned=roles();boolean teacher=assigned.contains("teacher");
         boolean staff=assigned.stream().anyMatch(r->Set.of("admin","education","business_admin").contains(r));
         require(write?teacher:teacher||staff,write?"仅原任课教师可维护补课":"仅教师、教务或管理员可查看补课");
-        var owner=db.one("SELECT COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.sign_in_id=? ORDER BY l.lesson_id LIMIT 1",signIn);
+        var owner=db.one("SELECT COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id AND c.del_flag='0' LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.sign_in_id=? ORDER BY l.lesson_id LIMIT 1",signIn);
         boolean own=teacher&&Objects.equals(text(owner.get("teacherId")),text(SecurityUtils.getUserId()));
         require(!write&&staff||own,"只能维护本人原授课讲次的补课");return own;
     }
     private void recheckOwner(long signIn) {
         require(!db.rows("SELECT u.user_id FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.user_id JOIN sys_role role ON role.role_id=ur.role_id WHERE u.user_id=? AND u.status='0' AND u.del_flag='0' AND role.role_key='teacher' AND role.status='0' AND role.del_flag='0' FOR SHARE",SecurityUtils.getUserId()).isEmpty(),"仅原任课教师可维护补课");
-        var owner=db.one("SELECT COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.sign_in_id=? ORDER BY l.lesson_id LIMIT 1 FOR UPDATE",signIn);
+        var owner=db.one("SELECT COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id AND c.del_flag='0' LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.sign_in_id=? ORDER BY l.lesson_id LIMIT 1 FOR UPDATE",signIn);
         require(Objects.equals(text(owner.get("teacherId")),text(SecurityUtils.getUserId())),"原讲次教师已变更，请刷新后重试");
     }
     private Map<String,Object> source(long signIn) {
@@ -99,7 +99,7 @@ public class AttendanceMakeupService {
         return reservationConflict(target.get("classDate"),target.get("startTime"),target.get("endTime"),null,student);
     }
     private List<Map<String,Object>> history(long signIn) {
-        return db.rows("SELECT p.plan_id,p.arrange_type,l.course_name,l.lesson_no,TIME_FORMAT(l.start_time,'%H:%i') start_time,TIME_FORMAT(l.end_time,'%H:%i') end_time,c.lesson_location location,DATE_FORMAT(l.class_date,'%Y-%m-%d') class_date,p.cancelled,p.remark,p.cancel_reason,p.create_time,COALESCE(NULLIF(u.nick_name,''),u.user_name) operator_name FROM edu_attendance_makeup p JOIN edu_attendance_lesson l ON l.lesson_id=p.target_lesson_id JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id LEFT JOIN sys_user u ON u.user_id=p.operator_id WHERE p.sign_in_id=? ORDER BY p.plan_id DESC",signIn);
+        return db.rows("SELECT p.plan_id,p.arrange_type,l.course_name,l.lesson_no,TIME_FORMAT(l.start_time,'%H:%i') start_time,TIME_FORMAT(l.end_time,'%H:%i') end_time,c.lesson_location location,DATE_FORMAT(l.class_date,'%Y-%m-%d') class_date,p.cancelled,p.remark,p.cancel_reason,p.create_time,COALESCE(NULLIF(u.nick_name,''),u.user_name) operator_name FROM edu_attendance_makeup p JOIN edu_attendance_lesson l ON l.lesson_id=p.target_lesson_id JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id AND c.del_flag='0' LEFT JOIN sys_user u ON u.user_id=p.operator_id WHERE p.sign_in_id=? ORDER BY p.plan_id DESC",signIn);
     }
     @Transactional public Map<String,Object> options(long signIn,Long schedule,String keyword) {
         boolean canManage=authorized(signIn,false);require(text(keyword).length()<=100,"搜索词过长");var source=source(signIn);

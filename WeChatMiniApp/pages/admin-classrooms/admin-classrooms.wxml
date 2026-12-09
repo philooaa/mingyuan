@@ -1,4 +1,5 @@
 <view class="page">
+  <view wx:if="{{canAssignRooms}}" class="module-entry" bindtap="openRoomAssignment"><text>教室分配</text><text>›</text></view>
   <view class="top-bar">
     <text class="count-text">共 {{total}} 间教室</text>
     <button class="add-btn" size="mini" bindtap="openAdd">＋ 新增教室</button>

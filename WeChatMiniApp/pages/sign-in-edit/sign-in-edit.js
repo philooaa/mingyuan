@@ -64,7 +64,7 @@ Page({
         const {data:lesson}=await request({url:'/miniapp/attendance/teacher-lesson',data:{scheduleId,lessonId}})
         if (!current()) return
         classDate=lesson.classDate
-        this.setData({classDate,lessonNo:lesson.lessonNo,course:lesson.courseName || this.data.course,
+        this.setData({classDate,lessonNo:lesson.displayLessonNo || lesson.lessonNo,course:lesson.courseName || this.data.course,
           courseDetails:{courseYear:lesson.courseYear,termName:lesson.termName,periodName:lesson.periodName},
           upcoming:lesson.upcoming,timeText:[lesson.startTime,lesson.endTime].filter(Boolean).map(value=>String(value).slice(0,5)).join('–')})
       }

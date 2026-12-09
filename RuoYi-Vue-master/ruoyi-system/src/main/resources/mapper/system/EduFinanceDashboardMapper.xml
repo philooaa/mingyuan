@@ -17,7 +17,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
       from edu_enrollment e join edu_course_schedule s on s.schedule_id=e.schedule_id
       left join edu_student_lesson_account a on a.account_id=e.lesson_account_id and a.parent_id=e.parent_id
       left join edu_student st on st.student_id=coalesce(e.student_id,a.student_id)
-      where e.del_flag='0' and coalesce(e.bill_type,'') != 'CART_ORDER'
+      where e.del_flag='0' and s.del_flag='0' and coalesce(e.bill_type,'') != 'CART_ORDER'
         and coalesce(e.enrollment_status,'') not in ('2','3','已取消','已拒绝','老师已拒绝')
       <if test="year != null">and s.course_year=#{year}</if>
       <if test="term != null and term != ''">and s.term_name=#{term}</if>

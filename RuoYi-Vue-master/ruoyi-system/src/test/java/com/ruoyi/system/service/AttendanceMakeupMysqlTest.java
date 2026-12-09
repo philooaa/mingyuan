@@ -71,7 +71,7 @@ class AttendanceMakeupMysqlTest {
         db.jdbc().update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,parent_id,student_name) VALUES(3,3,1,30,'同名孩子')");
         assertThrows(ServiceException.class,()->tx(()->service.arrange(input)));
         db.jdbc().update("DELETE FROM edu_enrollment WHERE enrollment_id=3");
-        long member=db.insert("edu_attendance_membership",Map.of("schedule_id",3,"student_id",1,"start_lesson",1,"source","OFFLINE","payment_status","UNPAID","reason","名单冲突验证","operator_id",20));
+        long member=db.insert("edu_attendance_membership",Map.of("schedule_id",3,"student_id",1,"start_lesson",1,"source","OFFLINE","payment_status","HISTORICAL","reason","已核对收费名单冲突验证","operator_id",20));
         assertThrows(ServiceException.class,()->tx(()->service.arrange(input)));
         db.jdbc().update("DELETE FROM edu_attendance_membership WHERE membership_id=?",member);
         long collisionLesson=id(tx(()->rosters.lessons(3)).get(0),"lessonId");

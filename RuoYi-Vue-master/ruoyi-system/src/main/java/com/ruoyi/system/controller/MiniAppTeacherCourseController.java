@@ -164,6 +164,7 @@ public class MiniAppTeacherCourseController extends BaseController
         EduEnrollment query = new EduEnrollment();
         query.setDelFlag("0");
         query.getParams().put("teacherUserId", SecurityUtils.getUserId());
+        query.getParams().put("paidClassOnly", true);
         return query;
     }
 

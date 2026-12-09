@@ -35,10 +35,15 @@ public final class FinanceEnrollmentGuard {
   }
 
   public static void checkUpdate(EduEnrollment old, EduEnrollment patch) {
+    checkUpdate(old, patch, false);
+  }
+
+  /** Name correction is explicitly enabled only by the identity-aware enrollment edit path. */
+  public static void checkUpdate(EduEnrollment old, EduEnrollment patch, boolean allowStudentRename) {
     if (old == null) throw new ServiceException("报名记录不存在");
     same(patch.getScheduleId(), old.getScheduleId());
     same(patch.getParentId(), old.getParentId());
-    same(patch.getStudentName(), old.getStudentName());
+    if (!allowStudentRename) same(patch.getStudentName(), old.getStudentName());
     same(patch.getEnrollmentCode(), old.getEnrollmentCode());
     if (patch.getPayStatus() != null && !pay(patch.getPayStatus()).equals(pay(old.getPayStatus())))
       throw new ServiceException("请在收费财务中登记或核验收款，不能直接修改支付状态");

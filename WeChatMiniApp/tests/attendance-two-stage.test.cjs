@@ -128,3 +128,21 @@ test('parent binding lookup settles while the roster page is temporarily hidden'
  p.chooseBinding({currentTarget:{dataset:{index:0}}})
  assert.equal(p.data.bindingIndex,0)
 })
+
+
+test('teacher cards show consecutive active lecture numbers while navigation retains occurrence identity',()=>{
+ let page;const urls=[]
+ const wx={getStorageSync:()=> 'token',navigateTo:o=>urls.push(o.url)}
+ const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),{module,require:()=>({})})
+ const workflow=module.exports
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>page=p,require:id=>id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):id.endsWith('/access')?{selected:()=> 'teacher'}:workflow,wx})
+ const p={...page,data:{...structuredClone(page.data),role:'teacher',courseId:'99'},_active:true,setData(v){Object.assign(this.data,v)}}
+ p._items=Array.from({length:19},(_,i)=>({scheduleId:'99',lessonId:String(i+100),lessonNo:i+1,classDate:'2026-09-'+String(i+1).padStart(2,'0')})).filter(l=>![3,7].includes(l.lessonNo)).map((l,i)=>({...l,displayLessonNo:i+1}))
+ p.applyFilters()
+ assert.equal(p.data.totalCount,17);assert.equal(p.data.items.at(-1).displayLessonNo,17)
+ assert.equal(p.data.items.at(-1).lessonNo,19)
+ p.open({currentTarget:{dataset:{index:2}}})
+ assert.match(urls[0],/lessonId=103/)
+ const wxml=fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.wxml'),'utf8')
+ assert.match(wxml,/item.displayLessonNo/)
+})

@@ -1,4 +1,5 @@
 <view class="page">
+  <view wx:if="{{canConfigureWifi}}" class="module-entry" bindtap="openWifiConfig"><text>WiFi配置</text><text>›</text></view>
   <view class="tabs">
     <view class="tab {{tab==='review'?'on':''}}" data-tab="review" bindtap="switchTab">打卡复核</view>
     <view class="tab {{tab==='stats'?'on':''}}" data-tab="stats" bindtap="switchTab">打卡统计表</view>

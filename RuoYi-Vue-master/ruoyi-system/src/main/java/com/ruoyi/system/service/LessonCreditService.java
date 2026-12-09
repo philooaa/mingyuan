@@ -74,7 +74,7 @@ public class LessonCreditService {
         }
         return currentProfile(db.one("SELECT * FROM edu_student_lesson_account WHERE account_id=? AND parent_id=? FOR UPDATE",accountId,parentId));
     }
-    /** 先锁账户再锁所属学生；后续报名快照和课包校验均使用同一份当前资料。 */
+    /** 先锁账户再锁所属学生；后续报名资料和课包校验均使用同一份当前资料。 */
     private Map<String,Object> currentProfile(Map<String,Object> account) {
         var student=db.one("SELECT st.student_name,st.student_phone AS contact_phone,"+GRADE_LABEL+" AS grade_name FROM edu_student st WHERE st.student_id=? AND st.parent_id=? AND st.del_flag='0' FOR UPDATE",account.get("studentId"),account.get("parentId"));
         account.putAll(student);return account;
@@ -94,7 +94,8 @@ public class LessonCreditService {
         var student=new LinkedHashMap<String,Object>();student.put("student_name",name);student.put("student_phone",body.contactPhone);student.put("grade_code",gradeCode(grade));student.put("update_by",SecurityUtils.getUsername());student.put("update_time",LocalDateTime.now(ZONE));
         db.one("SELECT student_id FROM edu_student WHERE student_id=? AND parent_id=? AND del_flag='0' FOR UPDATE",account.get("studentId"),owner);
         db.update("edu_student","student_id",id(account.get("studentId")),student);
-        // 不同步改写账户创建快照，也不回写既有报名、考勤或收据。
+        StudentNameSync.rename(db,id(account.get("studentId")),owner,name);
+        // 账户创建请求、原始考勤和收据仍保留，用于幂等重试及财务核对。
     }
     @Transactional(rollbackFor=Exception.class)
     public void deleteChild(Long accountId,boolean administrator) {

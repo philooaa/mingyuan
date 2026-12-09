@@ -45,7 +45,7 @@ class TeachingStatisticsTest {
                 if(sql.startsWith("SELECT c.schedule_id"))return List.of(course);
                 if(sql.startsWith("SELECT l.*"))return List.of(snapshot);
                 if(sql.startsWith("SELECT s.schedule_id")){var cancelled=new HashMap<String,Object>();cancelled.put("scheduleId","1");cancelled.put("originalDate","2026-10-02");cancelled.put("adjustedDate",null);return List.of(cancelled);}
-                if(sql.startsWith("SELECT m.schedule_id"))return List.of(Map.of("scheduleId","1","studentId","1","studentName","线下生","source","OFFLINE","startLesson",1));
+                if(sql.startsWith("SELECT m.schedule_id"))return List.of(Map.of("scheduleId","1","studentId","1","studentName","线下生","source","OFFLINE","startLesson",1,"paymentStatus","HISTORICAL"));
                 return List.of();
             }
         };
