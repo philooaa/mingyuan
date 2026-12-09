@@ -22,6 +22,7 @@ import com.ruoyi.system.mapper.EduCourseScheduleMapper;
 import com.ruoyi.system.mapper.EduEnrollmentMapper;
 import com.ruoyi.system.mapper.EduHomeworkMapper;
 import com.ruoyi.system.service.IEduClassSignInService;
+import com.ruoyi.system.service.AttendanceLessonRosterService;
 
 /**
  * 小程序 教师上课签到
@@ -62,10 +63,10 @@ public class MiniAppTeacherSignController extends BaseController
     @GetMapping("/students")
     public AjaxResult students(@RequestParam("scheduleId") Long scheduleId,@RequestParam(value="classDate",required=false) String classDate)
     {
-        assertScheduleAccess(scheduleId,classDate);
-        if ("2".equals(scheduleMapper.selectEduCourseScheduleByScheduleId(scheduleId).getClassMode())) {
+        var schedule = assertScheduleAccess(scheduleId,classDate);
+        if ("2".equals(schedule.getClassMode())) {
             if (classDate == null) throw new ServiceException("请选择具体课次日期");
-            return success(singleDb.rows("SELECT enrollment_id,student_name,contact_phone FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status='1' AND del_flag='0'",scheduleId,classDate));
+            return success(singleDb.rows("SELECT enrollment_id,student_id,student_name,contact_phone FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status IN "+AttendanceLessonRosterService.SINGLE_CONFIRMED_SQL+" AND del_flag='0'",scheduleId,classDate));
         }
         if (classDate != null) return success(rosterService.teacherRoster(scheduleId,classDate));
         return success(signInService.selectEnrolledStudents(scheduleId));
@@ -79,8 +80,13 @@ public class MiniAppTeacherSignController extends BaseController
     public AjaxResult detail(@RequestParam("scheduleId") Long scheduleId,
             @RequestParam("classDate") String classDate)
     {
-        assertScheduleAccess(scheduleId,classDate);
-        return success(signInService.selectDetail(scheduleId, classDate));
+        var schedule = assertScheduleAccess(scheduleId,classDate);
+        var detail = signInService.selectDetail(scheduleId,classDate);
+        if ("2".equals(schedule.getClassMode())) {
+            detail.put("singleLesson",true);
+            detail.put("upcoming",rosterService.singleSignUpcoming(schedule,classDate));
+        }
+        return success(detail);
     }
 
     /**
@@ -94,7 +100,8 @@ public class MiniAppTeacherSignController extends BaseController
         {
             throw new ServiceException("签到内容不能为空");
         }
-        assertScheduleAccess(body.getScheduleId(),body.getClassDate());
+        var schedule = assertScheduleAccess(body.getScheduleId(),body.getClassDate());
+        boolean single = "2".equals(schedule.getClassMode());
         // A transferred student may remain in an existing historical lesson, never a new lesson of the former class.
         if (body.getDetails() != null)
         {
@@ -103,9 +110,12 @@ public class MiniAppTeacherSignController extends BaseController
                 if (detail != null && detail.getEnrollmentId() != null)
                 {
                     EduEnrollment enrollment = enrollmentMapper.selectEduEnrollmentByEnrollmentId(detail.getEnrollmentId());
+                    boolean confirmed = enrollment != null && (single
+                            ? AttendanceLessonRosterService.confirmedSingleBooking(enrollment.getEnrollmentStatus())
+                            : "1".equals(enrollment.getEnrollmentStatus()));
                     if (enrollment == null || (!body.getScheduleId().equals(enrollment.getScheduleId())
                         && !com.ruoyi.system.service.EnrollmentTransferService.hasHistoricalSignIn(singleDb,detail.getEnrollmentId(),body.getScheduleId(),body.getClassDate()))
-                        || (enrollment.getClassDate() != null && (!enrollment.getClassDate().toString().equals(body.getClassDate()) || !"1".equals(enrollment.getEnrollmentStatus()))))
+                        || (enrollment.getClassDate() != null && (!enrollment.getClassDate().toString().equals(body.getClassDate()) || !confirmed)))
                     {
                         throw new ServiceException("签到报名记录不属于当前班级");
                     }
@@ -118,7 +128,7 @@ public class MiniAppTeacherSignController extends BaseController
         return ajax;
     }
 
-    private void assertScheduleAccess(Long scheduleId,String classDate)
+    private EduCourseSchedule assertScheduleAccess(Long scheduleId,String classDate)
     {
         EduCourseSchedule schedule = scheduleId == null ? null
                 : scheduleMapper.selectEduCourseScheduleByScheduleId(scheduleId);
@@ -134,5 +144,6 @@ public class MiniAppTeacherSignController extends BaseController
         {
             throw new ServiceException("只能查看或提交自己负责班级的签到");
         }
+        return schedule;
     }
 }

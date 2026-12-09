@@ -14,6 +14,10 @@ public class MiniAppAttendanceRosterController extends BaseController {
     @GetMapping("/miniapp/staff/attendance/students") public AjaxResult students(@RequestParam(defaultValue="") String keyword){return success(roster.students(keyword));}
     @GetMapping("/miniapp/staff/attendance/lessons") public AjaxResult lessons(@RequestParam long scheduleId){return success(roster.lessons(scheduleId));}
     @GetMapping("/miniapp/staff/attendance/summary") public AjaxResult summary(@RequestParam long scheduleId,@RequestParam(required=false) String from,@RequestParam(required=false) String to){return success(roster.summary(scheduleId,from,to));}
+    @GetMapping("/miniapp/staff/attendance/lesson-correction/roster")
+    public AjaxResult correctionRoster(@RequestParam long scheduleId,@RequestParam String classDate) {
+        return success(roster.correctionStudents(scheduleId,classDate));
+    }
     @GetMapping("/miniapp/staff/attendance/roster") public AjaxResult roster(@RequestParam long scheduleId,@RequestParam long lessonId){return success(roster.roster(scheduleId,lessonId));}
     @PostMapping("/miniapp/staff/attendance/roster") public AjaxResult add(@RequestBody AttendanceLessonRosterService.MembershipRequest input){return success(roster.add(input));}
     @PostMapping("/miniapp/staff/attendance/roster/offline")
@@ -46,6 +50,11 @@ public class MiniAppAttendanceRosterController extends BaseController {
 
     @PutMapping("/miniapp/staff/attendance/roster/{id}") public AjaxResult remove(@PathVariable long id,@RequestBody AttendanceLessonRosterService.RemovalRequest input){roster.remove(id,input);return success();}
     @PutMapping("/miniapp/staff/attendance/roster/enrollment/{id}") public AjaxResult removeEnrollment(@PathVariable long id,@RequestBody AttendanceLessonRosterService.RemovalRequest input){roster.removeEnrollment(id,input);return success();}
+    @DeleteMapping("/miniapp/staff/attendance/roster/trial-guests/{guestId}")
+    public AjaxResult removeTrialGuest(@PathVariable long guestId,@RequestParam long scheduleId,@RequestParam long lessonId) {
+        roster.removeTrialGuest(scheduleId,lessonId,guestId);
+        return success();
+    }
     @GetMapping("/miniapp/attendance/pending-review-count")
     public AjaxResult pendingReviewCount(@RequestParam String role) {
         return success(roster.pendingReviewCount(role));

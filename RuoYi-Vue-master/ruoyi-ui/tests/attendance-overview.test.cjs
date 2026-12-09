@@ -28,3 +28,24 @@ test('web navigation renames only the attendance view while preserving route and
 test('web retains separate pending classification and expected count for each planned lecture',async()=>{
  const data={...grid,stats:{expectedCount:2,attended:1},pendingStats:{expectedCount:3,attended:2,trial:1,unmarked:4},plannedExpectedCount:9,lessons:[{lessonNo:1,classDate:'2030-10-12',expectedCount:9}]};const {p}=harness({attendanceOverview:async()=>({data}),attendanceStudent:async()=>({data:{stats:{expectedCount:2,attended:1},pendingStats:{expectedCount:3,attended:2},rows:[],total:0}})});p.courseId='10';await p.loadOverview();assert.equal(p.overview.stats.attended,1);assert.equal(p.overview.pendingStats.attended,2);assert.match(p.lessonLabel('2030-10-12'),/应到 9人/);p.selectedStudent=child;p.studentDialog=true;await p.loadStudent();assert.equal(p.studentStats.attended,1);assert.equal(p.studentPendingStats.attended,2);assert.match(source,/计划应到/);assert.match(source,/尚未点名/)
 })
+test('web overview and review open the same occurrence heading', async () => {
+ const header = { courseClassName: '当前班', lessonNo: 7, timeSlot: '14:00-16:00', teacherName: '当前教师' }
+ const calls = []
+ const { p } = harness({
+   listReview: async () => ({ data: [{ ...course, classDate: grid.dates[0], teacherName: '历史教师', courseTeacherName: '当前教师' }] }),
+   getDetail: async (scheduleId, date) => {
+     calls.push([scheduleId, date])
+     return { data: { lessonHeader: header, details: [{ courseClassName: '历史班名' }], review: {} } }
+   }
+ })
+ p.overview = grid
+ p.openCell(child, 0)
+ await new Promise(resolve => setImmediate(resolve))
+ assert.equal(p.lessonHeader, header)
+ await p.load()
+ p.reviewFilters.teacherName = '当前教师'
+ assert.equal(p.displayList.length, 1)
+ await p.open(p.displayList[0])
+ assert.equal(p.lessonHeader, header)
+ assert.deepEqual(calls, [['10', grid.dates[0]], ['10', grid.dates[0]]])
+})

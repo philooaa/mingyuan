@@ -1,10 +1,10 @@
 <wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
-    <view class="header-title">{{course || '课次出勤确认'}}</view>
+    <view class="header-title">{{course || '课次出勤详情'}}</view>
     <view class="course-meta-line" wx:if="{{courseMeta.label(courseDetails, classDate)}}">{{courseMeta.label(courseDetails, classDate)}}</view>
-    <view class="header-subtitle">{{classDate}} · {{timeSlot}}<text wx:if="{{room}}"> · {{room}}</text></view>
-    <view class="header-subtitle" wx:if="{{teacherName}}">任课教师：{{teacherName}}</view>
+    <view class="header-subtitle"><text wx:if="{{lessonNo}}">第 {{lessonNo}} 讲 · </text>{{classDate}}<text wx:if="{{timeSlot}}"> · {{timeSlot}}</text><text wx:if="{{room}}"> · {{room}}</text></view>
+    <view class="header-subtitle" wx:if="{{teacherName}}">课程教师：{{teacherName}}</view>
     <view class="header-subtitle" wx:if="{{submittedTime}}">点名提交时间：{{submittedTime}}</view>
   </view>
   <view class="banner half" wx:if="{{error}}">{{error}}<button size="mini" bindtap="loadDetail" disabled="{{submitting}}">刷新核对</button></view>
@@ -20,6 +20,7 @@
   <view class="banner half" wx:if="{{rows.length}}">实到人数包含到课、试听和调课学员。请核对任课教师、具体课次和每位学员的点名情况。</view>
   <view class="banner done" wx:if="{{review.reviewStatus === '1'}}">✓ 已终审，本课次点名已锁定。</view>
   <view class="banner half" wx:elif="{{stageText && review.reviewStatus !== '2'}}">{{stageText}}；终审前为待核实统计。</view>
+  <view class="banner exception" wx:elif="{{lessonCorrectionPending}}">已退回教师重新点名。原因：{{review.reviewReason}}</view>
   <view class="banner exception" wx:elif="{{review.reviewStatus === '2'}}">审核异常：{{review.reviewReason}}。可为多位学员分别选择出勤状态并填写原因，点击“保存全部更正”后再审核确认。</view>
   <view class="banner half" wx:elif="{{review.review1AdminId}}">旧版已保留首次确认，请核对后点击审核确认完成归档；不会抹去原确认记录。</view>
   <view class="section-title">教师点名表（{{rows.length}} 人）</view>
@@ -36,12 +37,47 @@
     <view class="header-subtitle">保存前不能审核确认；每人的更正原因独立留档。</view>
     <button class="action confirm" bindtap="correctAttendance" loading="{{submitting}}" disabled="{{submitting || loading}}">保存全部更正（{{pendingCount}}人）</button>
   </view>
-  <view class="edit-panel" wx:if="{{canReview && !loading}}">
+  <view class="edit-panel" wx:if="{{canReturnLesson && !lessonEdit}}">
+    <button class="reject-button" bindtap="openLessonEdit" disabled="{{submitting || loading}}">退回并更正课次</button>
+  </view>
+  <view class="edit-panel" wx:if="{{lessonEdit}}">
+    <view class="student-row"><view class="student-name">课次更正</view><text class="edit-link" bindtap="closeLessonEdit">取消</text></view>
+    <view class="lesson-edit-time">
+      <picker mode="date" value="{{lessonEdit.newDate}}" bindchange="editLessonField" data-field="newDate"><view>{{lessonEdit.newDate}}</view></picker>
+      <picker mode="time" value="{{lessonEdit.startTime}}" bindchange="editLessonField" data-field="startTime"><view>{{lessonEdit.startTime || '开始时间'}}</view></picker>
+      <picker mode="time" value="{{lessonEdit.endTime}}" bindchange="editLessonField" data-field="endTime"><view>{{lessonEdit.endTime || '结束时间'}}</view></picker>
+    </view>
+    <textarea class="reason-input" value="{{lessonEdit.reason}}" bindinput="editLessonField" data-field="reason" maxlength="500" auto-height placeholder="填写退回原因（必填）"/>
+    <view class="header-subtitle" wx:if="{{lessonEdit.loading}}">正在加载本讲名单…</view>
+    <view class="lesson-edit-student" wx:for="{{lessonEdit.roster}}" wx:key="key">
+      <text>{{item.studentName}}</text><text class="edit-link" wx:if="{{lessonEdit.editableRoster}}" bindtap="toggleLessonStudent" data-key="{{item.key}}">{{item.removed ? '恢复' : '移出本讲'}}</text>
+    </view>
+    <view class="lesson-edit-student" wx:for="{{lessonEdit.added}}" wx:key="studentId">
+      <text>{{item.studentName}} · 待加入</text><text class="edit-link" bindtap="undoAddedLessonStudent" data-id="{{item.studentId}}">取消加入</text>
+    </view>
+    <view class="header-subtitle" wx:if="{{!lessonEdit.loading && !lessonEdit.editableRoster && lessonEdit.roster.length}}">一对一学员按已确认报名显示，换人请通过报名管理处理。</view>
+    <view class="lesson-edit-student" wx:if="{{lessonEdit.editableRoster}}">
+      <input placeholder="搜索已有学员" value="{{lessonEdit.keyword}}" bindinput="editLessonField" data-field="keyword" confirm-type="search" bindconfirm="findLessonStudents"/>
+      <text class="edit-link" bindtap="findLessonStudents">搜索</text>
+    </view>
+    <view class="lesson-edit-student" wx:for="{{lessonEdit.results}}" wx:key="studentId">
+      <text>{{item.studentName}}<text wx:if="{{item.contactPhone}}"> · {{item.contactPhone}}</text></text>
+      <text class="edit-link" bindtap="addLessonStudent" data-id="{{item.studentId}}">加入本讲</text>
+    </view>
+    <view class="banner exception" wx:if="{{lessonEdit.error}}">{{lessonEdit.error}}</view>
+    <button class="action confirm" bindtap="saveLessonEdit" loading="{{submitting}}" disabled="{{submitting || lessonEdit.loading || !lessonEdit.roster.length}}">保存更正并退回</button>
+  </view>
+  <view class="edit-panel" wx:elif="{{canInitialReview && canReview && !canReturnLesson && !loading}}">
     <button class="reject-button" bindtap="openReturnDialog" loading="{{submitting}}" disabled="{{submitting}}">退回更正</button>
   </view>
   <view class="empty" wx:if="{{!loading && !error && !rows.length}}">该课次尚未提交点名表</view>
-  <view class="section-title" wx:if="{{review.review1AdminId}}">审核记录</view>
+  <view class="section-title" wx:if="{{review.review1AdminId || lessonHistory.length}}">审核记录</view>
   <view class="review-list">
+    <view class="review-card" wx:for="{{lessonHistory}}" wx:key="index">
+      <view class="review-head"><text class="review-name">教务退回课次</text><text class="review-time">{{item.time}}</text></view>
+      <view class="header-subtitle">{{item.reason}}</view>
+      <view class="header-subtitle">{{item.newDate}} · {{item.startTime}}–{{item.endTime}}</view>
+    </view>
     <view class="review-card" wx:if="{{review.review1AdminId}}"><view class="review-head"><text class="review-name">教务已确认<text wx:if="{{review.review1AdminName}}"> · {{review.review1AdminName}}</text></text><text class="review-time">{{review.review1Time}}</text></view><view class="img-grid"><image wx:for="{{review.review1Images}}" wx:key="*this" class="img" src="{{item}}" mode="aspectFill" data-urls="{{review.review1Images}}" data-current="{{item}}" bindtap="previewImage"/></view></view>
     <view class="review-card" wx:if="{{review.review2AdminId}}"><view class="review-head"><text class="review-name">管理员已终审<text wx:if="{{review.review2AdminName}}"> · {{review.review2AdminName}}</text></text><text class="review-time">{{review.review2Time}}</text></view><view class="img-grid"><image wx:for="{{review.review2Images}}" wx:key="*this" class="img" src="{{item}}" mode="aspectFill" data-urls="{{review.review2Images}}" data-current="{{item}}" bindtap="previewImage"/></view></view>
   </view>

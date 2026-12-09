@@ -48,6 +48,12 @@ public class ClassLeaveMysqlTest extends LessonCreditMysqlTest {
         var signMapper=new SqlSessionTemplate(f.getObject()).getMapper(EduClassSignInMapper.class);
         signs=new EduClassSignInServiceImpl();inject(signs,"signInMapper",signMapper);inject(signs,"scheduleMapper",session.getMapper(EduCourseScheduleMapper.class));inject(signs,"singleDb",db);inject(signs,"classLeaves",leaves);
     }
+    @org.junit.jupiter.api.Test void legacyParentEndpointRejectsNewApplications() {
+        var controller = new com.ruoyi.system.controller.MiniAppClassLeaveController();
+        var result = controller.apply();
+        assertEquals(500,result.get("code"));
+        assertEquals("家长端请假申请已关闭，请联系授课老师",result.get("msg"));
+    }
     void runLeave()throws Exception {
         fixture();principal(parent,"parent");assertTrue(leaves.options().stream().anyMatch(r->id(r,"enrollmentId")==enrollment));assertFalse(leaves.lessons(enrollment).isEmpty());
         principal(otherParent,"parent");assertThrows(ServiceException.class,()->leaves.lessons(enrollment));assertThrows(ServiceException.class,()->tx(()->leaves.apply(body(enrollment,date,"越权",null))));

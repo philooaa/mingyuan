@@ -1,15 +1,52 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path')
 const root=path.resolve(__dirname,'..')
-function harness({stage='PENDING_FIRST',initial=true,final=false,correct=false,uploadImage=async()=>'/profile/p.png'}={}){
+function harness({stage='PENDING_FIRST',initial=true,final=false,correct=false,lessonCorrection=false,uploadImage=async()=>'/profile/p.png'}={}){
  let page;const calls=[];const wx={getStorageSync:()=> 'token',showToast(){},showModal:o=>o.success({confirm:true})}
- const sheet={submissionVersion:'snapshot-7',canInitialReview:initial,canFinalReview:final,canCorrect:correct,review:{reviewStage:stage,reviewStatus:stage==='RETURNED'?'2':'0',reviewVersion:7},stats:{totalCount:2,actualCount:1},details:[{signInId:'1',studentName:'同名',sourceType:'1',signStatus:'1'}]}
- const api={canReviewStage:stage=>stage==='initial'?initial:final,base:'/miniapp/education/sign',authorize:async()=>true,images:()=>[],confirm:async()=>true,request:async o=>{calls.push(o);return {data:sheet}}}
+ const sheet={timeSlot:'10:00-12:00',canReturnLesson:lessonCorrection,submissionVersion:'snapshot-7',canInitialReview:initial,canFinalReview:final,canCorrect:correct,review:{reviewStage:stage,reviewStatus:stage==='RETURNED'?'2':'0',reviewVersion:7},stats:{totalCount:2,actualCount:1},details:[{signInId:'1',studentName:'同名',sourceType:'1',signStatus:'1'}]}
+ const api={canReviewStage:stage=>stage==='initial'?initial:final,base:'/miniapp/education/sign',authorize:async()=>true,images:()=>[],confirm:async()=>true,request:async o=>{calls.push(o)
+  if(o.url.endsWith('/lesson-correction/roster'))return {data:{editableRoster:true,students:[{key:'S:22',studentName:'原学员'}]}}
+  if(o.url.endsWith('/lesson-correction'))return {data:{classDate:o.data.newDate}}
+  return {data:sheet}
+ }}
  vm.runInNewContext(fs.readFileSync(path.join(root,'pages/sign-review-detail/sign-review-detail.js'),'utf8'),{Page:p=>page=p,require:id=>id.endsWith('/sign-review')?api:id.endsWith('/public-file-url')?value=>'http://localhost'+value:{uploadImage},wx,console})
- const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};p.onLoad({scheduleId:'123',classDate:'2026-11-06'});return {p,calls,wx}
+ const p={...page,data:structuredClone(page.data),setData(v){for(const [key,value] of Object.entries(v)){
+   const [parent,child]=key.split('.')
+   if(child)this.data[parent][child]=value
+   else this.data[parent]=value
+  }}};p.onLoad({scheduleId:'123',classDate:'2026-11-06'});return {p,calls,wx}
 }
 test('initial requires uploaded images and posts both inspected versions',async()=>{const {p,calls}=harness();await p.onShow();await p.confirmReview();assert.match(p.data.error,/监控/);assert.equal(calls.filter(x=>x.method==='POST').length,0);p.data.pendingImages=['/profile/p.png'];await p.confirmReview();const post=calls.find(x=>x.method==='POST');assert.equal(post.data.action,'APPROVE');assert.equal(post.data.reviewVersion,7);assert.equal(post.data.submissionVersion,'snapshot-7');assert.equal(post.data.images[0],'/profile/p.png')})
 test('final reviewer submits approval without replacing initial images',async()=>{const {p,calls}=harness({stage:'PENDING_FINAL',initial:false,final:true});await p.onShow();assert.equal(p.data.canInitialReview,false);assert.equal(p.data.canFinalReview,true);await p.confirmReview();assert.equal(calls.find(x=>x.method==='POST').data.images.length,0)})
 test('server permission fails closed; return uses same version guarded endpoint',async()=>{const a=harness({initial:false});await a.p.onShow();await a.p.confirmReview();assert.equal(a.calls.filter(x=>x.method==='POST').length,0);const b=harness();await b.p.onShow();b.p.data.reason='重新核对';await b.p.rejectReview();const post=b.calls.find(x=>x.method==='POST');assert.equal(post.url,'/miniapp/education/sign/review');assert.equal(post.data.action,'RETURN');assert.equal(post.data.reviewVersion,7)})
+test('education returns a locked lesson with versioned roster and time changes', async () => {
+  const {p,calls}=harness({ stage:'FINAL', lessonCorrection:true })
+  await p.onShow()
+  await p.openLessonEdit()
+  p.data.lessonEdit.newDate='2026-11-07'
+  p.data.lessonEdit.startTime='13:15'
+  p.data.lessonEdit.endTime='15:15'
+  p.data.lessonEdit.reason='更正实际出勤和时间'
+  p.data.lessonEdit.added=[{studentId:'9007199254740999'}]
+  p.toggleLessonStudent({currentTarget:{dataset:{key:'S:22'}}})
+  await p.saveLessonEdit()
+  const body=calls.find(call=>call.method==='POST').data
+  assert.equal(body.classDate,'2026-11-06')
+  assert.equal(body.newDate,'2026-11-07')
+  assert.equal(body.submissionVersion,'snapshot-7')
+  assert.equal(body.startTime,'13:15')
+  assert.equal(body.removeKeys.join(','),'S:22')
+  assert.equal(body.addStudentIds.join(','),'9007199254740999')
+  assert.equal(p.data.classDate,'2026-11-07')
+})
+test('the administrator sees only final approval for a corrected lesson', async () => {
+  const {p,calls}=harness({stage:'PENDING_FINAL',initial:false,final:true,lessonCorrection:true})
+  await p.onShow()
+  assert.equal(p.data.canReturnLesson,false)
+  await p.openLessonEdit()
+  assert.equal(calls.some(call=>call.url.endsWith('/lesson-correction/roster')),false)
+  await p.confirmReview()
+  assert.equal(calls.find(call=>call.method==='POST').data.action,'APPROVE')
+})
 test('roster range validation and todos preserve linked identity and role',()=>{const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),{module,require:()=>({request(){}})});const u=module.exports,form={scheduleId:'9',studentId:'101',startLesson:3,endLesson:8,source:'OFFLINE',paymentStatus:'UNPAID',reason:'插班'};assert.equal(u.range(form).studentId,'101');assert.throws(()=>u.range({...form,endLesson:2}),/起止/);assert.throws(()=>u.range({...form,source:'ENROLLED'}),/报名编号/);assert.match(u.todoRoute({scheduleId:'9',classDate:'2026-11-06'},'teacher'),/sign-in-edit/);assert.match(u.todoRoute({scheduleId:'9',classDate:'2026-11-06'},'education'),/sign-review-detail/)})
 test('roster editor selects same-name children by stable ID and removes from a future lecture',async()=>{
  let page;const calls=[];const wx={getStorageSync:()=> 'token',showToast(){},showModal:o=>o.success({confirm:true,content:'5'})}
@@ -127,4 +164,66 @@ test('parent binding lookup settles while the roster page is temporarily hidden'
  p.onShow()
  p.chooseBinding({currentTarget:{dataset:{index:0}}})
  assert.equal(p.data.bindingIndex,0)
+})
+
+test('staff removes a temporary trial from the selected lecture rather than using enrollment removal',async()=>{
+ let page,confirm
+ const calls=[]
+ const wx={getStorageSync:()=> 'token',showModal:o=>{confirm=o.success}}
+ const request=async o=>{calls.push(o);return {data:[]}}
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-roster/attendance-roster.js'),'utf8'),{Page:p=>page=p,require:()=>({request,base:'/miniapp/staff/attendance'}),wx})
+ const p={...page,data:structuredClone(page.data),_active:true,_token:'token',setData(v){Object.assign(this.data,v)}}
+ p.data.form.scheduleId='9'
+ p.data.lessons=[{lessonId:'52',classDate:'2026-12-07'}]
+ p.data.rows=[{guestId:'19',source:'TRIAL',studentName:'试听甲'}]
+ p.removeTrialGuest({currentTarget:{dataset:{index:0}}})
+ confirm({confirm:true})
+ await new Promise(resolve=>setImmediate(resolve))
+ const deleted=calls.find(o=>o.method==='DELETE')
+ assert.equal(deleted.url,'/miniapp/staff/attendance/roster/trial-guests/19?scheduleId=9&lessonId=52')
+ assert.equal(p.data.rows.length,0)
+})
+
+test('teacher opens the booked one-to-one date and sees why other slots cannot be signed', async () => {
+  let definition
+  const routes = []
+  const course = { scheduleId: '70', classMode: '2', courseName: '一对一', year: 2026, timeSlot: '08:00–10:00' }
+  const request = async () => ({ data: {
+    courses: [{ ...course, scheduleId: '71', classMode: '1', courseName: '班课' }, course, { ...course, scheduleId: '72', year: 2027 }],
+    items: [{ ...course, classDate: '2026-11-06', stage: 'UNSUBMITTED' },
+      { ...course, classDate: '2026-11-07', stage: 'BOOKING_PENDING' },
+      { ...course, classDate: '2026-11-08', stage: 'NO_BOOKING' }]
+  } })
+  const module = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),
+    { module, require: () => ({ request }) })
+  const workflow = module.exports
+  vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'), {
+    Page: value => { definition = value },
+    require: id => id.endsWith('/attendance-filters') ? require('../utils/attendance-filters')
+      : id.endsWith('/access') ? { selected: () => 'teacher' } : workflow,
+    wx: { getStorageSync: () => 'token', navigateTo: ({ url }) => routes.push(url) }
+  })
+  const page = { ...definition, data: structuredClone(definition.data), setData(value) { Object.assign(this.data,value) } }
+  await page.onShow()
+  const pick = (field, index) => page.onAttendanceFilter({ currentTarget: { dataset: { field } }, detail: { value: index } })
+  assert.deepEqual(Array.from(page.data.filterOptions.classMode), ['全部课程','班课','一对一'])
+  page.queryCourses()
+  assert.equal(page.data.matchedCourses.length, 3)
+  pick('classMode', 1)
+  page.queryCourses()
+  assert.deepEqual(Array.from(page.data.matchedCourses, row => row.scheduleId), ['71'])
+  pick('classMode', 2)
+  pick('year', 1)
+  page.queryCourses()
+  assert.deepEqual(Array.from(page.data.matchedCourses, row => row.scheduleId), ['70'])
+  page.resetAttendanceFilters()
+  page.queryCourses()
+  assert.equal(page.data.matchedCourses.length, 3)
+  pick('classMode', 2)
+  page.queryCourses()
+  page.chooseCourse({ currentTarget: { dataset: { index: 0 } } })
+  assert.deepEqual(Array.from(page.data.items, item => item.attendanceLabel), ['待签到','待确认报名','待登记学员'])
+  for (const index of [1,2,0]) page.open({ currentTarget: { dataset: { index } } })
+  assert.deepEqual(routes, ['/pages/sign-in-edit/sign-in-edit?scheduleId=70&classDate=2026-11-06'])
 })

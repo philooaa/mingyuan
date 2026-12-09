@@ -17,7 +17,7 @@ Page({
   async loadCourses(){
     const token=wx.getStorageSync('token'),version=this._courseVersion=(this._courseVersion||0)+1
     this._overviewVersion=(this._overviewVersion||0)+1;this.closeSummary();this.setData({overviewLoading:true,overviewReady:false,overviewError:'',dates:[],students:[],shownStudents:[]})
-    if(!s.isStaff()){this.setData({overviewLoading:false,courses:[],overviewError:'仅教务或管理员可查看学生出勤'});return}
+    if(!s.isStaff()){this.setData({overviewLoading:false,courses:[],overviewError:'仅教务或管理员可查看消课管理'});return}
     try{const r=await request({url:'/miniapp/admin/sign/courses',data:{keyword:this.data.courseKeyword,from:this.data.from,to:this.data.to}});if(!this.currentOwner(token)||version!==this._courseVersion)return
       this._courses=overview.courses(r.data); await this.applyCourseFilters();
     }catch(e){if(this.currentOwner(token)&&version===this._courseVersion)this.setData({overviewLoading:false,courses:[],courseIndex:-1,courseId:'',overviewError:e.message||'课程加载失败，请重试'})}
@@ -82,7 +82,7 @@ Page({
   },
   decorate(item) {
     const dateText = String(item.classDate || '').slice(0, 10), done = item.reviewStatus === '1'
-    return { ...item, scheduleId: String(item.scheduleId), rowKey: String(item.scheduleId) + ':' + dateText, dateText,
+    return { ...item, teacherName: item.courseTeacherName || item.teacherName, scheduleId: String(item.scheduleId), rowKey: String(item.scheduleId) + ':' + dateText, dateText,
       course: item.courseClassName || [item.gradeName, item.subjectName, item.classType].filter(Boolean).join(''),
       reviewText: item.stageText || (done ? '已终审 / 历史已确认' : (item.reviewStatus === '2' ? '已退回 · 待更正' : '待教务初审')), reviewClass: done ? 'done' : 'pending',
       room: [item.campusName, item.classroomName].filter(Boolean).join(' · ') }

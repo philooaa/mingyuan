@@ -11,3 +11,4 @@ export const rosterBindParent=(studentId,data)=>request({url:base+'/students/'+s
 export const rosterPendingParents=()=>request({url:base+'/students/pending-parent'})
 export const rosterBindingCandidates=id=>request({url:base+'/students/'+id+'/binding-candidates'})
 export const rosterLinkExisting=(id,existingId)=>request({url:base+'/students/'+id+'/existing/'+existingId,method:'put'})
+export const rosterRemoveTrialGuest=(guestId,scheduleId,lessonId)=>request({url:base+'/roster/trial-guests/'+encodeURIComponent(guestId),method:'delete',params:{scheduleId,lessonId}})

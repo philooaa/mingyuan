@@ -54,7 +54,8 @@
     <view class="student-actions">
       <button wx:if="{{item.membershipId && item.source === 'OFFLINE' && !item.parentId}}" class="secondary" size="mini"
         data-index="{{index}}" bindtap="bindParent" disabled="{{busy}}">绑定家长</button>
-      <button class="secondary" size="mini" data-index="{{index}}" bindtap="remove" disabled="{{busy}}">按讲次移出</button>
+      <button wx:if="{{item.guestId && item.source === 'TRIAL' && lessons[lessonIndex].locked != 1 && lessons[lessonIndex].cancelled != 1}}" class="secondary" size="mini" data-index="{{index}}" bindtap="removeTrialGuest" disabled="{{busy}}">移出本讲</button>
+      <button wx:elif="{{!item.guestId && (item.membershipId || item.enrollmentId)}}" class="secondary" size="mini" data-index="{{index}}" bindtap="remove" disabled="{{busy}}">按讲次移出</button>
     </view>
   </view>
   <view class="panel existing" wx:if="{{lessons.length}}">

@@ -54,6 +54,43 @@ test('home financial figures require permission and failed attendance does not l
   h.p.onUnload()
 })
 
+test('teacher dashboard totals reflect active group classes, all owned courses and visible homework', async () => {
+  const h = harness('index', ['teacher'], [], o => {
+    if (o.url === '/miniapp/teacher/course/schedules') return { data: [
+      { scheduleId: '1', classMode: '1', status: '0', courseClassName: '正常班课' },
+      { scheduleId: '2', classMode: '1', status: '1', courseClassName: '停用班课' },
+      { scheduleId: '3', classMode: '2', status: '0', courseClassName: '一对一' }
+    ] }
+    if (o.url === '/miniapp/teacher/homework/list') return { data: [{ status: '0' }, { status: '1' }, { status: '2' }] }
+    if (o.url === '/miniapp/teacher/course/single/transactions') return { data: [
+      { enrollmentId: '10', enrollmentStatus: '0', canProcess: true },
+      { enrollmentId: '11', enrollmentStatus: '2', canProcess: true, cancelRequestStatus: '1' }
+    ] }
+  })
+  h.p.onLoad(); h.p._visible = true; await h.p.applyLoginRole()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(Array.from(h.p.data.stats, row => row.value), ['1','3','2','1'])
+  assert.deepEqual(Array.from(h.p.data.schedule, row => row.name), ['正常班课'])
+  assert.match(h.p.data.stats[0].route, /classOnly=1/)
+  assert.match(h.p.data.stats[1].route, /tab=courses/)
+  assert.equal(h.calls.find(call => call.url.endsWith('/course/schedules')).data.summary, true)
+  assert.equal(h.calls.some(call => call.url.endsWith('/sign/list')), false)
+  h.p.onUnload()
+})
+
+test('teacher dashboard shows unavailable results as unknown and keeps current workspace private', async () => {
+  const h = harness('index', ['teacher'], [], o => {
+    if (o.url.endsWith('/course/schedules')) return { data: {} }
+    if (o.url.endsWith('/homework/list')) return { data: [] }
+    if (o.url.endsWith('/single/transactions')) return { data: null }
+  })
+  h.p.onLoad(); h.p._visible = true; await h.p.applyLoginRole()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(Array.from(h.p.data.stats, row => row.value), ['—','—','0','—'])
+  assert.match(h.p.data.teacherDataMessage, /加载失败/)
+  h.p.onUnload()
+})
+
 test('top-right role menu switches only assigned workspaces and remembers the choice', async () => {
   const h = harness('index', ['admin', 'education', 'teacher'])
   h.p.onLoad(); h.p._visible = true; await h.p.applyLoginRole()

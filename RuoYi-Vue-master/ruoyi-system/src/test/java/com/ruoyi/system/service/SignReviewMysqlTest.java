@@ -15,6 +15,7 @@ import com.alibaba.fastjson2.JSON;
 import com.ruoyi.common.core.domain.model.MiniAppSignReviewBody;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.system.domain.EduCourseSchedule;
+import com.ruoyi.system.domain.EduClassSignIn;
 import com.ruoyi.system.mapper.*;
 import com.ruoyi.system.service.impl.EduClassSignInServiceImpl;
 import static org.junit.jupiter.api.Assertions.*;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SignReviewMysqlTest {
     final String schema="codex_sign_review_test_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
     JdbcTemplate jdbc; EduClassSignInServiceImpl service; EduTeacherSalaryRecordMapper salary;
+    com.ruoyi.system.shop.ShopRepository repo;
     @BeforeAll void setup() throws Exception {
         try(var c=DriverManager.getConnection("jdbc:mysql://127.0.0.1:3306/","root","")){c.createStatement().execute("CREATE DATABASE "+schema+" CHARACTER SET utf8mb4");}
         var ds=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/"+schema+"?serverTimezone=Asia/Shanghai","root","");jdbc=new JdbcTemplate(ds);
@@ -39,13 +41,16 @@ class SignReviewMysqlTest {
         salary=new SqlSessionTemplate(factory.getObject()).getMapper(EduTeacherSalaryRecordMapper.class);
         service=new EduClassSignInServiceImpl();inject("signInMapper",new SqlSessionTemplate(factory.getObject()).getMapper(EduClassSignInMapper.class));
         inject("scheduleMapper",Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{EduCourseScheduleMapper.class},(p,m,a)->{
-            if(!m.getName().equals("lockSchedule"))throw new AssertionError(m.getName());jdbc.queryForObject("SELECT schedule_id FROM edu_course_schedule WHERE schedule_id=? FOR UPDATE",Long.class,a[0]);var s=new EduCourseSchedule();s.setScheduleId(1L);s.setTeacherId(jdbc.queryForObject("SELECT teacher_id FROM edu_course_schedule WHERE schedule_id=1",Long.class));s.setDelFlag("0");s.setStatus("0");return s;
+            if(!m.getName().equals("lockSchedule"))throw new AssertionError(m.getName());jdbc.queryForObject("SELECT schedule_id FROM edu_course_schedule WHERE schedule_id=? FOR UPDATE",Long.class,a[0]);var s=new EduCourseSchedule();s.setScheduleId(1L);s.setTeacherId(jdbc.queryForObject("SELECT teacher_id FROM edu_course_schedule WHERE schedule_id=1",Long.class));s.setDelFlag("0");s.setStatus("0");
+            s.setClassMode(jdbc.queryForObject("SELECT class_mode FROM edu_course_schedule WHERE schedule_id=1",String.class));
+            return s;
         }));
         inject("classLeaves",new ClassLeaveService(){@Override public Set<Long> approved(Long id,String date){return Set.of();}});
-        inject("singleDb",new com.ruoyi.system.shop.ShopRepository(ds));
-        jdbc.execute("CREATE TABLE edu_attendance_lesson(lesson_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE,teacher_id BIGINT,start_time TIME,end_time TIME,locked TINYINT,course_name VARCHAR(200),lesson_no INT,course_year INT,term_name VARCHAR(64))");
-        jdbc.execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE,lesson_completed_time DATETIME,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(30),del_flag CHAR(1) DEFAULT '0')");
-        jdbc.execute("CREATE TABLE edu_student(student_id BIGINT PRIMARY KEY,parent_id BIGINT,student_name VARCHAR(30))");
+        repo=new com.ruoyi.system.shop.ShopRepository(ds);
+        inject("singleDb",repo);
+        jdbc.execute("CREATE TABLE edu_attendance_lesson(lesson_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,original_date DATE,class_date DATE,cancelled TINYINT DEFAULT 0,roster_snapshot LONGTEXT,teacher_id BIGINT,start_time TIME,end_time TIME,locked TINYINT,course_name VARCHAR(200),lesson_no INT,course_year INT,term_name VARCHAR(64))");
+        jdbc.execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE,lesson_completed_time DATETIME,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(30),enrollment_status VARCHAR(20) DEFAULT '1',settlement_method CHAR(1),lesson_account_id BIGINT,lesson_credits DECIMAL(8,2),lesson_completed_by BIGINT,update_by VARCHAR(64),update_time DATETIME,del_flag CHAR(1) DEFAULT '0')");
+        jdbc.execute("CREATE TABLE edu_student(student_id BIGINT PRIMARY KEY,parent_id BIGINT,student_name VARCHAR(30),del_flag CHAR(1) DEFAULT '0')");
         jdbc.execute("CREATE TABLE sys_user(user_id BIGINT PRIMARY KEY,user_name VARCHAR(30),nick_name VARCHAR(30),phonenumber VARCHAR(11),status CHAR(1) DEFAULT '0',del_flag CHAR(1) DEFAULT '0')");
         jdbc.update("INSERT INTO sys_user(user_id,user_name,nick_name,phonenumber) VALUES(10,'教师真名','教师昵称',NULL),(30,'家长','家长昵称','11111111111')");
         jdbc.update("INSERT INTO sys_user(user_id,user_name) VALUES(1,'admin'),(20,'education'),(21,'education2'),(40,'business'),(50,'disabled')");
@@ -55,9 +60,121 @@ class SignReviewMysqlTest {
         jdbc.update("INSERT INTO sys_user_role VALUES(20,1),(21,1),(40,2),(50,2),(10,3),(30,4)");
         jdbc.update("UPDATE sys_user SET status='1' WHERE user_id=50");
         jdbc.execute("CREATE TABLE edu_teacher_salary_record(record_id BIGINT PRIMARY KEY,teacher_id BIGINT,salary_month VARCHAR(7),confirm_status CHAR(1),del_flag CHAR(1))");
+        jdbc.execute("CREATE TABLE edu_attendance_makeup_session(schedule_id BIGINT PRIMARY KEY)");
+        jdbc.execute("CREATE TABLE edu_attendance_makeup(plan_id BIGINT PRIMARY KEY,source_lesson_id BIGINT,target_lesson_id BIGINT,cancelled TINYINT)");
+        jdbc.execute("CREATE TABLE edu_tuition_refund(refund_id BIGINT PRIMARY KEY, active_class_sign_in_id BIGINT)");
+        jdbc.execute("CREATE TABLE edu_class_leave_request(leave_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE)");
+        jdbc.execute("CREATE TABLE edu_schedule_adjustment(adjustment_id BIGINT AUTO_INCREMENT PRIMARY KEY,schedule_id BIGINT,original_date DATE,adjusted_date DATE,term_name VARCHAR(64),period_name VARCHAR(64),reason VARCHAR(100),create_by VARCHAR(64),update_by VARCHAR(64),update_time DATETIME)");
+        jdbc.execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,remaining_credits DECIMAL(8,2),reserved_credits DECIMAL(8,2),consumed_credits DECIMAL(8,2),update_by VARCHAR(64),update_time DATETIME)");
+        jdbc.execute("CREATE TABLE edu_lesson_credit_event(event_id BIGINT AUTO_INCREMENT PRIMARY KEY,account_id BIGINT,enrollment_id BIGINT,action VARCHAR(20),quantity DECIMAL(8,2),remaining_after DECIMAL(8,2),reserved_after DECIMAL(8,2),consumed_after DECIMAL(8,2),request_key VARCHAR(100) UNIQUE,reason VARCHAR(255),actor_id BIGINT,actor_name VARCHAR(64),create_time DATETIME)");
     }
     void inject(String name,Object value)throws Exception{var f=EduClassSignInServiceImpl.class.getDeclaredField(name);f.setAccessible(true);f.set(service,value);}
     @BeforeEach void rows(){jdbc.update("UPDATE sys_role SET status='0'");jdbc.update("DELETE FROM sys_user_role WHERE user_id=40 AND role_id=1");jdbc.update("DELETE FROM edu_attendance_lesson");jdbc.update("DELETE FROM edu_enrollment");jdbc.update("DELETE FROM edu_teacher_salary_record");jdbc.update("DELETE FROM edu_class_sign_in");for(int i=1;i<=5;i++)jdbc.update("INSERT INTO edu_class_sign_in(schedule_id,class_date,student_name,source_type,sign_status,review_status,create_by,create_time,del_flag) VALUES(1,'2026-10-19',?,'1',?,'0','teacher-test',NOW(),'0')","学员"+i,""+i);}
+    @Test void lessonHeaderUsesSelectedOccurrenceEvenWithoutStudentRows() {
+        jdbc.update("INSERT INTO edu_attendance_lesson(lesson_id,schedule_id,class_date,teacher_id,start_time,end_time,locked,course_name,lesson_no,course_year,term_name) VALUES(930,1,'2026-10-22',10,'13:15','15:15',0,'变更后的课次名称',7,2026,'秋季')");
+        ScheduleCrudTest.principal(20L,"education");
+        var result=service.selectDetail(1L,"2026-10-22");
+        assertTrue(((List<?>)result.get("details")).isEmpty());
+        var header=(EduClassSignIn)result.get("lessonHeader");
+        assertNotNull(header);
+        assertEquals("变更后的课次名称",header.getCourseClassName());
+        assertEquals(7,header.getLessonNo().intValue());
+        assertEquals("13:15-15:15",header.getTimeSlot());
+        assertEquals("2026-10-22",result.get("classDate"));
+    }
+    @Test void overviewReviewListAndHeaderUseTheSameCourseTeacher() {
+        jdbc.update("INSERT INTO edu_attendance_lesson(lesson_id,schedule_id,class_date,teacher_id,locked,course_name,lesson_no) VALUES(931,1,'2026-10-19',20,1,'测试班',5)");
+        ScheduleCrudTest.principal(20L,"education");
+        assertEquals("教师真名",service.attendanceCourses("教师真名").get(0).get("teacherName"));
+        var reviewRow=service.selectReviewList("2026-10-19").get(0);
+        assertEquals("教师真名",reviewRow.getCourseTeacherName());
+        assertEquals("education",reviewRow.getTeacherName());
+        var header=(EduClassSignIn)detail().get("lessonHeader");
+        assertEquals("教师真名",header.getTeacherName());
+        assertEquals(5,header.getLessonNo().intValue());
+    }
+    <T> T tx(java.util.function.Supplier<T> work) { return repo.transactions().execute(status -> work.get()); }
+
+    @Test void classCorrectionMovesTheLessonAndWaitsForTeacherBeforeReview() throws Exception {
+        String date="2026-10-19", moved="2026-10-20";
+        jdbc.update("UPDATE edu_course_schedule SET class_pattern='DAILY',start_date=?,end_date=?,start_time='10:00',end_time='12:00' WHERE schedule_id=1",date,date);
+        jdbc.update("INSERT INTO edu_student(student_id,student_name) VALUES(161,'原学员'),(162,'加入学员')");
+        jdbc.update("INSERT INTO edu_attendance_lesson(lesson_id,schedule_id,original_date,class_date,teacher_id,start_time,end_time,locked,roster_snapshot,lesson_no) VALUES(170,1,?,?,10,'10:00','12:00',1,?,1)",
+                date,date,"[{\"studentId\":\"161\",\"studentName\":\"原学员\",\"source\":\"OFFLINE\"}]");
+        var roster = new AttendanceLessonRosterService(repo);
+        inject("rosterService",roster);
+        var availability = new ScheduleAvailabilityService();
+        LessonCreditMysqlTest.inject(availability,"db",repo);
+        inject("availability",availability);
+        try {
+            approve(20,"education"); approve(40,"business_admin");
+            var request=new IEduClassSignInService.LessonCorrection(1L,date,(String)detail().get("submissionVersion"),
+                    "核对上课时间和学员",moved,"13:15","15:15",List.of("S:161"),List.of(162L));
+            assertThrows(ServiceException.class,()->tx(()->service.returnForLessonCorrection(request)));
+            ScheduleCrudTest.principal(20L,"education");
+            jdbc.update("INSERT INTO edu_teacher_salary_record VALUES(170,10,'2026-10','1','0')");
+            assertTrue(assertThrows(ServiceException.class,()->tx(()->service.returnForLessonCorrection(request))).getMessage().contains("课酬"));
+            jdbc.update("DELETE FROM edu_teacher_salary_record WHERE record_id=170");
+            assertEquals(moved,tx(()->service.returnForLessonCorrection(request)).get("classDate"));
+            var returned=service.selectDetail(1L,moved);
+            assertEquals(true,returned.get("lessonCorrectionPending"));
+            assertEquals(false,returned.get("canCorrect"));
+            assertEquals(162L,Long.parseLong(roster.roster(1L,170).get(0).get("studentId").toString()));
+            assertEquals("13:15-15:15",((EduClassSignIn)returned.get("lessonHeader")).getTimeSlot());
+            assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM edu_class_sign_in WHERE class_date=?",Integer.class,date));
+            assertEquals(0,salary.selectMonthlySessions("2026-10").size());
+            assertThrows(ServiceException.class,()->tx(()->service.returnForLessonCorrection(request)));
+        } finally {
+            inject("rosterService",null);
+            jdbc.update("DELETE FROM edu_schedule_adjustment");
+            jdbc.update("DELETE FROM edu_student WHERE student_id IN (161,162)");
+            jdbc.update("UPDATE edu_course_schedule SET class_pattern=NULL,start_date=NULL,end_date=NULL,start_time=NULL,end_time=NULL WHERE schedule_id=1");
+        }
+    }
+
+    @Test void completedCreditIsRefundedOnlyAtCorrectedFinalApprovalAndCanBeRestored() throws Exception {
+        String date="2026-10-19";
+        jdbc.update("UPDATE edu_course_schedule SET class_mode='2',start_time='10:00',end_time='12:00' WHERE schedule_id=1");
+        jdbc.update("DELETE FROM edu_class_sign_in");
+        jdbc.update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_name,class_date,parent_id,settlement_method,lesson_account_id,lesson_credits,lesson_completed_time,enrollment_status) VALUES(170,1,'已消课学生',?,30,'P',171,2,NOW(),'报名成功')",date);
+        jdbc.update("INSERT INTO edu_student_lesson_account VALUES(171,30,3,0,2,NULL,NULL)");
+        jdbc.update("INSERT INTO edu_lesson_credit_event(account_id,enrollment_id,action,quantity,request_key) VALUES(171,170,'CONSUME',2,'CONSUME:170')");
+        jdbc.update("INSERT INTO edu_class_sign_in(schedule_id,class_date,enrollment_id,student_name,sign_status,review_status,review_stage) VALUES(1,?,170,'已消课学生','1','1','FINAL')",date);
+        inject("rosterService",new AttendanceLessonRosterService(repo));
+        var credits = new LessonCreditService();
+        LessonCreditMysqlTest.inject(credits,"db",repo);
+        inject("lessonCredits",credits);
+        try {
+            for (String status : List.of("6","1")) {
+                ScheduleCrudTest.principal(20L,"education");
+                var request=new IEduClassSignInService.LessonCorrection(1L,date,(String)detail().get("submissionVersion"),
+                        "核对已消课点名",date,"10:00","12:00",List.of(),List.of());
+                tx(()->service.returnForLessonCorrection(request));
+                assertEquals("6".equals(status)?3:5,jdbc.queryForObject("SELECT remaining_credits FROM edu_student_lesson_account WHERE account_id=171",Integer.class));
+                ScheduleCrudTest.principal(10L,"teacher");
+                var submit=new com.ruoyi.common.core.domain.model.MiniAppSignSubmitBody();
+                submit.setScheduleId(1L); submit.setClassDate(date);
+                submit.setReviewVersion(((Number)review().get("reviewVersion")).longValue());
+                var row=new com.ruoyi.common.core.domain.model.MiniAppSignSubmitBody.Detail();
+                row.setEnrollmentId(170L); row.setStudentName("已消课学生"); row.setSourceType("1"); row.setSignStatus(status);
+                submit.setDetails(List.of(row));
+                tx(()->service.submitSignIn(submit,"teacher"));
+                assertThrows(ServiceException.class,()->tx(()->approve(1,"admin")));
+                tx(()->approve(20,"education"));
+                assertEquals("6".equals(status)?3:5,jdbc.queryForObject("SELECT remaining_credits FROM edu_student_lesson_account WHERE account_id=171",Integer.class));
+                tx(()->approve(40,"business_admin"));
+                assertEquals("6".equals(status)?5:3,jdbc.queryForObject("SELECT remaining_credits FROM edu_student_lesson_account WHERE account_id=171",Integer.class));
+                assertEquals("1".equals(status),jdbc.queryForObject("SELECT lesson_completed_time IS NOT NULL FROM edu_enrollment WHERE enrollment_id=170",Boolean.class));
+            }
+            assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM edu_lesson_credit_event WHERE enrollment_id=170",Integer.class));
+        } finally {
+            inject("rosterService",null);
+            jdbc.update("DELETE FROM edu_lesson_credit_event");
+            jdbc.update("DELETE FROM edu_student_lesson_account");
+            jdbc.update("UPDATE edu_course_schedule SET class_mode='1',start_time=NULL,end_time=NULL WHERE schedule_id=1");
+        }
+    }
+
     Map<String,Object> detail(){return service.selectDetail(1L,"2026-10-19");}
     Map<String,Object> change(String action,String reason,Long signId,String status) {
         var values=new LinkedHashMap<String,Object>(); values.put("scheduleId",1); values.put("classDate","2026-10-19");
@@ -168,7 +285,7 @@ class SignReviewMysqlTest {
         assertThrows(ServiceException.class,()->change("correct","错误状态",jdbc.queryForObject("SELECT MIN(sign_in_id) FROM edu_class_sign_in",Long.class),"9"));
     }
     @Test void transferredStudentRetainsIdentityAndCombinedAttendanceHistory() {
-        jdbc.update("DELETE FROM edu_student");jdbc.update("INSERT INTO edu_student VALUES(1,30,'换课学生')");
+        jdbc.update("DELETE FROM edu_student");jdbc.update("INSERT INTO edu_student(student_id,parent_id,student_name) VALUES(1,30,'换课学生')");
         jdbc.update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,parent_id,student_name) VALUES(100,2,1,30,'换课学生')");
         jdbc.update("UPDATE edu_class_sign_in SET enrollment_id=100 WHERE student_name='学员1'");
         var overview=service.attendanceOverview(1L,null,null);
@@ -231,7 +348,7 @@ class SignReviewMysqlTest {
         assertThrows(ServiceException.class,()->service.correct(b,20L,"教务甲"));
     }
     @Test void educationOverviewKeepsMainStatisticsAndIncludesExplicitAbsence() {
-        jdbc.update("DELETE FROM edu_student");jdbc.update("INSERT INTO edu_student VALUES(1,30,'当前孩子姓名')");
+        jdbc.update("DELETE FROM edu_student");jdbc.update("INSERT INTO edu_student(student_id,parent_id,student_name) VALUES(1,30,'当前孩子姓名')");
         jdbc.update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,parent_id,student_name) VALUES(100,1,1,30,'报名快照姓名')");
         jdbc.update("UPDATE edu_class_sign_in SET enrollment_id=100,sign_status='6' WHERE student_name='学员1'");
         approve(20,"education");approve(40,"business_admin");

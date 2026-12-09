@@ -8,11 +8,18 @@ import com.ruoyi.system.shop.ShopRepository;
 import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Stable scheduled occurrences and effective membership, independent of tuition accounting. */
 @Service
 public class AttendanceLessonRosterService {
+    private static final List<String> SINGLE_CONFIRMED_STATUSES = List.of("1","已确认","报名成功");
+    public static final String SINGLE_CONFIRMED_SQL = "('"+String.join("','",SINGLE_CONFIRMED_STATUSES)+"')";
+
+    public static boolean confirmedSingleBooking(String status) {
+        return status!=null && SINGLE_CONFIRMED_STATUSES.contains(status);
+    }
     private final ShopRepository db;
     public AttendanceLessonRosterService(ShopRepository db) { this.db=db; }
     private static long id(Object value) { return Long.parseLong(String.valueOf(value)); }
@@ -47,7 +54,7 @@ public class AttendanceLessonRosterService {
         if("2".equals(text(c.get("classMode"))))return List.of();
         if(!db.rows("SELECT schedule_id FROM edu_attendance_makeup_session WHERE schedule_id=?",schedule).isEmpty())return lessonRows(schedule);
         var originals=ScheduleCalendar.dates(c,List.of());
-        var adjustments=db.rows("SELECT a.original_date,a.adjusted_date FROM edu_schedule_adjustment a WHERE a.schedule_id=? OR (a.schedule_id=0 AND a.term_name=? AND a.period_name=? AND NOT EXISTS(SELECT 1 FROM edu_schedule_adjustment x WHERE x.schedule_id=? AND x.original_date=a.original_date)) ORDER BY a.original_date",schedule,c.get("termName"),c.get("periodName"),schedule);
+        var adjustments=courseAdjustments(c);
         var moved=new HashMap<LocalDate,LocalDate>();
         for(var a:adjustments){LocalDate original=ScheduleCalendar.date(a.get("originalDate"));require(original!=null&&!moved.containsKey(original),"调课日期冲突，请先完善排课");moved.put(original,ScheduleCalendar.date(a.get("adjustedDate")));}
         var existing=db.rows("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? ORDER BY lesson_no",schedule);
@@ -80,6 +87,13 @@ public class AttendanceLessonRosterService {
             db.jdbc().update("UPDATE edu_attendance_lesson SET locked=1,roster_snapshot=? WHERE lesson_id=? AND locked=0",JSON.toJSONString(snapshot),legacy.get("lessonId"));
         }
         return lessonRows(schedule);
+    }
+    private List<Map<String,Object>> courseAdjustments(Map<String,Object> course) {
+        Object schedule = course.get("scheduleId");
+        return db.rows("SELECT a.original_date,a.adjusted_date FROM edu_schedule_adjustment a WHERE a.schedule_id=? "
+                + "OR (a.schedule_id=0 AND a.term_name=? AND a.period_name=? AND NOT EXISTS(SELECT 1 FROM edu_schedule_adjustment x "
+                + "WHERE x.schedule_id=? AND x.original_date=a.original_date)) ORDER BY a.original_date",
+                schedule,course.get("termName"),course.get("periodName"),schedule);
     }
     private List<Map<String,Object>> lessonRows(long schedule) {
         return db.rows("SELECT lesson_id,schedule_id,lesson_no,DATE_FORMAT(original_date,'%Y-%m-%d') original_date,DATE_FORMAT(class_date,'%Y-%m-%d') class_date,course_year year,term_name,teacher_id,course_name,TIME_FORMAT(start_time,'%H:%i') start_time,TIME_FORMAT(end_time,'%H:%i') end_time,cancelled,locked FROM edu_attendance_lesson WHERE schedule_id=? ORDER BY lesson_no",schedule);
@@ -117,6 +131,75 @@ public class AttendanceLessonRosterService {
         var r=roles();var lesson=forDate(schedule,date);require(r.contains("admin")||(r.contains("teacher")&&Objects.equals(text(lesson.get("teacherId")),text(SecurityUtils.getUserId()))),"只能查看自己课程名单");
         return rosterFor(lesson);
     }
+    public Map<String,Object> correctionLesson(long schedule, String date) {
+        var course = course(schedule);
+        if ("2".equals(text(course.get("classMode")))) {
+            var existing = db.rows("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? AND cancelled=0 FOR UPDATE",schedule,date);
+            if (!existing.isEmpty()) return existing.get(0);
+            // One-to-one's dated booking is authoritative; materialize only this corrected occurrence.
+            require(!singleCorrectionRoster(schedule,date).isEmpty(),"该讲没有已确认的一对一报名");
+            var fields = new LinkedHashMap<String,Object>();
+            fields.put("schedule_id",schedule);
+            fields.put("original_date",date);
+            fields.put("class_date",date);
+            fields.put("lesson_no",db.jdbc().queryForObject("SELECT COALESCE(MAX(lesson_no),0)+1 FROM edu_attendance_lesson WHERE schedule_id=?",Integer.class,schedule));
+            fields.put("teacher_id",course.get("teacherId"));
+            fields.put("course_year",course.get("courseYear"));
+            fields.put("term_name",course.get("termName"));
+            fields.put("course_name",course.get("courseClassName"));
+            fields.put("start_time",course.get("startTime"));
+            fields.put("end_time",course.get("endTime"));
+            fields.put("locked",1);
+            fields.put("roster_snapshot",JSON.toJSONString(singleCorrectionRoster(schedule,date)));
+            return db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",db.insert("edu_attendance_lesson",fields));
+        }
+        var lesson = forDate(schedule,date);
+        requireOrdinaryRoster(schedule);
+        return lesson;
+    }
+
+    private List<Map<String,Object>> singleCorrectionRoster(long schedule,String date) {
+        return db.rows("SELECT enrollment_id,student_id,student_name,'ENROLLED' source FROM edu_enrollment "
+                + "WHERE schedule_id=? AND class_date=? AND enrollment_status IN "+SINGLE_CONFIRMED_SQL+" AND del_flag='0' ORDER BY enrollment_id",schedule,date);
+    }
+
+    @Transactional
+    public Map<String,Object> correctionStudents(long schedule, String date) {
+        require(roles().contains("education"),"只有教务可以更正课次");
+        boolean single = "2".equals(text(course(schedule).get("classMode")));
+        var roster = single ? singleCorrectionRoster(schedule,date) : rosterFor(correctionLesson(schedule,date));
+        return Map.of("editableRoster",!single,"students",roster.stream().map(row ->
+                Map.<String,Object>of("key",correctionKey(row),"studentName",text(row.get("studentName")))).toList());
+    }
+
+    /** Only the review workflow may replace a single frozen roster. */
+    public List<Map<String,Object>> correctedRoster(Map<String,Object> lesson, List<String> removals, List<Long> additions) {
+        var original = rosterFor(lesson);
+        var remove = new HashSet<>(removals == null ? List.<String>of() : removals);
+        var result = new ArrayList<Map<String,Object>>();
+        for (var row : original) {
+            if (!remove.remove(correctionKey(row))) result.add(row);
+        }
+        require(remove.isEmpty(), "名单已变化，请重新加载");
+        var seen = new HashSet<String>();
+        for (var row : result) seen.add(correctionKey(row));
+        for (Long student : additions == null ? List.<Long>of() : additions) {
+            require(student != null && student > 0 && seen.add("S:"+student), "请选择未在本讲名单中的学员");
+            var row = db.one("SELECT student_id,student_name,parent_id FROM edu_student WHERE student_id=? AND del_flag='0' FOR UPDATE",student);
+            row.put("source","OFFLINE");
+            row.put("paymentStatus","UNKNOWN");
+            result.add(row);
+        }
+        require(!result.isEmpty(), "更正后的名单至少保留一名学员");
+        return result;
+    }
+
+    public static String correctionKey(Map<String,Object> row) {
+        if (row.get("studentId") != null) return "S:"+row.get("studentId");
+        if (row.get("enrollmentId") != null) return "E:"+row.get("enrollmentId");
+        return "N:"+row.get("studentName");
+    }
+
     public record GuestRequest(Long scheduleId,String classDate,Long studentId,String studentName,String source,Long sourceLessonId) {}
 
     private Map<String,Object> guestLesson(long schedule,String date,boolean editable) {
@@ -194,6 +277,13 @@ public class AttendanceLessonRosterService {
         if(row.get("sourceLessonId")!=null){var origin=db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",row.get("sourceLessonId"));sync(id(origin.get("scheduleId")));guestMutable(db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=? FOR UPDATE",row.get("sourceLessonId")));}
         db.jdbc().update("DELETE FROM edu_attendance_lesson_guest WHERE guest_id=?",guest);
     }
+    @Transactional public void removeTrialGuest(long schedule,long lessonId,long guestId) {
+        staff();
+        var target=lesson(schedule,lessonId);
+        guestMutable(target);
+        require(db.jdbc().update("DELETE FROM edu_attendance_lesson_guest WHERE guest_id=? AND lesson_id=? AND source='TRIAL'",
+            guestId,lessonId)==1,"该试听学员已移出或不属于本讲");
+    }
     @Transactional public List<Map<String,Object>> guestOutgoing(long schedule,String date) {
         var lesson=guestLesson(schedule,date,false);
         return db.rows("SELECT st.student_name,c.course_class_name course_name,l.lesson_no,l.class_date FROM edu_attendance_lesson_guest g "
@@ -260,37 +350,82 @@ public class AttendanceLessonRosterService {
                 + "AND u.status='0' AND u.del_flag='0' ORDER BY st.student_id", studentId);
     }
 
-    @Transactional
+    private List<Long> studentAttendanceSchedules(long studentId) {
+        return db.rows("SELECT schedule_id FROM edu_attendance_membership WHERE student_id=? "
+                + "UNION SELECT l.schedule_id FROM edu_attendance_lesson_guest g "
+                + "JOIN edu_attendance_lesson l ON l.lesson_id IN (g.lesson_id,g.source_lesson_id) WHERE g.student_id=? "
+                + "UNION SELECT schedule_id FROM edu_class_sign_in WHERE student_id=? AND del_flag='0' "
+                + "ORDER BY schedule_id", studentId, studentId, studentId).stream().map(row -> id(row.get("scheduleId"))).toList();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void linkExistingStudent(long studentId, long existingId) {
         staff();
-        var pending = db.one("SELECT parent_id FROM edu_student WHERE student_id=? AND del_flag='0' FOR UPDATE", studentId);
+        // Use the same course locks as roster edits and roll-call submission.
+        var schedules = studentAttendanceSchedules(studentId);
+        for (long schedule : schedules) {
+            db.one("SELECT schedule_id FROM edu_course_schedule WHERE schedule_id=? FOR UPDATE", schedule);
+        }
+        db.rows("SELECT student_id FROM edu_student WHERE student_id IN (?,?) ORDER BY student_id FOR UPDATE", studentId, existingId);
+        require(schedules.containsAll(studentAttendanceSchedules(studentId)), "学员名单刚刚更新，请刷新后重试");
+        var pending = db.one("SELECT parent_id FROM edu_student WHERE student_id=? AND del_flag='0'", studentId);
         require(pending.get("parentId")==null, "该学员已关联");
         require(bindingCandidates(studentId).stream().anyMatch(row -> id(row.get("studentId"))==existingId),
                 "请选择有效的同名学生档案");
         var memberships = db.rows("SELECT * FROM edu_attendance_membership WHERE student_id=? FOR UPDATE", studentId);
-        var guests=db.rows("SELECT g.* FROM edu_attendance_lesson_guest g WHERE g.student_id=? FOR UPDATE",studentId);
-        require(!memberships.isEmpty()||!guests.isEmpty(), "没有可关联的补录名单");
-        for(var guest:guests){
-            var l=db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",guest.get("lessonId"));guestMutable(l);
-            require(rosterFor(l).stream().noneMatch(row->String.valueOf(existingId).equals(text(row.get("studentId")))),"已有档案在该讲次存在名单，请先核对");
+        var guests = db.rows("SELECT * FROM edu_attendance_lesson_guest WHERE student_id=? FOR UPDATE", studentId);
+        require(!memberships.isEmpty() || !guests.isEmpty(), "没有可关联的补录名单");
+        var conflicts = db.rows("SELECT DATE_FORMAT(src.class_date,'%Y-%m-%d') class_date "
+                + "FROM edu_class_sign_in src JOIN edu_class_sign_in dst "
+                + "ON dst.schedule_id=src.schedule_id AND dst.class_date=src.class_date AND dst.del_flag='0' "
+                + "LEFT JOIN edu_enrollment e ON e.enrollment_id=dst.enrollment_id "
+                + "WHERE src.student_id=? AND src.del_flag='0' AND COALESCE(dst.student_id,e.student_id)=? "
+                + "ORDER BY src.class_date LIMIT 1", studentId, existingId);
+        if (!conflicts.isEmpty()) {
+            throw new ServiceException("两个档案在 " + conflicts.get(0).get("classDate") + " 的同一课次均有点名，请先核对该课次");
         }
-        require(db.rows("SELECT sign_in_id FROM edu_class_sign_in WHERE student_id=? AND del_flag='0'", studentId).isEmpty(),
-                "该学员已有点名记录，需要先核对历史出勤，暂不能合并档案");
+        for (var guest : guests) {
+            var lesson = db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?", guest.get("lessonId"));
+            require(!hasStudent(rosterFor(lesson), existingId)
+                    && db.rows("SELECT guest_id FROM edu_attendance_lesson_guest WHERE student_id=? "
+                    + "AND (lesson_id=? OR source_lesson_id=?)", existingId, guest.get("lessonId"), guest.get("sourceLessonId")).isEmpty(),
+                    "已有档案在该讲次存在临时名单或调课，请先核对");
+        }
         for (var membership : memberships) {
             long schedule = id(membership.get("scheduleId"));
             require(db.rows("SELECT membership_id FROM edu_attendance_membership WHERE schedule_id=? AND student_id=?", schedule, existingId).isEmpty()
-                    && db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND student_id=? AND del_flag='0'", schedule, existingId).isEmpty(),
+                    && db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND student_id=? AND del_flag='0'", schedule, existingId).isEmpty()
+                    && db.rows("SELECT g.guest_id FROM edu_attendance_lesson_guest g JOIN edu_attendance_lesson l ON l.lesson_id=g.lesson_id "
+                            + "WHERE l.schedule_id=? AND g.student_id=? AND l.lesson_no>=? AND (? IS NULL OR l.lesson_no<=?)",
+                            schedule, existingId, membership.get("startLesson"), membership.get("endLesson"), membership.get("endLesson")).isEmpty(),
                     "已有档案在同一班级存在名单或报名，请先核对");
-            require(db.rows("SELECT lesson_id FROM edu_attendance_lesson WHERE schedule_id=? AND locked=1 "
-                    + "AND lesson_no>=? AND (? IS NULL OR lesson_no<=?)", schedule, membership.get("startLesson"),
-                    membership.get("endLesson"), membership.get("endLesson")).isEmpty(), "补录范围包含已锁定课次，暂不能合并档案");
             long memberId = id(membership.get("membershipId"));
             db.jdbc().update("UPDATE edu_attendance_membership SET student_id=?,operator_id=?,update_time=NOW() WHERE membership_id=?",
                     existingId, SecurityUtils.getUserId(), memberId);
             audit(memberId,"LINK",membership,db.one("SELECT * FROM edu_attendance_membership WHERE membership_id=?",memberId),"关联已有学生档案");
         }
-        db.jdbc().update("UPDATE edu_attendance_lesson_guest SET student_id=? WHERE student_id=?",existingId,studentId);
-        db.jdbc().update("UPDATE edu_student SET del_flag='2',update_by=? WHERE student_id=?",SecurityUtils.getUsername(),studentId);
+        for (long schedule : schedules) {
+            for (var lesson : db.rows("SELECT lesson_id,roster_snapshot FROM edu_attendance_lesson "
+                    + "WHERE schedule_id=? AND roster_snapshot IS NOT NULL FOR UPDATE", schedule)) {
+                var snapshot = rosterFor(lesson);
+                if (!hasStudent(snapshot, studentId)) continue;
+                require(!hasStudent(snapshot, existingId), "同一课次的历史名单包含两个档案，请先核对");
+                // Keep the frozen roster as submitted, changing only its student identity.
+                for (var row : snapshot) {
+                    if (String.valueOf(studentId).equals(text(row.get("studentId")))) row.put("studentId", String.valueOf(existingId));
+                }
+                db.jdbc().update("UPDATE edu_attendance_lesson SET roster_snapshot=? WHERE lesson_id=?",
+                        JSON.toJSONString(snapshot), lesson.get("lessonId"));
+            }
+        }
+        db.jdbc().update("UPDATE edu_class_sign_in SET student_id=? WHERE student_id=? AND del_flag='0'", existingId, studentId);
+        db.jdbc().update("UPDATE edu_attendance_makeup SET student_id=? WHERE student_id=?", existingId, studentId);
+        db.jdbc().update("UPDATE edu_attendance_lesson_guest SET student_id=? WHERE student_id=?", existingId, studentId);
+        db.jdbc().update("UPDATE edu_student SET del_flag='2',update_by=? WHERE student_id=?", SecurityUtils.getUsername(), studentId);
+    }
+
+    private boolean hasStudent(List<Map<String,Object>> roster, long studentId) {
+        return roster.stream().anyMatch(row -> String.valueOf(studentId).equals(text(row.get("studentId"))));
     }
 
     @Transactional
@@ -485,20 +620,50 @@ public class AttendanceLessonRosterService {
         // Existing sheets, including pre-migration dates and single lessons, remain actionable.
         String teacherFilter="teacher".equals(role)?" AND COALESCE(l.teacher_id,c.teacher_id)=?":"";
         var historical=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(r.class_date,'%Y-%m-%d') class_date,l.lesson_no,l.course_year year,l.term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.del_flag='0'"+teacherFilter,"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
-        // A one-to-one reservation keeps its established booking/credit behavior and still gets a local reminder.
-        var bookings=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(e.class_date,'%Y-%m-%d') class_date,c.course_class_name course_name,TIME_FORMAT(c.start_time,'%H:%i') start_time,TIME_FORMAT(c.end_time,'%H:%i') end_time,c.status schedule_status,c.teacher_id FROM edu_enrollment e JOIN edu_course_schedule c ON c.schedule_id=e.schedule_id WHERE c.del_flag='0' AND c.status='0' AND c.class_mode='2' AND e.del_flag='0' AND e.enrollment_status='1' AND e.class_date IS NOT NULL"+("teacher".equals(role)?" AND c.teacher_id=?":""),"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
-        historical.addAll(bookings);
-        var keys=new HashSet<String>();for(var l:candidates)keys.add(l.get("scheduleId")+":"+l.get("classDate"));
-        for(var l:historical)if(keys.add(l.get("scheduleId")+":"+l.get("classDate")))candidates.add(l);
+        var bookings = db.rows("SELECT c.schedule_id,DATE_FORMAT(e.class_date,'%Y-%m-%d') class_date,"
+                + "c.course_class_name course_name,TIME_FORMAT(c.start_time,'%H:%i') start_time,"
+                + "TIME_FORMAT(c.end_time,'%H:%i') end_time,c.status schedule_status,c.teacher_id,"
+                + "COUNT(CASE WHEN e.enrollment_status IN "+SINGLE_CONFIRMED_SQL+" THEN 1 END) expected_count "
+                + "FROM edu_enrollment e JOIN edu_course_schedule c ON c.schedule_id=e.schedule_id "
+                + "WHERE c.del_flag='0' AND c.status='0' AND c.class_mode='2' AND c.teacher_id=? "
+                + "AND e.del_flag='0' AND e.enrollment_status IN ('0','1','待确认','已确认','报名成功') AND e.class_date IS NOT NULL "
+                + "GROUP BY c.schedule_id,e.class_date,c.course_class_name,c.start_time,c.end_time,c.status,c.teacher_id",SecurityUtils.getUserId());
+        var bookingByDate = new HashMap<String,Map<String,Object>>();
+        for (var booking : bookings) bookingByDate.put(attendanceKey(booking),booking);
+        var keys = new HashSet<String>();
+        for (var lesson : candidates) keys.add(attendanceKey(lesson));
+        for (var lesson : historical) if (keys.add(attendanceKey(lesson))) candidates.add(lesson);
+        for (var booking : bookings) if (keys.add(attendanceKey(booking))) candidates.add(booking);
+        if (allTeacherLessons) {
+            for (var single : db.rows("SELECT c.schedule_id,c.teacher_id,c.start_date,c.end_date,c.class_pattern,c.custom_dates,c.period_name,c.term_name,"
+                    + "c.course_class_name course_name,TIME_FORMAT(c.start_time,'%H:%i') start_time,"
+                    + "TIME_FORMAT(c.end_time,'%H:%i') end_time,c.status schedule_status "
+                    + "FROM edu_course_schedule c WHERE c.del_flag='0' AND c.status='0' AND c.class_mode='2' AND c.teacher_id=?",
+                    SecurityUtils.getUserId())) {
+                for (LocalDate date : ScheduleCalendar.dates(single,courseAdjustments(single))) {
+                    var lesson = new LinkedHashMap<String,Object>();
+                    for (String field : List.of("scheduleId","courseName","startTime","endTime","scheduleStatus","teacherId"))
+                        lesson.put(field,single.get(field));
+                    lesson.put("classDate",date.toString());
+                    if (keys.add(attendanceKey(lesson))) candidates.add(lesson);
+                }
+            }
+        }
         // Metadata supports filters without sending unrelated rosters or user records to the client.
         var courseMetadata=new HashMap<String,Map<String,Object>>();
-        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name,period_name FROM edu_course_schedule"))courseMetadata.put(text(c.get("scheduleId")),c);
+        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name,period_name,class_mode FROM edu_course_schedule"))courseMetadata.put(text(c.get("scheduleId")),c);
         var teacherNames=new HashMap<String,String>();
         for(var t:db.rows("SELECT user_id,COALESCE(NULLIF(TRIM(nick_name),''),user_name) teacher_name FROM sys_user"))teacherNames.put(text(t.get("userId")),text(t.get("teacherName")));
         for(var l:candidates) {
             if(yes(l.get("cancelled"))||l.get("classDate")==null)continue;
             var review=db.rows("SELECT COALESCE(review_stage,CASE WHEN review_status='1' THEN 'FINAL' WHEN review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) stage FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0' LIMIT 1",l.get("scheduleId"),l.get("classDate"));
-            String stage=review.isEmpty()?"UNSUBMITTED":text(review.get(0).get("stage"));boolean overdue=false;
+            var metadata=courseMetadata.getOrDefault(text(l.get("scheduleId")),Map.of());
+            boolean single="2".equals(text(metadata.get("classMode")));
+            var booking=bookingByDate.get(attendanceKey(l));
+            long booked=booking==null?0:((Number)booking.get("expectedCount")).longValue();
+            String stage=review.isEmpty()?"UNSUBMITTED":text(review.get(0).get("stage"));
+            if (single && review.isEmpty() && booked==0) stage=booking==null?"NO_BOOKING":"BOOKING_PENDING";
+            boolean overdue=false;
             boolean upcoming=false;
             if(!allTeacherLessons&&"UNSUBMITTED".equals(stage)&&!"0".equals(text(l.get("scheduleStatus"))))continue;
             if("teacher".equals(role)) {
@@ -509,7 +674,16 @@ public class AttendanceLessonRosterService {
                 if(upcoming&&!allTeacherLessons)continue;
                 LocalTime end=parseTime(l.get("endTime"));overdue=end!=null&&now.isAfter(LocalDate.parse(text(l.get("classDate"))).atTime(end));
             } else if("education".equals(role)?!"PENDING_FIRST".equals(stage):"business_admin".equals(role)?!"PENDING_FINAL".equals(stage):!Set.of("PENDING_FIRST","PENDING_FINAL").contains(stage))continue;
-            var item=new LinkedHashMap<String,Object>(l);if(l.get("lessonId")!=null)item.put("expectedCount",rosterFor(db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",l.get("lessonId"))).size());else if("UNSUBMITTED".equals(stage))item.put("expectedCount",db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status='1' AND del_flag='0'",Long.class,l.get("scheduleId"),l.get("classDate")));else item.put("expectedCount",db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0'",Long.class,l.get("scheduleId"),l.get("classDate")));var metadata=courseMetadata.getOrDefault(text(l.get("scheduleId")),Map.of());
+            var item=new LinkedHashMap<String,Object>(l);
+            if (single && review.isEmpty()) item.put("expectedCount",booked);
+            else if (l.get("lessonId")!=null) item.put("expectedCount",rosterFor(db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",l.get("lessonId"))).size());
+            else if ("UNSUBMITTED".equals(stage)) item.put("expectedCount",db.jdbc().queryForObject(
+                    "SELECT COUNT(*) FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status='1' AND del_flag='0'",
+                    Long.class,l.get("scheduleId"),l.get("classDate")));
+            else item.put("expectedCount",db.jdbc().queryForObject(
+                    "SELECT COUNT(*) FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0'",
+                    Long.class,l.get("scheduleId"),l.get("classDate")));
+            item.put("classMode",single?"2":"1");
             item.putIfAbsent("year", metadata.get("courseYear"));
             item.putIfAbsent("termName", metadata.get("termName"));
             item.putIfAbsent("periodName", metadata.get("periodName"));
@@ -519,9 +693,24 @@ public class AttendanceLessonRosterService {
             item.put("stage",stage);item.put("upcoming",upcoming);item.put("overdue",overdue&&Set.of("UNSUBMITTED","RETURNED").contains(stage));items.add(item);
         }
         items.sort(Comparator.comparing(r->text(r.get("classDate"))));return Map.of("courses","teacher".equals(role)&&allTeacherLessons?db.rows("SELECT schedule_id,course_class_name course_name,"
-                +"course_year year,term_name,period_name,CONCAT(TIME_FORMAT(start_time,'%H:%i'),'–',TIME_FORMAT(end_time,'%H:%i')) time_slot,grade_name FROM edu_course_schedule "
+                +"course_year year,term_name,period_name,CONCAT(TIME_FORMAT(start_time,'%H:%i'),'–',TIME_FORMAT(end_time,'%H:%i')) time_slot,grade_name,class_mode FROM edu_course_schedule "
                 +"WHERE del_flag='0' AND (teacher_id=? OR EXISTS(SELECT 1 FROM edu_attendance_lesson owned WHERE owned.schedule_id=edu_course_schedule.schedule_id AND owned.locked=1 AND owned.teacher_id=?)) ORDER BY course_year DESC,schedule_id DESC",SecurityUtils.getUserId(),SecurityUtils.getUserId()):List.of(),"count",items.size(),"overdueCount",items.stream().filter(r->Boolean.TRUE.equals(r.get("overdue"))).count(),"items",items);
     }
+    private String attendanceKey(Map<String,Object> lesson) {
+        return lesson.get("scheduleId")+":"+lesson.get("classDate");
+    }
+
+    public boolean singleSignUpcoming(com.ruoyi.system.domain.EduCourseSchedule schedule, String classDate) {
+        LocalDate date=ScheduleCalendar.date(classDate);
+        require(date!=null,"请选择有效的一对一课次日期");
+        var occurrence=db.rows("SELECT start_time FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? "
+                + "AND locked=1 AND cancelled=0 ORDER BY lesson_id LIMIT 1",schedule.getScheduleId(),date);
+        LocalTime start=occurrence.isEmpty()?schedule.getStartTime():parseTime(occurrence.get(0).get("startTime"));
+        if (start==null && schedule.getTimeSlot()!=null) start=parseTime(schedule.getTimeSlot().split("[-–—]",2)[0].strip());
+        var now=LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+        return date.isAfter(now.toLocalDate()) || (date.equals(now.toLocalDate()) && (start==null || now.toLocalTime().isBefore(start)));
+    }
+
     @Transactional
     public Map<String,Object> teacherLesson(long schedule, long lessonId) {
         var assigned=roles();

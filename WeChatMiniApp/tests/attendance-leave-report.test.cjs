@@ -1,10 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 function harness(request,role='teacher',now){
- let definition;const storage={token:'staff'},calls=[],notices=[]
- const wx={getStorageSync:k=>storage[k],showToast:o=>notices.push(o.title),showModal:o=>o.success({confirm:true})}
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/attendance-leave-report/attendance-leave-report.js'),'utf8'),{Page:p=>definition=p,wx,getApp:()=>({globalData:{baseUrl:'https://example.test'}}),Uint8Array,Date:now?class extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return new Date(now).getTime()}}:Date,require:id=>id.endsWith('/access')?{selected:()=>role}:id.endsWith('/sign-review')?{authorize:async()=>true}:id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):{request:async o=>{calls.push(o);return o.url.endsWith('/todos')?{data:{courses:[]}}:request(o)}}})
+ let definition;const storage={token:'staff'},calls=[],notices=[],routes=[]
+ const workflow={exports:{}}
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../utils/attendance-workflow.js'),'utf8'),{module:workflow,require:()=>({})})
+ const wx={getStorageSync:k=>storage[k],showToast:o=>notices.push(o.title),navigateTo:o=>routes.push(o.url),showModal:o=>o.success({confirm:true})}
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/attendance-leave-report/attendance-leave-report.js'),'utf8'),{Page:p=>definition=p,wx,getApp:()=>({globalData:{baseUrl:'https://example.test'}}),Uint8Array,Date:now?class extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return new Date(now).getTime()}}:Date,require:id=>id.endsWith('/access')?{selected:()=>role}:id.endsWith('/sign-review')?{authorize:async()=>true}:id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):id.endsWith('/attendance-workflow')?workflow.exports:{request:async o=>{calls.push(o);return o.url.endsWith('/todos')?{data:{courses:[]}}:request(o)}}})
  const p={...definition,data:structuredClone(definition.data),setData(v){Object.assign(this.data,v)}}
- return {p,storage,calls,notices,wx,setRole:value=>{role=value}}
+ return {p,storage,calls,notices,routes,wx,setRole:value=>{role=value}}
 }
 test('miniapp staff report supports optional filters and paging',async()=>{
  const {p,calls}=harness(async o=>({data:o.url.endsWith('/courses')?[]:{rows:[{rowKey:'S:1:1',studentName:'同名孩子',lessons:[]}],total:21,pendingCount:2}}),'education')
@@ -177,4 +179,25 @@ test('confirmation rechecks refreshed write permission and plan identity before 
  const h=harness(async o=>({data:o.url.endsWith('/options')?{}:report}));await h.p.onShow();await h.p.openMakeup(event(101,{mode:'cancel'}));h.p.makeupReasonInput({detail:{value:'改期'}})
  let confirmation;h.wx.showModal=o=>confirmation=o;const work=h.p.submitMakeup();await new Promise(r=>setImmediate(r));h.p.setData({readOnly:true,rows:[{rowKey:'own',lessons:[{...sourceLesson,canCancel:false}]}]});confirmation.success({confirm:true});await work;assert.equal(h.calls.some(o=>o.method==='POST'),false)
  h.p.setData({readOnly:false,rows:[{rowKey:'own',lessons:[sourceLesson]}]});await h.p.openMakeup(event(101,{mode:'cancel'}));h.p.makeupReasonInput({detail:{value:'改期'}});const second=h.p.submitMakeup();await new Promise(r=>setImmediate(r));h.p.setData({rows:[{rowKey:'own',lessons:[{...sourceLesson,makeup:{planId:999}}]}]});confirmation.success({confirm:true});await second;assert.equal(h.calls.some(o=>o.method==='POST'),false)
+})
+
+
+test('teachers open the exact scheduled makeup lesson from the leave report',async()=>{
+ const target={planId:'501',scheduleId:'9007199254740993',lessonId:'9007199254740995',classDate:'2030-12-09'}
+ const lessons=[
+  {...sourceLesson,signInId:101,state:'scheduled',canOpenMakeupSign:true,makeup:target},
+  {...sourceLesson,signInId:102,state:'scheduled',canOpenMakeupSign:false,makeup:target},
+  {...sourceLesson,signInId:103,state:'scheduled',canOpenMakeupSign:true,makeup:{...target,lessonId:null}}
+ ]
+ const data={...report,rows:[{rowKey:'scheduled',lessons}]}
+ const teacher=harness(async()=>({data}))
+ await teacher.p.onShow()
+ teacher.p.openMakeupSign(event(101))
+ teacher.p.openMakeupSign(event(102))
+ teacher.p.openMakeupSign(event(103))
+ assert.deepEqual(teacher.routes,['/pages/sign-in-edit/sign-in-edit?scheduleId=9007199254740993&classDate=2030-12-09&lessonId=9007199254740995'])
+ const staff=harness(async()=>({data}),'education')
+ await staff.p.onShow()
+ staff.p.openMakeupSign(event(101))
+ assert.deepEqual(staff.routes,[])
 })

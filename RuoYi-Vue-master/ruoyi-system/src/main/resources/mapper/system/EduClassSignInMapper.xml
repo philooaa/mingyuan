@@ -44,6 +44,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="periodName"      column="period_name"      />
         <result property="timeSlot"        column="time_slot"        />
         <result property="teacherName"     column="teacher_name"     />
+        <result property="courseTeacherName" column="course_teacher_name" />
         <result property="classroomName"   column="classroom_name"   />
         <result property="campusName"      column="campus_name"      />
         <result property="totalCount"      column="total_count"      />
@@ -96,6 +97,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                max(coalesce(l.course_name,c.course_class_name)) as course_class_name, c.grade_name, c.subject_name, c.period_name,
                max(case when l.start_time is not null and l.end_time is not null then concat(time_format(l.start_time,'%H:%i'),'-',time_format(l.end_time,'%H:%i')) else c.time_slot end) as time_slot,
                max(coalesce(t.user_name,c.teacher_name)) as teacher_name,
+               max(coalesce(nullif(trim(ct.user_name),''),c.teacher_name)) as course_teacher_name,
                cc.classroom_name, cc.campus_name,
                (case when max(r.review2_admin_id) is not null then 2
                      when max(r.review1_admin_id) is not null then 1 else 0 end) as confirmed_count
@@ -103,12 +105,35 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         join edu_course_schedule c on c.schedule_id = r.schedule_id and c.del_flag = '0'
         left join edu_attendance_lesson l on l.schedule_id=r.schedule_id and l.class_date=r.class_date and l.locked=1
         left join sys_user t on t.user_id=coalesce(l.teacher_id,c.teacher_id)
+        left join sys_user ct on ct.user_id=c.teacher_id
         left join edu_classroom cc on cc.classroom_id = c.classroom_id
         where r.del_flag = '0'
         <if test="classDate != null and classDate != ''"> and r.class_date = #{classDate}</if>
         group by r.schedule_id, r.class_date, c.course_class_name, c.grade_name, c.subject_name,
                  c.period_name, c.time_slot, c.teacher_name, cc.classroom_name, cc.campus_name
         order by r.class_date desc, c.period_name, c.time_slot
+    </select>
+
+    <select id="selectLessonHeader" resultMap="EduClassSignInJoinResult">
+        select c.schedule_id, l.lesson_no,
+               coalesce(l.course_name,c.course_class_name) as course_class_name,
+               coalesce(l.course_year,c.course_year) as course_year,
+               coalesce(l.term_name,c.term_name) as term_name, c.period_name,
+               c.grade_name, c.subject_name,
+               case when l.start_time is not null and l.end_time is not null
+                    then concat(time_format(l.start_time,'%H:%i'),'-',time_format(l.end_time,'%H:%i'))
+                    else c.time_slot end as time_slot,
+               coalesce(nullif(trim(t.user_name),''),c.teacher_name) as teacher_name,
+               cc.classroom_name, cc.campus_name
+        from edu_course_schedule c
+        left join edu_attendance_lesson l on l.lesson_id=(
+            select actual.lesson_id from edu_attendance_lesson actual
+            where actual.schedule_id=c.schedule_id and actual.class_date=#{classDate}
+            order by actual.locked desc, actual.lesson_id limit 1
+        )
+        left join sys_user t on t.user_id=c.teacher_id
+        left join edu_classroom cc on cc.classroom_id=c.classroom_id
+        where c.schedule_id=#{scheduleId}
     </select>
 
     <!-- 某课次的签到明细行 -->

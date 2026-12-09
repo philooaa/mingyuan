@@ -30,11 +30,31 @@ test('education can see pending roll-call sheets through the shared education en
   const h = harness('sign-review'); await h.p.onShow()
   assert.ok(h.calls.some(o => o.url === '/miniapp/education/sign/list')); assert.equal(h.p.data.list[0].reviewText, '待教务初审')
 })
+test('review list displays the course teacher when a submitted snapshot has a different teacher', async () => {
+  const h = harness('sign-review', ['education'], o => o.url.endsWith('/list') ? { data: [
+    { scheduleId: '10', classDate: '2026-10-19', teacherName: '历史教师', courseTeacherName: '当前教师' }
+  ] } : undefined)
+  await h.p.onShow()
+  assert.equal(h.p.data.list[0].teacherName, '当前教师')
+})
 test('review detail retains teacher, server statistics and large schedule identity', async () => {
   const h = harness('sign-review-detail'); await open(h)
   assert.equal(h.p.data.scheduleId, '9007199254740999'); assert.equal(h.p.data.teacherName, '任课教师')
   assert.equal(h.p.data.stats.actualCount, 3); assert.equal(h.p.data.stats.leave, 1); assert.equal(h.p.data.submissionVersion, 'sheet-v1')
   assert.equal(h.p.data.canReview, true)
+})
+test('review detail shows the selected lesson header even without attendance rows', async () => {
+  const h = harness('sign-review-detail')
+  h.setSheet({ ...sheet, details: [], lessonHeader: {
+    courseClassName: '当前班', lessonNo: 7, timeSlot: '14:00-16:00',
+    teacherName: '当前教师', roomName: '当前教室', courseYear: 2026, termName: '秋季'
+  } })
+  await open(h)
+  assert.equal(h.p.data.course, '当前班')
+  assert.equal(h.p.data.lessonNo, 7)
+  assert.equal(h.p.data.timeSlot, '14:00-16:00')
+  assert.equal(h.p.data.teacherName, '当前教师')
+  assert.equal(h.p.data.classDate, '2026-10-19')
 })
 test('exception sheets show the reason, explicit absence and allow only staff correction', async () => {
   const h = harness('sign-review-detail')

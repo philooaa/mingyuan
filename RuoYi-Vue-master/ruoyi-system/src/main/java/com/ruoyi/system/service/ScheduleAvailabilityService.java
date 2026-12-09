@@ -86,6 +86,24 @@ public class ScheduleAvailabilityService {
             for (var date : dates) require(!other.contains(date),date+" 教师或教室已被其他课程占用，请刷新后选择空闲时段");
         }
     }
+    public void checkLessonTime(EduCourseSchedule course, long lessonId, LocalDate date, LocalTime start, LocalTime end) {
+        lockResources(List.of(course));
+        var occupied = db.rows("SELECT l.lesson_id FROM edu_attendance_lesson l JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id "
+                + "WHERE l.lesson_id<>? AND l.class_date=? AND l.cancelled=0 AND c.del_flag='0' "
+                + "AND (c.status='0' OR l.locked=1) AND (l.teacher_id=? OR c.classroom_id=?) "
+                + "AND (l.start_time IS NULL OR l.end_time IS NULL OR (l.start_time<? AND l.end_time>?)) LIMIT 1",
+                lessonId,date,course.getTeacherId(),course.getClassroomId(),end,start);
+        require(occupied.isEmpty(),"该时间教师或教室已有其他课次");
+        var otherCourses = db.rows("SELECT c.* FROM edu_course_schedule c WHERE c.schedule_id<>? AND c.status='0' AND c.del_flag='0' "
+                + "AND (c.teacher_id=? OR c.classroom_id=?) AND NOT EXISTS(SELECT 1 FROM edu_attendance_lesson l "
+                + "WHERE l.schedule_id=c.schedule_id AND (l.class_date=? OR l.original_date=?) AND l.locked=1)",
+                course.getScheduleId(),course.getTeacherId(),course.getClassroomId(),date,date);
+        for (var other : otherCourses) {
+            if (overlaps(start,end,time(other.get("startTime")),time(other.get("endTime"))))
+                require(!rowDates(other,false).contains(date),"该时间教师或教室已有其他课程");
+        }
+    }
+
     private SortedSet<LocalDate> rowDates(Map<String,Object> row,boolean locked) {
         return ScheduleCalendar.dates(row,adjustments(id(row.get("scheduleId")),locked));
     }

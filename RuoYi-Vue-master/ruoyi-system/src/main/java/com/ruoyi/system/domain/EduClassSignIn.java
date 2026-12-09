@@ -111,6 +111,7 @@ public class EduClassSignIn extends BaseEntity
 
     /** 教师 */
     private String teacherName;
+    private String courseTeacherName;
 
     /** 教室名 */
     private String classroomName;
@@ -349,6 +350,16 @@ public class EduClassSignIn extends BaseEntity
     public String getTimeSlot()
     {
         return timeSlot;
+    }
+
+    public String getCourseTeacherName()
+    {
+        return courseTeacherName;
+    }
+
+    public void setCourseTeacherName(String courseTeacherName)
+    {
+        this.courseTeacherName = courseTeacherName;
     }
 
     public void setTeacherName(String teacherName)

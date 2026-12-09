@@ -26,8 +26,8 @@ public class MiniAppClassLeaveController extends BaseController {
     public AjaxResult parentDetail(@PathVariable Long id,@RequestParam(required=false) Long accountId) { var detail=leaves.detail(id,false);accounts.childEnrollment(accountId,Long.valueOf(detail.get("enrollmentId").toString()));return success(detail); }
     @GetMapping("/teacher/leave/{id}") @PreAuthorize("@ss.hasRole('teacher')")
     public AjaxResult teacherDetail(@PathVariable Long id) { return success(leaves.detail(id,true)); }
-    @PostMapping("/parent/leave") @PreAuthorize("@ss.hasRole('parent')") @Log(title="班课请假申请",businessType=BusinessType.INSERT)
-    public AjaxResult apply(@RequestBody ClassLeaveService.Apply body) { return success(leaves.apply(body)); }
+    @PostMapping("/parent/leave") @PreAuthorize("@ss.hasRole('parent')")
+    public AjaxResult apply() { return AjaxResult.error("家长端请假申请已关闭，请联系授课老师"); }
     @PostMapping("/parent/leave/{id}/withdraw") @PreAuthorize("@ss.hasRole('parent')") @Log(title="撤回班课请假",businessType=BusinessType.UPDATE)
     public AjaxResult withdraw(@PathVariable Long id,@RequestBody ClassLeaveService.Decision body) {
         if(body == null) throw new com.ruoyi.common.exception.ServiceException("请刷新后操作");

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path')
 function harness(request) {
  let page;const calls=[],wx={getStorageSync:()=> 'token',showToast(){},showModal:o=>o.success({confirm:true})}
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/sign-in-edit/sign-in-edit.js'),'utf8'),{Page:p=>page=p,require:()=>({request:async o=>{calls.push(o);return request(o)}}),wx,setTimeout})
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/sign-in-edit/sign-in-edit.js'),'utf8'),{Page:p=>page=p,require:()=>({request:async o=>{calls.push(o);return request(o)}}),wx,setTimeout:()=>{}})
  const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}}
  p._loadedToken='token';Object.assign(p.data,{ready:true,scheduleId:'1',classDate:'2026-11-15'})
  return {p,calls}
@@ -62,4 +62,35 @@ test('teacher leave selection updates leave count immediately and submits the le
  p.setStatus({currentTarget:{dataset:{rowKey:unmarked.rowKey,key:'1'}}})
  assert.equal(p.data.stats.leave,2);assert.equal(p.data.stats.actual,1)
  for(const type of ['2','3'])assert.equal(p.decorateRow({},type).statusOptions.filter(o=>o.key==='3'||o.key==='6').length,1)
+})
+
+
+test('a started makeup lesson submits the linked student to the teacher review workflow',async()=>{
+ const {p,calls}=harness(async o=>{
+  if(o.url.endsWith('/teacher-lesson'))return {data:{classDate:'2026-11-15',lessonNo:1,upcoming:false}}
+  if(o.url.endsWith('/detail'))return {data:{reviewStage:'NEW',details:[]}}
+  if(o.url.endsWith('/students'))return {data:[{studentId:'92',studentName:'补课学员',source:'TRANSFER'}]}
+  return {data:[],actualCount:1}
+ })
+ p.data.lessonId='35'
+ await p.loadDetail()
+ p.setStatus({currentTarget:{dataset:{rowKey:p.data.rows[0].rowKey,key:'5'}}})
+ await p.submit()
+ const submission=calls.find(o=>o.method==='POST')
+ assert.equal(submission.url,'/miniapp/teacher/sign/submit')
+ assert.equal(submission.data.lessonId,'35')
+ assert.equal(submission.data.details[0].studentId,'92')
+ assert.equal(submission.data.details[0].signStatus,'5')
+ assert.equal(submission.data.details[0].sourceType,'3')
+})
+
+
+test('a trial guest can be removed from an unsubmitted roster before class starts',async()=>{
+ const {p,calls}=harness(async()=>({}))
+ const row=p.decorateRow({guestId:'18',studentName:'试听甲',signStatus:''},'2')
+ Object.assign(p.data,{upcoming:true,rows:[row]})
+ assert.equal(p.canEdit(),false)
+ await p.removeGuest(row)
+ assert.equal(calls[0].method,'DELETE')
+ assert.equal(p.data.rows.length,0)
 })

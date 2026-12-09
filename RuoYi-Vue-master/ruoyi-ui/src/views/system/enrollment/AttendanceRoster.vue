@@ -66,7 +66,10 @@
           <template slot-scope="{ row }">
             <el-button v-if="row.membershipId && row.source === 'OFFLINE' && !row.parentId"
               type="text" :disabled="busy" @click="bindParent(row)">绑定家长</el-button>
-            <el-button type="text" :disabled="busy" @click="remove(row)">按讲次移出</el-button>
+            <el-button v-if="row.guestId && row.source === 'TRIAL' && canAddOffline"
+              type="text" :disabled="busy" @click="removeTrialGuest(row)">移出本讲</el-button>
+            <el-button v-else-if="!row.guestId && (row.membershipId || row.enrollmentId)"
+              type="text" :disabled="busy" @click="remove(row)">按讲次移出</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -107,7 +110,7 @@
   </div>
 </template>
 <script>
-import {rosterCourses,rosterLessons,rosterStudents,rosterList,rosterAdd,rosterRemove,rosterAddOffline,rosterBindParent,rosterPendingParents,rosterBindingCandidates,rosterLinkExisting} from '@/api/system/attendanceRoster'
+import {rosterCourses,rosterLessons,rosterStudents,rosterList,rosterAdd,rosterRemove,rosterAddOffline,rosterBindParent,rosterPendingParents,rosterBindingCandidates,rosterLinkExisting,rosterRemoveTrialGuest} from '@/api/system/attendanceRoster'
 import {getToken} from '@/utils/auth'
 export default {
   name:'AttendanceRoster',
@@ -247,6 +250,17 @@ export default {
       })
     },
     save(){this.run(async()=>{const f=this.form;if(!f.studentId||!f.scheduleId||!f.reason.trim())throw new Error('请选择课程和学生并填写原因');if(f.source==='ENROLLED'&&!f.enrollmentId)throw new Error('正常报名须关联报名编号');if(f.endLesson&&Number(f.endLesson)<Number(f.startLesson))throw new Error('结束讲次不能早于开始讲次');await rosterAdd({...f,endLesson:f.endLesson||null});if(this.current()){await this.fetchRows();this.$modal.msgSuccess('已保存')}})},
+    async removeTrialGuest(row){
+      if(this.busy||!this.current()||!this.canAddOffline||!row.guestId||row.source!=='TRIAL')return
+      const {scheduleId}=this.form,lessonId=this.lessonId
+      try{await this.$confirm('确定从本讲名单移出「'+row.studentName+'」吗？','移出本讲试听')}
+      catch(_){return}
+      if(!this.current()||scheduleId!==this.form.scheduleId||lessonId!==this.lessonId)return
+      return this.run(async()=>{
+        await rosterRemoveTrialGuest(row.guestId,scheduleId,lessonId)
+        if(this.current())await this.fetchRows()
+      })
+    },
     remove(row){
       this.error=''
       this.removalRow=row

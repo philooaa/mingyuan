@@ -31,7 +31,7 @@
   </block>
   <block wx:elif="{{mode === 'students' || mode === 'search'}}">
     <view class="card" wx:if="{{mode === 'students' && schedule}}"><view class="title">{{schedule.course}}</view><view>{{schedule.time}} · {{schedule.room}}</view><view class="muted">班次 {{scheduleId}}</view></view>
-    <view class="muted">{{mode === 'search' ? '本人全部课程搜索结果' : '当前班次学员'}} · 共 {{total}} 条报名</view>
+    <view class="muted">{{mode === 'search' ? (classOnly ? '本人班课搜索结果' : '本人全部课程搜索结果') : '当前班次学员'}} · 共 {{total}} 条报名</view>
     <view class="card" wx:for="{{students}}" wx:key="enrollmentId" data-id="{{item.enrollmentId}}" bindtap="openStudent">
       <view class="ui-row"><view class="title">{{item.studentName}}</view><text class="ui-pill ui-pill-muted">{{item.paymentStatusText}} ›</text></view>
       <view>{{item.courseClassName || '未命名课程'}} · 班次 {{item.scheduleId}}</view>

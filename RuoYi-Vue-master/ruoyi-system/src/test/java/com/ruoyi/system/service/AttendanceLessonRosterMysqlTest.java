@@ -32,7 +32,7 @@ public class AttendanceLessonRosterMysqlTest {
         db.jdbc().execute("CREATE TABLE sys_user_role(user_id BIGINT,role_id BIGINT)");
         db.jdbc().execute("CREATE TABLE edu_course_schedule(schedule_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_code VARCHAR(32),time_slot VARCHAR(30),recruit_status CHAR(1),enrolled_count INT,lesson_location VARCHAR(200),course_class_name VARCHAR(100),grade_name VARCHAR(64) DEFAULT '一年级',subject_name VARCHAR(64) DEFAULT '数学',course_year INT,term_name VARCHAR(64),period_name VARCHAR(30),class_pattern VARCHAR(30),schedule_rule_id BIGINT,schedule_rule_name VARCHAR(100),schedule_rule_version BIGINT,custom_dates TEXT,start_date DATE,end_date DATE,start_time TIME,end_time TIME,teacher_id BIGINT,class_mode CHAR(1),status CHAR(1) DEFAULT '0',del_flag CHAR(1) DEFAULT '0')");
         db.jdbc().execute("CREATE TABLE edu_student(student_id BIGINT PRIMARY KEY AUTO_INCREMENT,parent_id BIGINT,student_name VARCHAR(64),grade_code VARCHAR(30),create_by VARCHAR(64),update_by VARCHAR(64),update_time DATETIME,del_flag CHAR(1) DEFAULT '0')");
-        db.jdbc().execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(64),contact_phone VARCHAR(20),class_date DATE,enrollment_status CHAR(1) DEFAULT '1',del_flag CHAR(1) DEFAULT '0')");
+        db.jdbc().execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(64),contact_phone VARCHAR(20),class_date DATE,enrollment_status VARCHAR(20) DEFAULT '1',del_flag CHAR(1) DEFAULT '0')");
         db.jdbc().execute("CREATE TABLE edu_schedule_adjustment(adjustment_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,term_name VARCHAR(64),period_name VARCHAR(64),original_date DATE,adjusted_date DATE,reason VARCHAR(255))");
         db.jdbc().execute("CREATE TABLE edu_class_sign_in(sign_in_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,class_date DATE,student_id BIGINT,enrollment_id BIGINT,student_name VARCHAR(64),source_type CHAR(1),review_stage VARCHAR(24),review_status CHAR(1) DEFAULT '0',del_flag CHAR(1) DEFAULT '0')");
         db.jdbc().update("INSERT INTO sys_user(user_id,user_name) VALUES(1,'admin'),(10,'teacher'),(11,'other'),(30,'parent'),(20,'education'),(40,'business')");
@@ -124,6 +124,25 @@ public class AttendanceLessonRosterMysqlTest {
         var classTwo=courseOptions.stream().filter(c->"2".equals(String.valueOf(c.get("scheduleId")))).findFirst().orElseThrow();
         assertEquals("周一",classTwo.get("periodName"));assertEquals("00:00–00:00",classTwo.get("timeSlot"));
         assertEquals("一年级",todoRows.get(0).get("gradeName"));assertEquals("数学",todoRows.get(0).get("subjectName"));assertEquals("王老师",todoRows.get(0).get("teacherName"));assertEquals(2L,tx(()->service.todos("teacher")).get("overdueCount"));
+        String bookedDay=today.minusDays(1).toString(), openDay=today.plusDays(1).toString();
+        db.jdbc().update("INSERT INTO edu_course_schedule(schedule_id,course_class_name,course_year,term_name,period_name,class_pattern,start_date,end_date,start_time,end_time,teacher_id,class_mode) VALUES(70,'一对一签到测试',?,'秋季','周一','DAILY',?,?,'08:00','10:00',10,'2')",
+                today.getYear(),bookedDay,openDay);
+        db.jdbc().update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,parent_id,student_name,class_date,enrollment_status) VALUES(70,70,3,30,'已确认学员',?,'已确认'),(71,70,2,30,'已取消学员',?,'2'),(72,70,1,30,'待确认学员',?,'待确认')",bookedDay,openDay,today.toString());
+        var singleResult=tx(()->service.todos("teacher",true));
+        var singleCourse=((List<Map<String,Object>>)singleResult.get("courses")).stream().filter(c->id(c,"scheduleId")==70L).findFirst().orElseThrow();
+        assertEquals("2",singleCourse.get("classMode"));
+        var singleItems=((List<Map<String,Object>>)singleResult.get("items")).stream().filter(c->id(c,"scheduleId")==70L).toList();
+        assertEquals(3,singleItems.size());
+        var booked=singleItems.stream().filter(l->bookedDay.equals(l.get("classDate"))).findFirst().orElseThrow();
+        assertEquals("UNSUBMITTED",booked.get("stage"));
+        assertEquals(1L,booked.get("expectedCount"));
+        assertEquals("BOOKING_PENDING",singleItems.stream().filter(l->today.toString().equals(l.get("classDate"))).findFirst().orElseThrow().get("stage"));
+        assertEquals("NO_BOOKING",singleItems.stream().filter(l->openDay.equals(l.get("classDate"))).findFirst().orElseThrow().get("stage"));
+        assertEquals(1,((List<Map<String,Object>>)tx(()->service.todos("teacher")).get("items")).stream().filter(c->id(c,"scheduleId")==70L).count());
+        principal(otherTeacher,"teacher");
+        assertFalse(((List<Map<String,Object>>)tx(()->service.todos("teacher",true)).get("items")).stream().anyMatch(c->id(c,"scheduleId")==70L));
+        db.jdbc().update("DELETE FROM edu_enrollment WHERE schedule_id=70");
+        db.jdbc().update("DELETE FROM edu_course_schedule WHERE schedule_id=70");
         db.jdbc().update("INSERT INTO edu_class_sign_in(schedule_id,class_date,student_name,source_type,review_stage) VALUES(2,?,'旧点名','2','PENDING_FIRST')",today.minusDays(1).toString());
         principal(20,"education");assertEquals(1,tx(()->service.todos("education")).get("count"));
         db.jdbc().update("INSERT INTO edu_class_sign_in(schedule_id,class_date,student_name,source_type,review_stage) VALUES(2,?,'旧点名','2','PENDING_FINAL')",today.toString());
@@ -189,6 +208,28 @@ public class AttendanceLessonRosterMysqlTest {
         long pendingId = tx(() -> service.addOfflineStudent(
                 new AttendanceLessonRosterService.OfflineStudentRequest(3L,"线下学生",3))).get("studentId");
         assertEquals(List.of(3L),service.bindingCandidates(pendingId).stream().map(row -> id(row,"studentId")).toList());
+        String historicalDate = offlineLessons.get(4).get("classDate").toString();
+        long historicalLesson = id(offlineLessons.get(4),"lessonId");
+        tx(() -> { service.lockLesson(3L, historicalDate, teacher); return null; });
+        long historicalSign = db.insert("edu_class_sign_in", Map.of("schedule_id",3L,"class_date",historicalDate,
+                "student_id",pendingId,"student_name","线下学生","source_type","1","sign_status","3",
+                "review_status","1","review_stage","FINAL"));
+        var makeupLesson = offlineLessons.get(5);
+        long makeupLessonId = id(makeupLesson,"lessonId");
+        long makeupGuest = db.insert("edu_attendance_lesson_guest", Map.of("lesson_id",makeupLessonId,
+                "source_lesson_id",historicalLesson,"student_id",pendingId,"source","TRANSFER","operator_id",teacher));
+        long makeupPlan = db.insert("edu_attendance_makeup", Map.of("sign_in_id",historicalSign,
+                "source_lesson_id",historicalLesson,"target_lesson_id",makeupLessonId,"guest_id",makeupGuest,
+                "student_id",pendingId,"operator_id",teacher));
+        long duplicateSign = db.insert("edu_class_sign_in", Map.of("schedule_id",3L,"class_date",historicalDate,
+                "student_id",3L,"student_name","线下学生（既有记录）","source_type","1","sign_status","1"));
+        assertThrows(ServiceException.class, () -> tx(() -> {
+            service.linkExistingStudent(pendingId,3L);
+            return null;
+        }));
+        assertEquals(pendingId,id(db.one("SELECT student_id FROM edu_class_sign_in WHERE sign_in_id=?",historicalSign),"studentId"));
+        assertNotNull(db.one("SELECT student_id FROM edu_student WHERE student_id=? AND del_flag='0'",pendingId).get("studentId"));
+        db.jdbc().update("DELETE FROM edu_class_sign_in WHERE sign_in_id=?",duplicateSign);
         assertThrows(ServiceException.class,() -> tx(() -> {
             service.linkExistingStudent(pendingId,1L);
             return null;
@@ -197,7 +238,17 @@ public class AttendanceLessonRosterMysqlTest {
             service.linkExistingStudent(pendingId,3L);
             return null;
         });
-        assertTrue(tx(() -> service.roster(3,offlineThird)).stream().anyMatch(row -> id(row,"studentId")==3L));
+        assertTrue(tx(() -> service.roster(3,historicalLesson)).stream().anyMatch(row -> id(row,"studentId")==3L));
+        var mergedSign = db.one("SELECT * FROM edu_class_sign_in WHERE sign_in_id=?",historicalSign);
+        assertEquals(3L,id(mergedSign,"studentId"));
+        assertEquals("3",mergedSign.get("signStatus"));
+        assertEquals("FINAL",mergedSign.get("reviewStage"));
+        assertEquals(3L,id(db.one("SELECT student_id FROM edu_attendance_lesson_guest WHERE guest_id=?",makeupGuest),"studentId"));
+        var mergedMakeup = db.one("SELECT student_id,sign_in_id FROM edu_attendance_makeup WHERE plan_id=?",makeupPlan);
+        assertEquals(3L,id(mergedMakeup,"studentId"));
+        assertEquals(historicalSign,id(mergedMakeup,"signInId"));
+        assertTrue(tx(() -> service.roster(3,historicalLesson)).stream().noneMatch(row -> id(row,"studentId")==pendingId));
+        assertEquals(1,tx(() -> signs.attendanceStudent(3L,"S:3",false,historicalDate,historicalDate,1)).get("total"));
         assertTrue(service.pendingParentBindings().stream().noneMatch(row -> id(row,"studentId")==pendingId));
         // Teachers add real, single-lecture profiles without touching enrollment or finance.
         principal(teacher,"teacher");String targetDate=today.minusDays(8).toString();
@@ -213,7 +264,15 @@ public class AttendanceLessonRosterMysqlTest {
         principal(20,"education");assertTrue(service.pendingParentBindings().stream().anyMatch(row->String.valueOf(trialId).equals(row.get("studentId"))));
         tx(()->{service.bindOfflineStudent(trialId,new AttendanceLessonRosterService.ParentBindingRequest("13800000000"));return null;});
         assertEquals("30",db.one("SELECT parent_id FROM edu_student WHERE student_id=?",trialId).get("parentId"));
+        long selectedLesson=id(tx(()->service.lessons(3L)).stream().filter(row->targetDate.equals(row.get("classDate"))).findFirst().orElseThrow(),"lessonId");
         principal(teacher,"teacher");
+        assertThrows(ServiceException.class,()->tx(()->{service.removeTrialGuest(3L,selectedLesson,guestId);return null;}));
+        principal(20,"education");
+        tx(()->{service.removeTrialGuest(3L,selectedLesson,guestId);return null;});
+        assertTrue(tx(()->service.roster(3L,selectedLesson)).stream().noneMatch(row->String.valueOf(trialId).equals(row.get("studentId"))));
+        assertEquals("30",db.one("SELECT parent_id FROM edu_student WHERE student_id=?",trialId).get("parentId"));
+        principal(teacher,"teacher");
+        long readdedTrial=id(tx(()->service.addGuest(new AttendanceLessonRosterService.GuestRequest(3L,targetDate,trialId,null,"TRIAL",null))),"guestId");
         var choices=tx(()->service.guestSources(3,targetDate,2));assertFalse(choices.isEmpty());
         long originId=id(choices.get(0),"lessonId");String originDate=choices.get(0).get("classDate").toString();
         var transfer=new AttendanceLessonRosterService.GuestRequest(3L,targetDate,2L,null,"TRANSFER",originId);
@@ -232,7 +291,9 @@ public class AttendanceLessonRosterMysqlTest {
         assertEquals(1,submit.getDetails().stream().filter(d->"3".equals(d.getSourceType())).count());
         tx(()->{service.lockLesson(3,targetDate,teacher);return null;});
         assertThrows(ServiceException.class,()->tx(()->{service.removeGuest(3,targetDate,readded);return null;}));
-        assertThrows(ServiceException.class,()->tx(()->{service.removeGuest(3,targetDate,guestId);return null;}));
+        assertThrows(ServiceException.class,()->tx(()->{service.removeGuest(3,targetDate,readdedTrial);return null;}));
+        principal(20,"education");
+        assertThrows(ServiceException.class,()->tx(()->{service.removeTrialGuest(3L,selectedLesson,readdedTrial);return null;}));
         assertEquals(financeBefore,db.rows("SELECT * FROM edu_enrollment ORDER BY enrollment_id"));
         System.out.println("PASS: stable lesson identity, effective insertion/removal, locked snapshot and teacher, same-name IDs, unpaid roster-only membership, immutable finance and role checks");
     }

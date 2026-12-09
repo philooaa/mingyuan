@@ -2,13 +2,15 @@ const { request, todoRoute } = require('../../utils/attendance-workflow')
 const access = require('../../utils/access')
 const filters = require('../../utils/attendance-filters')
 const submittedLabels = { FINAL: '已确认', PENDING_FINAL: '已签到', PENDING_FIRST: '已签到' }
+const bookingLabels = { NO_BOOKING: '待登记学员', BOOKING_PENDING: '待确认报名' }
 
 function teacherLesson(item) {
   const submittedLabel = submittedLabels[item.stage]
   return {
     ...item,
     shortClassDate: (item.classDate || '').slice(5),
-    attendanceLabel: submittedLabel || '待签到',
+    attendanceLabel: submittedLabel || bookingLabels[item.stage] || '待签到',
+    bookingRequired: !!bookingLabels[item.stage],
     attendanceTone: item.stage === 'FINAL' ? 'lesson-confirmed' : submittedLabel ? 'lesson-signed' : 'lesson-pending'
   }
 }
@@ -72,6 +74,6 @@ Page({
   resetAttendanceFilters() { this.setData({ attendanceFilters: {}, filterDate: '',courseId:'',queried:false,appliedFilters:{} }); this.applyFilters() },
   open(e) {
     const item = this.data.items[e.currentTarget.dataset.index]
-    if (item && this._active && this.data.role === access.selected()) wx.navigateTo({ url: todoRoute(item, this.data.role) })
+    if (item && !item.bookingRequired && this._active && this.data.role === access.selected()) wx.navigateTo({ url: todoRoute(item, this.data.role) })
   }
 })

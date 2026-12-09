@@ -140,6 +140,18 @@ public class LessonCreditService {
         check(id(e.get("parentId")).equals(id(account.get("parentId"))),"课包归属不一致");
         change(account,enrollmentId,action,number(e,"lessonCredits"),action+":"+enrollmentId,action.equals("CONSUME") ? "教师确认完成" : "报名取消或拒绝释放");
     }
+    /** Reconcile an already posted one-to-one debit after the corrected roll call is finalized. */
+    public void reconcileCompletedAttendance(Map<String,Object> enrollment, boolean attended, long version) {
+        if (!"P".equals(enrollment.get("settlementMethod"))) return;
+        Long accountId=id(enrollment.get("lessonAccountId")), enrollmentId=id(enrollment.get("enrollmentId"));
+        check(accountId != null && enrollment.get("lessonCredits") != null,"课包报名缺少原始额度快照，请核对");
+        var account=db.one("SELECT * FROM edu_student_lesson_account WHERE account_id=? FOR UPDATE",accountId);
+        check(id(enrollment.get("parentId")).equals(id(account.get("parentId"))),"课包归属不一致");
+        String action=attended ? "CORRECTION_DEBIT" : "CORRECTION_REFUND";
+        change(account,enrollmentId,action,number(enrollment,"lessonCredits"),action+":"+enrollmentId+":"+version,
+                attended ? "课次更正终审，恢复消课" : "课次更正终审，冲回原消课");
+    }
+
     private void change(Map<String,Object> a,Long enrollmentId,String action,BigDecimal quantity,String key,String reason) {
         Long accountId=id(a.get("accountId"));
         // 账户行锁串行化同一学生的所有变更；不锁不存在的流水键，避免跨账户间隙锁互等。
@@ -154,6 +166,21 @@ public class LessonCreditService {
             check(db.rows("SELECT event_id FROM edu_lesson_credit_event WHERE enrollment_id=? AND action IN ('RELEASE','CONSUME')",enrollmentId).isEmpty(),"该预约额度已释放或消耗");
             check(reserved.compareTo(quantity)>=0,"暂占余额不一致，请核对操作记录"); reserved=reserved.subtract(quantity);
             if(action.equals("CONSUME")) { remaining=remaining.subtract(quantity); consumed=consumed.add(quantity); }
+        }
+        if (action.equals("CORRECTION_REFUND") || action.equals("CORRECTION_DEBIT")) {
+            var original=db.rows("SELECT action,quantity FROM edu_lesson_credit_event WHERE account_id=? AND enrollment_id=? "
+                    + "AND action IN ('CONSUME','CORRECTION_REFUND','CORRECTION_DEBIT') ORDER BY event_id DESC LIMIT 1",accountId,enrollmentId);
+            check(!original.isEmpty() && quantity.compareTo(number(original.get(0),"quantity"))==0,"找不到对应的原消课流水");
+            boolean refunded="CORRECTION_REFUND".equals(original.get(0).get("action"));
+            if (action.equals("CORRECTION_REFUND")) {
+                check(!refunded && consumed.compareTo(quantity)>=0,"原消课流水或余额已变化");
+                remaining=remaining.add(quantity);
+                consumed=consumed.subtract(quantity);
+            } else {
+                check(refunded && remaining.subtract(reserved).compareTo(quantity)>=0,"恢复消课所需的可用课次不足");
+                remaining=remaining.subtract(quantity);
+                consumed=consumed.add(quantity);
+            }
         }
         check(remaining.compareTo(reserved)>=0 && reserved.signum()>=0 && remaining.compareTo(new BigDecimal("10000000"))<=0,"课次余额超出允许范围");
         db.update("edu_student_lesson_account","account_id",accountId,Map.of("remaining_credits",remaining,"reserved_credits",reserved,"consumed_credits",consumed,"update_by",SecurityUtils.getUsername(),"update_time",LocalDateTime.now(ZONE)));

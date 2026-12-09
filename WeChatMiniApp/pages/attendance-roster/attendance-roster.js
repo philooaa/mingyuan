@@ -134,5 +134,17 @@ Page({
    if(this.current(false,token))wx.showToast({title:'已关联'})
   },'bindingError')
  },
+ removeTrialGuest(e){
+  const row=this.data.rows[e.currentTarget.dataset.index],lesson=this.data.lessons[this.data.lessonIndex]
+  const scheduleId=this.data.form.scheduleId,token=this._token
+  if(!row?.guestId||row.source!=='TRIAL'||!lesson?.classDate||Number(lesson.locked)||Number(lesson.cancelled)||this.data.busy)return
+  wx.showModal({title:'移出本讲试听',content:'确定从本讲名单移出「'+row.studentName+'」吗？',success:r=>{
+   if(!r.confirm||!this.current(false,token)||this.data.form.scheduleId!==scheduleId||this.data.lessons[this.data.lessonIndex]?.lessonId!==lesson.lessonId)return
+   this.run(async()=>{
+    await request({url:base+'/roster/trial-guests/'+encodeURIComponent(row.guestId)+'?scheduleId='+encodeURIComponent(scheduleId)+'&lessonId='+encodeURIComponent(lesson.lessonId),method:'DELETE'})
+    if(this.current(false,token))await this.roster()
+   })
+  }})
+ },
  remove(e){const row=this.data.rows[e.currentTarget.dataset.index];if(!row||this.data.busy)return;wx.showModal({title:'从第几讲起移出？',editable:true,placeholderText:'输入生效讲次，历史点名保留',success:r=>{if(!r.confirm||!this.current())return;const n=Number(r.content);if(!Number.isInteger(n)||n<1){this.setData({error:'请输入有效讲次'});return}this.run(async()=>{await request({url:base+'/roster/'+(row.membershipId?row.membershipId:'enrollment/'+row.enrollmentId),method:'PUT',data:{scheduleId:this.data.form.scheduleId,effectiveLesson:n,reason:this.data.form.reason}});if(this.current())await this.roster()})}})}
 })
