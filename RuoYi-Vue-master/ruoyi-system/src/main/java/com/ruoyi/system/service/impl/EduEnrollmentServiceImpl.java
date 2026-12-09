@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.system.mapper.EduEnrollmentMapper;
 import com.ruoyi.system.domain.EduEnrollment;
 import com.ruoyi.system.service.IEduEnrollmentService;
+import com.ruoyi.system.service.StudentNameSync;
 
 /**
  * 课程报名Service业务层处理
@@ -101,23 +102,34 @@ public class EduEnrollmentServiceImpl implements IEduEnrollmentService
         {
             throw new ServiceException("报名ID不能为空");
         }
-        var identity=db.one("SELECT schedule_id FROM edu_enrollment WHERE enrollment_id=?",eduEnrollment.getEnrollmentId());
+        var identity=db.one("SELECT schedule_id,parent_id,student_id,lesson_account_id,student_name FROM edu_enrollment WHERE enrollment_id=?",eduEnrollment.getEnrollmentId());
         scheduleMapper.lockSchedule(Long.valueOf(identity.get("scheduleId").toString()));
-        db.one("SELECT enrollment_id FROM edu_enrollment WHERE enrollment_id=? FOR UPDATE",eduEnrollment.getEnrollmentId());
+        if (eduEnrollment.getStudentName()!=null) eduEnrollment.setStudentName(StudentNameSync.name(eduEnrollment.getStudentName()));
+        boolean nameProvided=eduEnrollment.getStudentName()!=null;
+        Long child=nameProvided ? StudentNameSync.lockEnrollmentChild(db,identity) : null;
+        var locked=db.one("SELECT schedule_id,parent_id,student_id,lesson_account_id,student_name FROM edu_enrollment WHERE enrollment_id=? FOR UPDATE",eduEnrollment.getEnrollmentId());
+        if (nameProvided && java.util.List.of("scheduleId","parentId","studentId","lessonAccountId").stream().anyMatch(key->!Objects.equals(identity.get(key),locked.get(key))))
+            throw new ServiceException("报名关联已更新，请刷新后重新修改姓名");
+        boolean rename=nameProvided && !Objects.equals(eduEnrollment.getStudentName(),locked.get("studentName"));
         EduEnrollment current = eduEnrollmentMapper.selectEduEnrollmentByEnrollmentId(eduEnrollment.getEnrollmentId());
         if (current == null)
         {
             throw new ServiceException("报名记录不存在");
         }
+        Object originalName=eduEnrollment.getParams().get("originalStudentName");
+        if (originalName!=null && !Objects.equals(originalName,locked.get("studentName")))
+            throw new ServiceException("学生姓名已更新，请刷新后重新编辑");
         if ((eduEnrollment.getEnrollmentCode() != null && !Objects.equals(eduEnrollment.getEnrollmentCode(), current.getEnrollmentCode()))
                 || (eduEnrollment.getScheduleId() != null && !Objects.equals(eduEnrollment.getScheduleId(), current.getScheduleId()))
                 || (eduEnrollment.getParentId() != null && !Objects.equals(eduEnrollment.getParentId(), current.getParentId())))
         {
             throw new ServiceException("报名编码、排课和家长不可通过修改报名信息变更");
         }
-        if ((current.getClassDate() != null || current.getLessonAccountId()!=null) && eduEnrollment.getStudentName() != null && !Objects.equals(eduEnrollment.getStudentName(),current.getStudentName())) throw new ServiceException("报名学生已关联孩子，请在孩子信息中修改姓名；原报名姓名保留历史");
         if(eduEnrollment.getLessonAccountId()!=null && !Objects.equals(eduEnrollment.getLessonAccountId(),current.getLessonAccountId())) throw new ServiceException("请在交易管理核对历史报名归属");
-        FinanceEnrollmentGuard.checkUpdate(current,eduEnrollment);
+        FinanceEnrollmentGuard.checkUpdate(current,eduEnrollment,nameProvided);
+        if (rename && child==null && !db.rows("SELECT payment_id FROM edu_tuition_payment WHERE enrollment_id=? LIMIT 1",current.getEnrollmentId()).isEmpty())
+            throw new ServiceException("已有收款历史的报名需先核对并关联孩子资料，再修改姓名");
+        if (rename && child!=null) StudentNameSync.rename(db,child,current.getParentId(),eduEnrollment.getStudentName());
         eduEnrollment.setPayStatus(null);
         // 支付状态等局部更新不会提交这些字段；普通编辑也不允许修改报名归属。
         eduEnrollment.setEnrollmentCode(null);
@@ -128,6 +140,7 @@ public class EduEnrollmentServiceImpl implements IEduEnrollmentService
         eduEnrollment.setEnrollmentStatus(null);
         eduEnrollment.setDelFlag(null);
         eduEnrollment.setCancelTime(null);
+        eduEnrollment.setUpdateBy(SecurityUtils.getUsername());
         eduEnrollment.setUpdateTime(DateUtils.getNowDate());
         return eduEnrollmentMapper.updateEduEnrollment(eduEnrollment);
     }

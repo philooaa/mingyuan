@@ -68,7 +68,7 @@ Page({
    if(!this.current())return
    this.setData({offlineName:''})
    await this.roster()
-   if(this.current())wx.showToast({title:'已补录'})
+   if(this.current())wx.showToast({title:'资料已补录，待确认收费',icon:'none'})
   })
  },
  togglePending(){

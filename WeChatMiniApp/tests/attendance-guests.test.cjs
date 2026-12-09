@@ -94,3 +94,10 @@ test('a trial guest can be removed from an unsubmitted roster before class start
  assert.equal(calls[0].method,'DELETE')
  assert.equal(p.data.rows.length,0)
 })
+
+test('sign-in detail displays active lecture number and preserves lesson ID for operations',async()=>{
+ const {p}=harness(async o=>({data:o.url.endsWith('/teacher-lesson')?{classDate:'2027-02-27',lessonNo:9,displayLessonNo:7,courseName:'测试课程',upcoming:true}:o.url.endsWith('/detail')?{reviewStage:'NEW',details:[]}:[]}))
+ Object.assign(p.data,{lessonId:'2084',classDate:'2027-02-27'})
+ await p.loadDetail()
+ assert.equal(p.data.lessonNo,7);assert.equal(p.data.lessonId,'2084');assert.equal(p.data.ready,true)
+})

@@ -199,7 +199,7 @@ export default {
       const {scheduleId}=this.form
       const {lessonNo,classDate}=this.selectedLesson
       return this.run(async()=>{
-        const studentName=await this.promptInput(`从第${lessonNo}讲（${classDate}）开始点名。请输入学生姓名。`,'补录学员',{
+        const studentName=await this.promptInput(`记录第${lessonNo}讲（${classDate}）起的学员资料，确认收费后才能进入点名名单。请输入学生姓名。`,'补录学员',{
           inputValidator:value=>typeof value==='string'&&value.trim().length>0&&value.trim().length<=30,
           inputErrorMessage:'请输入30字以内的学生姓名'
         })
@@ -207,7 +207,7 @@ export default {
         await rosterAddOffline({scheduleId,studentName,startLesson:Number(lessonNo)})
         if(this.current()){
           await this.fetchRows()
-          if(this.current())this.$modal.msgSuccess('已补录学员')
+          if(this.current())this.$modal.msgSuccess('已补录资料，确认收费后进入名单')
         }
       })
     },

@@ -149,7 +149,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                coalesce(t.user_name,c.teacher_name) as teacher_name,
                cc.classroom_name, cc.campus_name
         from edu_class_sign_in r
-        join edu_course_schedule c on c.schedule_id = r.schedule_id
+        join edu_course_schedule c on c.schedule_id = r.schedule_id and c.del_flag = '0'
         left join edu_attendance_lesson l on l.schedule_id=r.schedule_id and l.class_date=r.class_date and l.locked=1
         left join sys_user t on t.user_id=coalesce(l.teacher_id,c.teacher_id)
         left join edu_classroom cc on cc.classroom_id = c.classroom_id
@@ -183,11 +183,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- 排课的报名学员 -->
+    <!-- SQL is generated from fixed server-side aliases, never request parameters. -->
+    <sql id="paidClassEnrollment">
+        <bind name="_paidClassAdmission" value="@com.ruoyi.system.service.PaidClassAdmission@paidCondition('e','bill')"/>
+        ${_paidClassAdmission}
+    </sql>
+
     <select id="selectEnrolledStudents" resultType="java.util.HashMap">
         select e.enrollment_id, e.parent_id, e.student_name, e.contact_phone, parent.phonenumber as parent_phone
         from edu_enrollment e
+        left join edu_course_schedule c on c.schedule_id=e.schedule_id
+        left join edu_enrollment bill on e.bill_type='COURSE_ITEM' and bill.enrollment_id=e.order_enrollment_id and bill.parent_id=e.parent_id
         left join sys_user parent on parent.user_id = e.parent_id
         where e.schedule_id = #{scheduleId} and e.enrollment_status in ('1', '报名成功') and e.del_flag = '0' and e.status = '0'
+        and c.del_flag='0' and (c.class_mode='2' or (<include refid="paidClassEnrollment"/>))
         order by e.enrollment_id
     </select>
 

@@ -95,12 +95,18 @@ public class AttendanceLessonRosterService {
                 + "WHERE x.schedule_id=? AND x.original_date=a.original_date)) ORDER BY a.original_date",
                 schedule,course.get("termName"),course.get("periodName"),schedule);
     }
+    /** Display numbering excludes cancellations; stable lesson_no remains the key for membership ranges and history. */
+    private static String displayLessonNoSql(String alias) {
+        return "CASE WHEN "+alias+".cancelled=0 AND "+alias+".class_date IS NOT NULL THEN "
+                +"(SELECT COUNT(*) FROM edu_attendance_lesson numbered WHERE numbered.schedule_id="+alias+".schedule_id "
+                +"AND numbered.cancelled=0 AND numbered.class_date IS NOT NULL AND numbered.lesson_no<="+alias+".lesson_no) END display_lesson_no";
+    }
     private List<Map<String,Object>> lessonRows(long schedule) {
-        return db.rows("SELECT lesson_id,schedule_id,lesson_no,DATE_FORMAT(original_date,'%Y-%m-%d') original_date,DATE_FORMAT(class_date,'%Y-%m-%d') class_date,course_year year,term_name,teacher_id,course_name,TIME_FORMAT(start_time,'%H:%i') start_time,TIME_FORMAT(end_time,'%H:%i') end_time,cancelled,locked FROM edu_attendance_lesson WHERE schedule_id=? ORDER BY lesson_no",schedule);
+        return db.rows("SELECT lesson_id,schedule_id,lesson_no,"+displayLessonNoSql("l")+",DATE_FORMAT(original_date,'%Y-%m-%d') original_date,DATE_FORMAT(class_date,'%Y-%m-%d') class_date,course_year year,term_name,teacher_id,course_name,TIME_FORMAT(start_time,'%H:%i') start_time,TIME_FORMAT(end_time,'%H:%i') end_time,cancelled,locked FROM edu_attendance_lesson l WHERE schedule_id=? ORDER BY lesson_no",schedule);
     }
     private boolean hasSubmission(long schedule,String date) { if(date==null||date.isBlank())return false;return !db.rows("SELECT sign_in_id FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0' LIMIT 1",schedule,date).isEmpty(); }
     @Transactional public List<Map<String,Object>> lessons(long schedule) { staff();var rows=sync(schedule);for(var row:rows)row.put("expectedCount",yes(row.get("cancelled"))?0:rosterFor(db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",row.get("lessonId"))).size());return rows; }
-    private Map<String,Object> lesson(long schedule,long lessonId) { sync(schedule);return db.one("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? AND lesson_id=?",schedule,lessonId); }
+    private Map<String,Object> lesson(long schedule,long lessonId) { sync(schedule);return db.one("SELECT l.*,"+displayLessonNoSql("l")+" FROM edu_attendance_lesson l WHERE schedule_id=? AND lesson_id=?",schedule,lessonId); }
     private Map<String,Object> forDate(long schedule,String date) {
         sync(schedule);var rows=db.rows("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? AND cancelled=0",schedule,date);
         require(rows.size()==1,"课次日期不明确，请先完善排课");return rows.get(0);
@@ -111,7 +117,9 @@ public class AttendanceLessonRosterService {
     List<Map<String,Object>> makeupLessons(long schedule) { return sync(schedule); }
     List<Map<String,Object>> makeupRoster(Map<String,Object> lesson) { return rosterFor(lesson); }
     private List<Map<String,Object>> rosterFor(Map<String,Object> lesson) {
-        if(lesson.get("rosterSnapshot")!=null)return JSON.parseObject(text(lesson.get("rosterSnapshot")),new com.alibaba.fastjson2.TypeReference<List<Map<String,Object>>>(){});
+        if(lesson.get("rosterSnapshot")!=null) {
+            return admitted(lesson,frozenRoster(lesson),false);
+        }
         long schedule=id(lesson.get("scheduleId"));int no=((Number)lesson.get("lessonNo")).intValue();
         // Legacy registrations without an explicit range retain their original eligibility.
         var legacy=db.rows("SELECT e.enrollment_id,e.student_id,e.student_name,e.contact_phone,1 start_lesson,NULL end_lesson,'ENROLLED' source,'ENROLLMENT' payment_status,NULL membership_id FROM edu_enrollment e WHERE e.schedule_id=? AND e.del_flag='0' AND e.enrollment_status IN ('0','1','待确认','已确认','报名成功') AND (e.class_date IS NULL OR e.class_date=?) AND NOT EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=e.schedule_id AND (m.enrollment_id=e.enrollment_id OR (e.student_id IS NOT NULL AND m.student_id=e.student_id))) ORDER BY e.enrollment_id",schedule,lesson.get("classDate"));
@@ -125,7 +133,16 @@ public class AttendanceLessonRosterService {
                 +"FROM edu_attendance_lesson_guest g JOIN edu_student st ON st.student_id=g.student_id "
                 +"JOIN edu_attendance_lesson l ON l.lesson_id=g.lesson_id LEFT JOIN edu_attendance_lesson origin ON origin.lesson_id=g.source_lesson_id "
                 +"LEFT JOIN edu_course_schedule c ON c.schedule_id=origin.schedule_id WHERE g.lesson_id=?",lesson.get("lessonId")));
-        return result;
+        return admitted(lesson,result,false);
+    }
+    private List<Map<String,Object>> frozenRoster(Map<String,Object> lesson) {
+        return JSON.parseObject(text(lesson.get("rosterSnapshot")),new com.alibaba.fastjson2.TypeReference<List<Map<String,Object>>>(){});
+    }
+
+    private List<Map<String,Object>> admitted(Map<String,Object> lesson,List<Map<String,Object>> rows,boolean lock) {
+        var scoped=new ArrayList<Map<String,Object>>();
+        for(var row:rows){var copy=new LinkedHashMap<String,Object>(row);copy.put("scheduleId",lesson.get("scheduleId"));scoped.add(copy);}
+        return PaidClassAdmission.roster(db,id(lesson.get("scheduleId")),scoped,lock);
     }
     @Transactional public List<Map<String,Object>> teacherRoster(Long schedule,String date) {
         var r=roles();var lesson=forDate(schedule,date);require(r.contains("admin")||(r.contains("teacher")&&Objects.equals(text(lesson.get("teacherId")),text(SecurityUtils.getUserId()))),"只能查看自己课程名单");
@@ -173,7 +190,8 @@ public class AttendanceLessonRosterService {
     }
 
     /** Only the review workflow may replace a single frozen roster. */
-    public List<Map<String,Object>> correctedRoster(Map<String,Object> lesson, List<String> removals, List<Long> additions) {
+    public List<Map<String,Object>> correctedRoster(Map<String,Object> lesson, List<String> removals, List<Long> additions, boolean single) {
+        if (single) return frozenRoster(lesson);
         var original = rosterFor(lesson);
         var remove = new HashSet<>(removals == null ? List.<String>of() : removals);
         var result = new ArrayList<Map<String,Object>>();
@@ -186,8 +204,20 @@ public class AttendanceLessonRosterService {
         for (Long student : additions == null ? List.<Long>of() : additions) {
             require(student != null && student > 0 && seen.add("S:"+student), "请选择未在本讲名单中的学员");
             var row = db.one("SELECT student_id,student_name,parent_id FROM edu_student WHERE student_id=? AND del_flag='0' FOR UPDATE",student);
-            row.put("source","OFFLINE");
-            row.put("paymentStatus","UNKNOWN");
+            long schedule = id(lesson.get("scheduleId"));
+            var enrollments = PaidClassAdmission.enrollmentsForStudent(db,schedule,student);
+            require(enrollments.size()<=1,"该学员有多条有效报名，请先核对");
+            if (enrollments.isEmpty()) {
+                require(!db.rows("SELECT membership_id FROM edu_attendance_membership WHERE schedule_id=? AND student_id=? "
+                        + "AND source='OFFLINE' AND payment_status='HISTORICAL' FOR UPDATE",schedule,student).isEmpty(),
+                        "该学员尚无本课的确认缴费或已核实线下名单");
+                row.put("source","OFFLINE");
+                row.put("paymentStatus","HISTORICAL");
+            } else {
+                row.put("enrollmentId",enrollments.get(0).get("enrollmentId"));
+                row.put("source","ENROLLED");
+                row.put("paymentStatus","ENROLLMENT");
+            }
             result.add(row);
         }
         require(!result.isEmpty(), "更正后的名单至少保留一名学员");
@@ -407,7 +437,7 @@ public class AttendanceLessonRosterService {
         for (long schedule : schedules) {
             for (var lesson : db.rows("SELECT lesson_id,roster_snapshot FROM edu_attendance_lesson "
                     + "WHERE schedule_id=? AND roster_snapshot IS NOT NULL FOR UPDATE", schedule)) {
-                var snapshot = rosterFor(lesson);
+                var snapshot = frozenRoster(lesson);
                 if (!hasStudent(snapshot, studentId)) continue;
                 require(!hasStudent(snapshot, existingId), "同一课次的历史名单包含两个档案，请先核对");
                 // Keep the frozen roster as submitted, changing only its student identity.
@@ -479,6 +509,7 @@ public class AttendanceLessonRosterService {
             require(found.size()==1,"请选择唯一有效报名；线下或试听请选择相应来源");enrollment=id(found.get(0).get("enrollmentId"));
         }
         if(enrollment!=null)require(!db.rows("SELECT enrollment_id FROM edu_enrollment WHERE enrollment_id=? AND schedule_id=? AND student_id=? AND parent_id=? AND del_flag='0' AND enrollment_status IN ('0','1','待确认','已确认','报名成功')",enrollment,schedule,input.studentId(),student.get("parentId")).isEmpty(),"报名与课程或学生不匹配");
+        if(enrollment!=null)require(!PaidClassAdmission.roster(db,schedule,List.of(Map.of("scheduleId",schedule,"enrollmentId",enrollment,"source",input.source())),true).isEmpty(),"报名尚未确认支付，不能加入班级名单");
         require(enrollment!=null?"ENROLLMENT".equals(input.paymentStatus()):Set.of("UNPAID","HISTORICAL","UNKNOWN").contains(text(input.paymentStatus())),"请明确收费状态；名单录入不会生成缴费记录");
         require(db.rows("SELECT membership_id FROM edu_attendance_membership WHERE schedule_id=? AND student_id=?",schedule,input.studentId()).isEmpty(),"该学生已有生效范围，请先核对名单");
         var c=course(schedule);var values=new LinkedHashMap<String,Object>();values.put("schedule_id",schedule);values.put("student_id",input.studentId());values.put("enrollment_id",enrollment);values.put("course_year",quarter.get("courseYear"));values.put("term_name",quarter.get("termName"));values.put("start_lesson",input.startLesson());values.put("end_lesson",input.endLesson());values.put("source",input.source());values.put("payment_status",input.paymentStatus());values.put("reason",input.reason());values.put("operator_id",SecurityUtils.getUserId());long membership=db.insert("edu_attendance_membership",values);audit(membership,"ADD",null,values,input.reason());return membership;
@@ -503,7 +534,7 @@ public class AttendanceLessonRosterService {
         if("2".equals(text(schedule.get("classMode")))) {require(accountRoles.contains("admin")||(accountRoles.contains("teacher")&&text(schedule.get("teacherId")).equals(text(SecurityUtils.getUserId()))),"只能提交自己课程的点名");return;}
         var lesson=forDate(body.getScheduleId(),body.getClassDate());
         require(accountRoles.contains("admin")||(accountRoles.contains("teacher")&&text(lesson.get("teacherId")).equals(text(SecurityUtils.getUserId()))),"只能提交自己课程的点名");
-        var roster=rosterFor(lesson);var enrollments=new HashMap<Long,Map<String,Object>>();var students=new HashMap<Long,Map<String,Object>>();
+        var roster=admitted(lesson,rosterFor(lesson),true);var enrollments=new HashMap<Long,Map<String,Object>>();var students=new HashMap<Long,Map<String,Object>>();
         for(var row:roster){if(row.get("enrollmentId")!=null)enrollments.put(id(row.get("enrollmentId")),row);if(row.get("studentId")!=null)students.put(id(row.get("studentId")),row);}
         var seen=new HashSet<String>();
         require(body.getDetails()!=null&&!body.getDetails().isEmpty(),"签到明细不能为空");
@@ -511,7 +542,7 @@ public class AttendanceLessonRosterService {
             require(d!=null,"签到明细不能为空");
             Map<String,Object> row;
             if(d.getEnrollmentId()!=null) {
-                row=enrollments.get(d.getEnrollmentId());require(row!=null,"学生不在本讲有效名单内");
+                row=enrollments.get(d.getEnrollmentId());require(row!=null,"学生不在本讲已缴费有效名单内，请刷新名单并核对收款");
                 if(d.getStudentId()!=null)require(row.get("studentId")!=null&&d.getStudentId()==id(row.get("studentId")),"学生档案与报名不匹配");
             } else {
                 require(d.getStudentId()!=null,"试听或调课学生必须关联学生档案");row=students.get(d.getStudentId());
@@ -588,9 +619,9 @@ public class AttendanceLessonRosterService {
     /** Review queues come from submitted sheets, not the full school calendar. */
     private List<Map<String,Object>> pendingReviewSheets(String role) {
         var stages="education".equals(role)?List.of("PENDING_FIRST"):"business_admin".equals(role)?List.of("PENDING_FINAL"):List.of("PENDING_FIRST","PENDING_FINAL");
-        return db.rows("SELECT sheet.schedule_id,DATE_FORMAT(sheet.class_date,'%Y-%m-%d') class_date,l.lesson_id,l.lesson_no,COALESCE(l.course_year,c.course_year) year,COALESCE(l.term_name,c.term_name) term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id,c.grade_name,c.subject_name,COALESCE(NULLIF(TRIM(u.nick_name),''),u.user_name) teacher_name,COALESCE(r.review_stage,CASE WHEN r.review_status='1' THEN 'FINAL' WHEN r.review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) stage,l.locked,l.roster_snapshot,c.class_mode,c.del_flag course_deleted,sheet.record_count "
+        return db.rows("SELECT sheet.schedule_id,DATE_FORMAT(sheet.class_date,'%Y-%m-%d') class_date,l.lesson_id,l.lesson_no,"+displayLessonNoSql("l")+",COALESCE(l.course_year,c.course_year) year,COALESCE(l.term_name,c.term_name) term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id,c.grade_name,c.subject_name,COALESCE(NULLIF(TRIM(u.nick_name),''),u.user_name) teacher_name,COALESCE(r.review_stage,CASE WHEN r.review_status='1' THEN 'FINAL' WHEN r.review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) stage,l.locked,l.roster_snapshot,c.class_mode,c.del_flag course_deleted,sheet.record_count "
                 +"FROM (SELECT schedule_id,class_date,MIN(sign_in_id) first_id,COUNT(*) record_count FROM edu_class_sign_in WHERE del_flag='0' GROUP BY schedule_id,class_date) sheet "
-                +"JOIN edu_class_sign_in r ON r.sign_in_id=sheet.first_id JOIN edu_course_schedule c ON c.schedule_id=sheet.schedule_id "
+                +"JOIN edu_class_sign_in r ON r.sign_in_id=sheet.first_id JOIN edu_course_schedule c ON c.schedule_id=sheet.schedule_id AND c.del_flag='0' "
                 +"LEFT JOIN edu_attendance_lesson l ON l.lesson_id=(SELECT MIN(z.lesson_id) FROM edu_attendance_lesson z WHERE z.schedule_id=sheet.schedule_id AND z.class_date=sheet.class_date) "
                 +"LEFT JOIN sys_user u ON u.user_id=COALESCE(l.teacher_id,c.teacher_id) "
                 +"WHERE COALESCE(r.review_stage,CASE WHEN r.review_status='1' THEN 'FINAL' WHEN r.review_status='2' THEN 'RETURNED' ELSE 'PENDING_FIRST' END) IN ("+String.join(",",Collections.nCopies(stages.size(),"?"))+") ORDER BY sheet.class_date,sheet.schedule_id",stages.toArray());
@@ -619,7 +650,7 @@ public class AttendanceLessonRosterService {
         for(var c:courses)for(var l:sync(id(c.get("scheduleId")))) { l.put("scheduleStatus",c.get("status"));candidates.add(l); }
         // Existing sheets, including pre-migration dates and single lessons, remain actionable.
         String teacherFilter="teacher".equals(role)?" AND COALESCE(l.teacher_id,c.teacher_id)=?":"";
-        var historical=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(r.class_date,'%Y-%m-%d') class_date,l.lesson_no,l.course_year year,l.term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.del_flag='0'"+teacherFilter,"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
+        var historical=db.rows("SELECT DISTINCT c.schedule_id,DATE_FORMAT(r.class_date,'%Y-%m-%d') class_date,l.lesson_no,l.course_year year,l.term_name,c.period_name,COALESCE(l.course_name,c.course_class_name) course_name,TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i') start_time,TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i') end_time,c.status schedule_status,COALESCE(l.teacher_id,c.teacher_id) teacher_id FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id AND c.del_flag='0' LEFT JOIN edu_attendance_lesson l ON l.schedule_id=r.schedule_id AND l.class_date=r.class_date WHERE r.del_flag='0'"+teacherFilter,"teacher".equals(role)?new Object[]{SecurityUtils.getUserId()}:new Object[]{});
         var bookings = db.rows("SELECT c.schedule_id,DATE_FORMAT(e.class_date,'%Y-%m-%d') class_date,"
                 + "c.course_class_name course_name,TIME_FORMAT(c.start_time,'%H:%i') start_time,"
                 + "TIME_FORMAT(c.end_time,'%H:%i') end_time,c.status schedule_status,c.teacher_id,"
@@ -651,7 +682,7 @@ public class AttendanceLessonRosterService {
         }
         // Metadata supports filters without sending unrelated rosters or user records to the client.
         var courseMetadata=new HashMap<String,Map<String,Object>>();
-        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name,period_name,class_mode FROM edu_course_schedule"))courseMetadata.put(text(c.get("scheduleId")),c);
+        for(var c:db.rows("SELECT schedule_id,grade_name,subject_name,teacher_id,course_year,term_name,period_name,class_mode FROM edu_course_schedule WHERE del_flag='0'"))courseMetadata.put(text(c.get("scheduleId")),c);
         var teacherNames=new HashMap<String,String>();
         for(var t:db.rows("SELECT user_id,COALESCE(NULLIF(TRIM(nick_name),''),user_name) teacher_name FROM sys_user"))teacherNames.put(text(t.get("userId")),text(t.get("teacherName")));
         for(var l:candidates) {

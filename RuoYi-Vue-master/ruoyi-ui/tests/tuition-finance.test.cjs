@@ -940,10 +940,12 @@ function staffRefund(
   roles = ['admin'],
   permissions = ['*:*:*']
 ) {
-  return component('tuitionRefund', {
+  const instance = component('tuitionRefund', {
     $store: { state: { user: { id: '2', roles, permissions } } },
     ...dependencies,
   })
+  instance.workflowTab = 'legacy'
+  return instance
 }
 test('rendered two-stage actions show education then administrator completion and preserve legacy history', async () => {
   const instance = staffRefund()

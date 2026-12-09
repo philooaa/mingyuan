@@ -27,6 +27,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectEduScheduleAdjustmentList" parameterType="EduScheduleAdjustment" resultMap="EduScheduleAdjustmentResult">
         <include refid="selectEduScheduleAdjustmentVo"/>
         <where>
+            (schedule_id = 0 or exists(select 1 from edu_course_schedule visible_course where visible_course.schedule_id=edu_schedule_adjustment.schedule_id and visible_course.del_flag='0'))
             <if test="scheduleId != null "> and schedule_id = #{scheduleId}</if>
             <if test="termName != null  and termName != ''"> and term_name = #{termName}</if>
             <if test="periodName != null  and periodName != ''"> and period_name = #{periodName}</if>

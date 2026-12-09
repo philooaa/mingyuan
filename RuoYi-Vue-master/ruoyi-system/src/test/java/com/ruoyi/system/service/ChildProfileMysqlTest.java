@@ -38,9 +38,11 @@ public class ChildProfileMysqlTest extends ChildCenterMysqlTest {
         assertEquals(edit.studentName,db.one("SELECT student_name FROM edu_enrollment WHERE enrollment_id=?",enrollment).get("studentName"));balances(a,5,2,0);
         var enrollmentBefore=db.one("SELECT * FROM edu_enrollment WHERE enrollment_id=?",enrollment);
         edit.studentName="再次更名";tx(()->{credits.editChild(a,edit,false);return null;});
-        assertEquals(enrollmentBefore,db.one("SELECT * FROM edu_enrollment WHERE enrollment_id=?",enrollment));
+        var enrollmentAfter=db.one("SELECT * FROM edu_enrollment WHERE enrollment_id=?",enrollment);
+        assertEquals("再次更名",enrollmentAfter.get("studentName"));
+        for(var key:enrollmentBefore.keySet())if(!List.of("studentName","updateBy","updateTime").contains(key))assertEquals(enrollmentBefore.get(key),enrollmentAfter.get(key),key);
         var record=((List<Map<String,Object>>)personal.records(parent,false,"enrollments",1,false,a,false).get("rows")).get(0);
-        assertEquals("唯一档案新名",record.get("studentName"));assertEquals("再次更名",record.get("childName"));
+        assertEquals("再次更名",record.get("studentName"));assertEquals("再次更名",record.get("childName"));
         assertTrue(((List<Map<String,Object>>)personal.records(parent,false,"history",1,false,a,false).get("rows")).stream().filter(x->"CREDIT".equals(x.get("source"))).allMatch(x->"再次更名".equals(x.get("title"))));
         long classSchedule=id(db.one("SELECT schedule_id FROM edu_course_schedule WHERE class_mode='1' AND del_flag='0' AND status='0' AND recruit_status='0' ORDER BY schedule_id LIMIT 1"),"scheduleId");
         var body=new MiniAppEnrollmentBody();body.setScheduleId(classSchedule);body.setLessonAccountId(a);body.setStudentName(original.studentName);body.setContactPhone("");tx(()->classes.enroll(body));
@@ -49,7 +51,7 @@ public class ChildProfileMysqlTest extends ChildCenterMysqlTest {
         edit.gradeName="无效年级";assertThrows(Exception.class,()->tx(()->{credits.editChild(a,edit,false);return null;}));
         assertEquals(studentBefore,db.one("SELECT * FROM edu_student WHERE student_id=?",originalAccount.get("studentId")));
         ScheduleCrudTest.principal(otherParent,"parent");assertThrows(Exception.class,()->tx(()->credits.enrollmentChild(otherParent,a,"",grade,null,null)));assertThrows(Exception.class,()->tx(()->credits.ownForHold(a,otherParent,"再次更名",1)));assertThrows(Exception.class,()->tx(()->{credits.editChild(a,edit,false);return null;}));
-        System.out.println("PASS: canonical student profile across parent/admin/search/new class and one-to-one enrollments, original creation retry, current package identity, unchanged account/enrollment snapshots, invalid edits rollback and owner isolation");
+        System.out.println("PASS: canonical child profile, synchronized enrollment names, immutable account creation retry, current package identity, invalid edits rollback and owner isolation");
     }
     public static void main(String[] args)throws Exception{var t=new ChildProfileMysqlTest();t.setup();t.childCenter();t.canonicalProfile();}
 }

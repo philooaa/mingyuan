@@ -61,7 +61,7 @@ public class FinancePrivateStorage {
 
   public Map<String, Object> uploadEvidence(long actor, String type, long id, MultipartFile file)
       throws IOException {
-    if (!Set.of("PAYMENT", "REFUND", "HISTORY").contains(type) || id <= 0 || actor <= 0)
+    if (!Set.of("PAYMENT", "REFUND", "HISTORY", "COURSE_REFUND").contains(type) || id <= 0 || actor <= 0)
       throw new ServiceException("凭证业务参数无效");
     String name = Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT);
     if (file.isEmpty() || file.getSize() > 10L * 1024 * 1024)

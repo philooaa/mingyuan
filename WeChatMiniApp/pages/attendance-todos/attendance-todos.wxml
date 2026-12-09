@@ -47,7 +47,7 @@
   <view wx:if="{{role === 'teacher'}}" class="lesson-grid">
     <button wx:for="{{items}}" wx:key="rowKey" data-index="{{index}}" bindtap="open" disabled="{{item.bookingRequired}}"
       class="lesson-button {{item.attendanceTone}}" hover-class="lesson-button-pressed">
-      <text class="lesson-number">{{item.lessonNo ? '第 ' + item.lessonNo + ' 讲' : '课次'}}</text>
+      <text class="lesson-number">{{(item.displayLessonNo || item.lessonNo) ? '第 ' + (item.displayLessonNo || item.lessonNo) + ' 讲' : '课次'}}</text>
       <text class="lesson-date">{{item.shortClassDate}}</text>
       <view class="lesson-status"><text class="lesson-dot"></text><text>{{item.attendanceLabel}}</text></view>
     </button>
@@ -55,7 +55,7 @@
   <block wx:else>
   <view class="todo-card" wx:for="{{items}}" wx:key="rowKey" data-index="{{index}}" bindtap="open" hover-class="todo-card-pressed">
     <view class="course-heading"><view class="course-name">{{item.courseName || '未命名课程'}}</view><text class="stage-tag {{item.overdue ? 'overdue' : ''}}">{{role === 'education' ? '待初审' : '待终审'}}</text></view>
-    <view class="course-tags"><text wx:if="{{item.gradeName}}">{{item.gradeName}}</text><text wx:if="{{item.subjectName}}">{{item.subjectName}}</text><text wx:if="{{item.lessonNo}}">第 {{item.lessonNo}} 讲</text></view>
+    <view class="course-tags"><text wx:if="{{item.gradeName}}">{{item.gradeName}}</text><text wx:if="{{item.subjectName}}">{{item.subjectName}}</text><text wx:if="{{item.displayLessonNo || item.lessonNo}}">第 {{item.displayLessonNo || item.lessonNo}} 讲</text></view>
     <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="course-teacher" wx:if="{{item.teacherName}}">任课教师 · {{item.teacherName}}</view>
     <view class="course-date"><text class="date-label">上课日期</text><text>{{item.classDate}}</text><text class="course-time" wx:if="{{item.startTime && item.endTime}}">{{item.startTime}}–{{item.endTime}}</text></view>
     <view class="course-footer"><view class="expected-count">应到 <text>{{item.expectedCount || 0}}</text> 人</view><view class="course-action">{{role === 'education' ? '去初审' : '去终审'}}<text class="action-arrow">›</text></view></view>

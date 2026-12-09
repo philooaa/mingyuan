@@ -265,7 +265,8 @@
           </el-col>
           <el-col :span="24">
             <el-form-item label="学生姓名" prop="studentName">
-              <el-input v-model="form.studentName" placeholder="请输入学生姓名" :disabled="!!form.lessonAccountId || (form.enrollmentId == null && childChoice!=='new')" />
+              <el-input v-model="form.studentName" placeholder="请输入学生姓名" maxlength="30" :disabled="form.enrollmentId == null && childChoice!=='new'" />
+              <div v-if="form.enrollmentId != null" class="edu-table-secondary">{{ form.lessonAccountId || form.studentId ? '修改姓名会同步该孩子资料及其全部报名记录' : '当前记录未关联孩子资料，仅修改本条报名姓名' }}</div>
             </el-form-item>
           </el-col>
           <el-col :span="24">
@@ -526,7 +527,7 @@ export default {
       const enrollmentId = row.enrollmentId || this.ids
       getEnrollment(enrollmentId).then(response => {
         if (response.data.classDate) { this.openSingle(response.data); return }
-        this.form = response.data
+        this.form = { ...response.data, params: { originalStudentName: response.data.studentName } }
         this.open = true
         this.title = "修改课程报名"
       })
@@ -622,6 +623,9 @@ export default {
       const body = {}
       for (const key of ['enrollmentId', 'enrollmentCode', 'scheduleId', 'parentId', 'lessonAccountId', 'studentRequestKey', 'studentName', 'studentPhone', 'contactPhone', 'remark']) {
         if (this.form[key] !== undefined) body[key] = this.form[key]
+      }
+      if (this.form.enrollmentId != null && this.form.params && this.form.params.originalStudentName !== undefined) {
+        body.params = { originalStudentName: this.form.params.originalStudentName }
       }
       return body
     },

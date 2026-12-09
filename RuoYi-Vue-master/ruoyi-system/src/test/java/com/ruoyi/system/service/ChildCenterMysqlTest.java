@@ -69,7 +69,7 @@ public class ChildCenterMysqlTest extends LessonCreditMysqlTest {
         var paymentBefore=db.one("SELECT * FROM edu_tuition_payment WHERE payment_id=?",pending.get("paymentId"));
         var receiptBefore=db.rows("SELECT * FROM edu_tuition_receipt WHERE payment_id=?",pending.get("paymentId"));assertFalse(receiptBefore.isEmpty());
         var draft=new LessonCreditService.AccountDraft();draft.studentName="当前新姓名";draft.gradeName=grade;draft.contactPhone="";tx(()->{credits.editChild(a,draft,false);return null;});
-        assertEquals("当前新姓名",personal.ownedChild(a).get("studentName"));assertEquals("同名学生",db.one("SELECT student_name FROM edu_enrollment WHERE enrollment_id=?",ea).get("studentName"));assertEquals("同名学生",db.one("SELECT student_name FROM edu_class_sign_in WHERE enrollment_id=?",ea).get("studentName"));
+        assertEquals("当前新姓名",personal.ownedChild(a).get("studentName"));assertEquals("当前新姓名",db.one("SELECT student_name FROM edu_enrollment WHERE enrollment_id=?",ea).get("studentName"));assertEquals("同名学生",db.one("SELECT student_name FROM edu_class_sign_in WHERE enrollment_id=?",ea).get("studentName"));
         assertEquals(bindings,db.rows("SELECT * FROM edu_referral_binding WHERE invitee_id=? OR referrer_id=?",parent,parent).toString());
         assertEquals(paymentBefore,db.one("SELECT * FROM edu_tuition_payment WHERE payment_id=?",pending.get("paymentId")));
         assertEquals(receiptBefore,db.rows("SELECT * FROM edu_tuition_receipt WHERE payment_id=?",pending.get("paymentId")));

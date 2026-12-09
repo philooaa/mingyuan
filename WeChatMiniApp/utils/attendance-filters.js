@@ -10,7 +10,9 @@ const reviewLabels = {year:'全部年份',termName:'全部季度',lessonNo:'全�
 const teacherLabels = {year:reviewLabels.year,termName:reviewLabels.termName,lessonNo:reviewLabels.lessonNo,gradeName:reviewLabels.gradeName,classMode:'全部课程'}
 const classModes = ['班课','一对一']
 function filterValue(row, field) {
-  return field === 'classMode' ? classModes[String(row.classMode) === '2' ? 1 : 0] : String(row[field] || '').trim()
+  if (field === 'classMode') return classModes[String(row.classMode) === '2' ? 1 : 0]
+  const value = field === 'lessonNo' ? (row.displayLessonNo || row.lessonNo) : row[field]
+  return String(value || '').trim()
 }
 function state(rows = [], selected = {}, teacher = false, review = false) {
   const fields = teacher ? teacherLabels : review ? reviewLabels : labels

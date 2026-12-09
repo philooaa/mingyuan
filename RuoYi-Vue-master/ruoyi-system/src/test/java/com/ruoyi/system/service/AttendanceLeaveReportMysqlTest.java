@@ -29,6 +29,7 @@ class AttendanceLeaveReportMysqlTest {
         var db=fixture.db;
         db.jdbc().execute("CREATE TABLE IF NOT EXISTS sys_dict_data(dict_label VARCHAR(30),dict_type VARCHAR(30),dict_value VARCHAR(30),status CHAR(1),dict_code BIGINT)");
         db.jdbc().execute("ALTER TABLE edu_student ADD student_phone VARCHAR(11)");
+        db.jdbc().execute("DROP TABLE edu_student_lesson_account");
         db.jdbc().execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,student_id BIGINT,remaining_credits INT DEFAULT 0,reserved_credits INT DEFAULT 0,consumed_credits INT DEFAULT 0,request_key VARCHAR(50),create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME)");
         db.jdbc().execute("CREATE TABLE edu_classroom(classroom_id BIGINT PRIMARY KEY,campus_name VARCHAR(50),classroom_name VARCHAR(50))");
         db.jdbc().execute("ALTER TABLE edu_course_schedule ADD classroom_id BIGINT");

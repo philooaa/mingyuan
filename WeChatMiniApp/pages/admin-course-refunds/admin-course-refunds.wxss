@@ -1,0 +1,11 @@
+@import '../../utils/tuition.wxss';
+.note{width:100%;min-height:140rpx;box-sizing:border-box;margin:18rpx 0;padding:20rpx;background:#f5f8fc;border-radius:14rpx;font-size:27rpx}
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:flex-end}
+.sheet{box-sizing:border-box;background:#fff;width:100%;height:85vh;border-radius:24rpx 24rpx 0 0;display:flex;flex-direction:column;overflow:hidden}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:16rpx;padding:24rpx 28rpx;flex-shrink:0;border-bottom:1rpx solid #edf1f7}
+.sheet-head .title{flex:1;min-width:0}.sheet-head .small{flex-shrink:0;width:auto;margin:0;padding-left:24rpx;padding-right:24rpx}
+.sheet-scroll{flex:1;height:0;min-height:0;width:100%}
+.sheet-content{padding:0 28rpx 28rpx;box-sizing:border-box}
+.sheet-footer{flex-shrink:0;padding:18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #edf1f7;background:#fff}.sheet-footer button{margin:0}
+.form-label{margin-top:24rpx;color:#34465f;font-size:28rpx;font-weight:600}
+.course{border:2rpx solid #e6ebf4;border-radius:16rpx;padding:20rpx;margin:16rpx 0;line-height:1.7}.course.chosen{border-color:#2866d7;background:#f0f6ff}

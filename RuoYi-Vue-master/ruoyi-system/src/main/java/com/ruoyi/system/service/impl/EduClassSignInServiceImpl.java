@@ -623,7 +623,7 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
             course.setTeacherId(teacher == null ? null : Long.valueOf(teacher.toString()));
             availability.checkLessonTime(course,lessonId,newDate,start,end);
         }
-        var roster = rosterService.correctedRoster(lesson,input.removeKeys(),input.addStudentIds());
+        var roster = rosterService.correctedRoster(lesson,input.removeKeys(),input.addStudentIds(),single);
         var before = snapshot(scheduleId,day);
         var event = new LinkedHashMap<String,Object>();
         event.put("action",LESSON_CORRECTION);

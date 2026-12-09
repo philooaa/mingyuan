@@ -153,7 +153,7 @@ Page({
     if (!this._active || this.data.submitting || !t.auth('staff')) return
     const id = e.currentTarget.dataset.id
     if (!t.can('system:tuitionRefund:' + (id ? 'query' : 'list'))) return
-    wx.navigateTo({ url: '/pages/admin-tuition-refunds/admin-tuition-refunds' + (id ? '?id=' + encodeURIComponent(String(id)) : this.id ? '?enrollmentId=' + encodeURIComponent(this.id) : '') })
+    wx.navigateTo({ url: id ? '/pages/admin-tuition-refunds/admin-tuition-refunds?id=' + encodeURIComponent(String(id)) : '/pages/admin-course-refunds/admin-course-refunds' })
   },
   editPrice() {
     if (this.data.detail && this.data.detail.billType === 'CREDIT_PACKAGE') return

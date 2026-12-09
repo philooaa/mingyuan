@@ -26,6 +26,7 @@ const routePermissions = {
   '/pages/admin-transactions/admin-transactions': 'edu:transaction:manage',
   '/pages/admin-tuition/admin-tuition': 'system:tuition:list',
   '/pages/admin-tuition-refunds/admin-tuition-refunds': 'system:tuitionRefund:list',
+  '/pages/admin-course-refunds/admin-course-refunds': 'system:tuitionRefund:list',
   '/pages/admin-course-price/admin-course-price': 'system:coursePrice:list',
   '/pages/admin-referral/admin-referral': 'system:coupon:list',
   '/pages/admin-teachers/admin-teachers': 'system:salaryConfig:list',

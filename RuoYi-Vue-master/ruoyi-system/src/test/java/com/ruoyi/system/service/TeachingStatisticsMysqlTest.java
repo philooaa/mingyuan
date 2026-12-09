@@ -34,10 +34,13 @@ class TeachingStatisticsMysqlTest {
                 j.execute("CREATE TABLE edu_class_sign_in(sign_in_id BIGINT PRIMARY KEY,schedule_id BIGINT,enrollment_id BIGINT,student_id BIGINT,student_name VARCHAR(60),class_date DATE,del_flag CHAR(1) DEFAULT '0',sign_status CHAR(1),review_stage VARCHAR(30),review_status CHAR(1))");
                 j.execute("INSERT INTO sys_user VALUES(10,'同名教师','甲'),(9007199254740993,'同名教师','乙')");
                 j.execute("INSERT INTO edu_course_schedule VALUES(1,2026,'秋季','周六','DAILY',NULL,'2026-10-01','2026-10-06','08:00','10:00','初一','数学','1','初一数学甲班',10,'甲'),(2,2026,'秋季','周日','DAILY',NULL,'2026-10-01','2026-10-02','10:15','12:15','初一','数学','1','初一数学乙班',10,'甲'),(3,2026,'秋季','周六','CUSTOM_DATES','[\"2026-10-01\",\"2026-10-03\"]','2026-10-01','2026-10-03','13:15','15:15','六年级','数学','1','小学数学',9007199254740993,'乙'),(4,2026,'秋季','周六','DAILY',NULL,'2026-10-01','2026-10-01','08:00','10:00','高一','数学','2','高中一对一',10,'甲'),(5,2027,'春季','周六','DAILY',NULL,'2027-03-01','2027-03-01','08:00','10:00','初一','英语','1','其他年份学科',10,'甲')");
+                j.execute("ALTER TABLE edu_course_schedule ADD del_flag CHAR(1) DEFAULT '0',ADD status CHAR(1) DEFAULT '0',ADD recruit_status CHAR(1) DEFAULT '0'");
                 j.execute("INSERT INTO edu_student VALUES(1,'同名学生','0'),(2,'同名学生','0'),(3,'线下生','0'),(4,'试听生','0'),(5,'已取消','0'),(6,'晚入班','0'),(7,'小学学生','0'),(8,'高中学生','0'),(9,'已移出','0')");
                 j.execute("INSERT INTO edu_student_lesson_account VALUES(200,500,2)");
                 j.execute("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,lesson_account_id,parent_id,student_name,bill_type,enrollment_status) VALUES(1,1,1,NULL,500,'同名学生',NULL,'报名成功'),(2,1,NULL,200,500,'同名学生',NULL,'待确认'),(3,1,1,NULL,500,'同名学生',NULL,'1'),(4,1,5,NULL,500,'已取消',NULL,'已取消'),(5,1,6,NULL,500,'晚入班',NULL,'0'),(6,2,1,NULL,500,'同名学生',NULL,'1'),(7,3,7,NULL,500,'小学学生',NULL,'1'),(8,4,8,NULL,500,'高中学生',NULL,'1'),(9,1,5,NULL,500,'合单', 'CART_ORDER','1'),(10,1,9,NULL,500,'已移出',NULL,'1'),(11,1,5,NULL,500,'已拒绝',NULL,'老师已拒绝')");
+                j.execute("ALTER TABLE edu_enrollment ADD pay_status VARCHAR(20) DEFAULT '已支付',ADD billing_status VARCHAR(30) DEFAULT 'OPEN',ADD settlement_method CHAR(1) DEFAULT 'C',ADD order_enrollment_id BIGINT");
                 j.execute("INSERT INTO edu_attendance_membership VALUES(1,1,NULL,3,1,NULL,'OFFLINE'),(2,1,NULL,4,1,NULL,'TRIAL'),(3,1,5,6,5,NULL,'ENROLLED'),(4,1,10,9,1,0,'ENROLLED')");
+                j.execute("ALTER TABLE edu_attendance_membership ADD payment_status VARCHAR(30) DEFAULT 'HISTORICAL'");
                 String snapshot=JSON.toJSONString(List.of(Map.of("studentId","1","enrollmentId","1","source","ENROLLED"),Map.of("studentId","2","enrollmentId","2","source","ENROLLED"),Map.of("studentId","3","source","OFFLINE"),Map.of("studentId","4","source","TRIAL")));
                 j.update("INSERT INTO edu_attendance_lesson VALUES(100,1,1,'2026-10-01','2026-10-01',9007199254740993,'08:00','10:00',0,1,?)",snapshot);
                 j.execute("INSERT INTO edu_schedule_adjustment VALUES(0,'秋季','周六','2026-10-02',NULL),(1,'秋季','周六','2026-10-02','2026-10-07')");
@@ -91,6 +94,39 @@ class TeachingStatisticsMysqlTest {
                 assertThrows(ServiceException.class,()->new TeachingStatisticsService.Filter(2026,"","bogus","",null,null));
                 j.update("UPDATE edu_course_schedule SET term_name='寒假二期' WHERE schedule_id=3");
                 assertEquals(1,service.report(new TeachingStatisticsService.Filter(2026,"寒假","primary","数学",null,2)).registered().size());
+
+                j.update("UPDATE edu_enrollment SET pay_status='未支付' WHERE enrollment_id IN (1,3)");
+                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                j.update("UPDATE edu_enrollment SET pay_status='已支付',billing_status='HISTORY_PENDING' WHERE enrollment_id IN (1,3)");
+                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                j.update("UPDATE edu_enrollment SET billing_status='OPEN' WHERE enrollment_id IN (1,3)");
+                j.update("UPDATE edu_attendance_membership SET payment_status='UNKNOWN' WHERE membership_id=1");
+                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                j.update("UPDATE edu_attendance_membership SET payment_status='HISTORICAL' WHERE membership_id=1");
+                assertEquals(5,service.summary(filter("junior",null,null)).get("registeredCount"));
+
+                // Disabling/closing recruitment keeps history; deletion excludes every navigation level.
+                j.update("UPDATE edu_course_schedule SET status='1' WHERE schedule_id=1");
+                j.update("UPDATE edu_course_schedule SET recruit_status='1' WHERE schedule_id=2");
+                var history=service.courseStatistics(filter("junior",null,null),1,30);
+                assertEquals(5,history.get("registeredCount"));assertEquals(new BigDecimal("4"),history.get("consumedCount"));assertEquals(2,history.get("total"));
+                assertEquals(4,service.courseStudents(courseFilter,1,30).get("registeredCount"));
+                assertEquals(new BigDecimal("4"),service.courseStudents(courseFilter,1,30).get("consumedCount"));
+                assertEquals(1,service.courseStudentLessons(lectureThree,"studentId:1",1,30).get("total"));
+                j.update("UPDATE edu_course_schedule SET del_flag='2' WHERE schedule_id=1");
+                var remaining=service.courseStatistics(filter("junior",null,null),1,30);
+                assertEquals(1,remaining.get("registeredCount"));assertEquals(BigDecimal.ZERO,remaining.get("consumedCount"));assertEquals(1,remaining.get("total"));
+                assertEquals("2",((List<Map<String,Object>>)remaining.get("rows")).get(0).get("scheduleId"));
+                assertEquals(1,service.summary(filter("junior",null,null)).get("registeredCount"));
+                assertEquals(0,service.details(filter("junior",null,null),"consumed",1,30).get("total"));
+                assertEquals(1,service.students(filter("junior",null,null),"registered",1,30).get("recordTotal"));
+                assertEquals(0,service.courseStudents(courseFilter,1,30).get("total"));
+                assertEquals(0,service.courseStudentLessons(courseFilter,"studentId:1",1,30).get("total"));
+                assertEquals(0,service.courseStatistics(lectureThree,1,30).get("total"));
+                assertEquals(0,service.studentDetails(courseFilter,"consumed","studentId:1",1,30).get("total"));
+                assertTrue(((List<Map<String,Object>>)service.options().get("lessons")).stream().noneMatch(o->"6".equals(o.get("value"))));
+                assertEquals(10,j.queryForObject("SELECT COUNT(*) FROM edu_class_sign_in",Integer.class)); // data is excluded, never erased
+
             } finally { admin.createStatement().execute("DROP DATABASE "+schema); }
         }
     }

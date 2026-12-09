@@ -50,6 +50,7 @@ class SignReviewMysqlTest {
         inject("singleDb",repo);
         jdbc.execute("CREATE TABLE edu_attendance_lesson(lesson_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,original_date DATE,class_date DATE,cancelled TINYINT DEFAULT 0,roster_snapshot LONGTEXT,teacher_id BIGINT,start_time TIME,end_time TIME,locked TINYINT,course_name VARCHAR(200),lesson_no INT,course_year INT,term_name VARCHAR(64))");
         jdbc.execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE,lesson_completed_time DATETIME,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(30),enrollment_status VARCHAR(20) DEFAULT '1',settlement_method CHAR(1),lesson_account_id BIGINT,lesson_credits DECIMAL(8,2),lesson_completed_by BIGINT,update_by VARCHAR(64),update_time DATETIME,del_flag CHAR(1) DEFAULT '0')");
+        jdbc.execute("ALTER TABLE edu_enrollment ADD bill_type VARCHAR(30) DEFAULT 'COURSE', ADD order_enrollment_id BIGINT, ADD pay_status VARCHAR(20) DEFAULT '已支付', ADD billing_status VARCHAR(20) DEFAULT 'OPEN'");
         jdbc.execute("CREATE TABLE edu_student(student_id BIGINT PRIMARY KEY,parent_id BIGINT,student_name VARCHAR(30),del_flag CHAR(1) DEFAULT '0')");
         jdbc.execute("CREATE TABLE sys_user(user_id BIGINT PRIMARY KEY,user_name VARCHAR(30),nick_name VARCHAR(30),phonenumber VARCHAR(11),status CHAR(1) DEFAULT '0',del_flag CHAR(1) DEFAULT '0')");
         jdbc.update("INSERT INTO sys_user(user_id,user_name,nick_name,phonenumber) VALUES(10,'教师真名','教师昵称',NULL),(30,'家长','家长昵称','11111111111')");
@@ -65,7 +66,7 @@ class SignReviewMysqlTest {
         jdbc.execute("CREATE TABLE edu_tuition_refund(refund_id BIGINT PRIMARY KEY, active_class_sign_in_id BIGINT)");
         jdbc.execute("CREATE TABLE edu_class_leave_request(leave_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE)");
         jdbc.execute("CREATE TABLE edu_schedule_adjustment(adjustment_id BIGINT AUTO_INCREMENT PRIMARY KEY,schedule_id BIGINT,original_date DATE,adjusted_date DATE,term_name VARCHAR(64),period_name VARCHAR(64),reason VARCHAR(100),create_by VARCHAR(64),update_by VARCHAR(64),update_time DATETIME)");
-        jdbc.execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,remaining_credits DECIMAL(8,2),reserved_credits DECIMAL(8,2),consumed_credits DECIMAL(8,2),update_by VARCHAR(64),update_time DATETIME)");
+        jdbc.execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,student_id BIGINT,remaining_credits DECIMAL(8,2),reserved_credits DECIMAL(8,2),consumed_credits DECIMAL(8,2),update_by VARCHAR(64),update_time DATETIME)");
         jdbc.execute("CREATE TABLE edu_lesson_credit_event(event_id BIGINT AUTO_INCREMENT PRIMARY KEY,account_id BIGINT,enrollment_id BIGINT,action VARCHAR(20),quantity DECIMAL(8,2),remaining_after DECIMAL(8,2),reserved_after DECIMAL(8,2),consumed_after DECIMAL(8,2),request_key VARCHAR(100) UNIQUE,reason VARCHAR(255),actor_id BIGINT,actor_name VARCHAR(64),create_time DATETIME)");
     }
     void inject(String name,Object value)throws Exception{var f=EduClassSignInServiceImpl.class.getDeclaredField(name);f.setAccessible(true);f.set(service,value);}
@@ -99,6 +100,7 @@ class SignReviewMysqlTest {
         String date="2026-10-19", moved="2026-10-20";
         jdbc.update("UPDATE edu_course_schedule SET class_pattern='DAILY',start_date=?,end_date=?,start_time='10:00',end_time='12:00' WHERE schedule_id=1",date,date);
         jdbc.update("INSERT INTO edu_student(student_id,student_name) VALUES(161,'原学员'),(162,'加入学员')");
+        jdbc.update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_id,parent_id,student_name,pay_status) VALUES(161,1,161,30,'原学员','已支付'),(162,1,162,30,'加入学员','已减免')");
         jdbc.update("INSERT INTO edu_attendance_lesson(lesson_id,schedule_id,original_date,class_date,teacher_id,start_time,end_time,locked,roster_snapshot,lesson_no) VALUES(170,1,?,?,10,'10:00','12:00',1,?,1)",
                 date,date,"[{\"studentId\":\"161\",\"studentName\":\"原学员\",\"source\":\"OFFLINE\"}]");
         var roster = new AttendanceLessonRosterService(repo);
@@ -137,7 +139,7 @@ class SignReviewMysqlTest {
         jdbc.update("UPDATE edu_course_schedule SET class_mode='2',start_time='10:00',end_time='12:00' WHERE schedule_id=1");
         jdbc.update("DELETE FROM edu_class_sign_in");
         jdbc.update("INSERT INTO edu_enrollment(enrollment_id,schedule_id,student_name,class_date,parent_id,settlement_method,lesson_account_id,lesson_credits,lesson_completed_time,enrollment_status) VALUES(170,1,'已消课学生',?,30,'P',171,2,NOW(),'报名成功')",date);
-        jdbc.update("INSERT INTO edu_student_lesson_account VALUES(171,30,3,0,2,NULL,NULL)");
+        jdbc.update("INSERT INTO edu_student_lesson_account VALUES(171,30,NULL,3,0,2,NULL,NULL)");
         jdbc.update("INSERT INTO edu_lesson_credit_event(account_id,enrollment_id,action,quantity,request_key) VALUES(171,170,'CONSUME',2,'CONSUME:170')");
         jdbc.update("INSERT INTO edu_class_sign_in(schedule_id,class_date,enrollment_id,student_name,sign_status,review_status,review_stage) VALUES(1,?,170,'已消课学生','1','1','FINAL')",date);
         inject("rosterService",new AttendanceLessonRosterService(repo));

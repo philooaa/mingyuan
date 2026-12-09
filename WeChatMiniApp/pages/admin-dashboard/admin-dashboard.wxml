@@ -10,10 +10,10 @@
   </view>
   <view wx:if="{{statsLoading}}" class="muted">统计中…</view><view wx:if="{{statsError}}" class="card" bindtap="retryStatistics">{{statsError}} · 点击重试</view>
   <view class="statistics-totals">
-   <view class="statistics-total"><view class="muted">已报名数据人次</view><view class="statistics-number">{{statsReport ? statsReport.registeredCount : '—'}}<text> 人次</text></view><view class="muted">有效报名及线下在班学员</view></view>
+   <view class="statistics-total"><view class="muted">已报名数据人次</view><view class="statistics-number">{{statsReport ? statsReport.registeredCount : '—'}}<text> 人次</text></view><view class="muted">已支付报名及已核对历史收费学员</view></view>
    <view class="statistics-total consumed"><view class="muted">已消课数据人次</view><view class="statistics-number">{{statsReport ? statsReport.consumedCount : '—'}}<text> 人次</text></view><view class="muted">已复核到课并完成上课</view></view>
   </view>
-  <view class="muted statistics-rule">报名：同一学生每门课程计1人次，不含试听；消课按每次到课累计，一对一仍按1.5人次。</view>
+  <view class="muted statistics-rule">报名：仅已支付或历史收费已核对，同一学生每门课程计1人次，不含试听；消课按每次到课累计，一对一仍按1.5人次。</view>
   <view class="heading">课程统计 · 共 {{statsCoursesTotal}} 门</view>
   <view class="muted">先选课程，再查看学员总览及每讲消课详情。</view>
   <view wx:if="{{!statsLoading && !statsError && statsReport && !statsCourses.length}}" class="card">当前条件下暂无课程</view>
@@ -48,7 +48,7 @@
   <view wx:if="{{!statsDetailsLoading && !statsDetailsError && !statsRows.length}}" class="card">当前条件下暂无学员</view>
   <view wx:for="{{statsRows}}" wx:key="studentKey" class="card statistics-detail" data-index="{{index}}" bindtap="openStatsStudent">
    <view class="statistics-detail-head"><text>{{item.studentName}}</text><text>›</text></view>
-   <view class="muted">{{item.registeredCount ? '有效报名 / 在班学员' : '历史到课 / 试听等到课学员'}}</view>
+   <view class="muted">{{item.registeredCount ? '已支付报名 / 已核对历史收费' : '历史到课 / 试听等到课学员'}}</view>
    <view class="statistics-course-counts"><view>已报名<text>{{item.registeredCount}} 人次</text></view><view>已消课<text>{{item.consumedCount}} 人次</text></view></view>
    <view class="muted">已消课 {{item.consumedActualCount}} 讲 · 查看每讲详情 ›</view>
   </view>

@@ -162,7 +162,7 @@ test('each assigned role sees only its own workspace; education confirms tuition
       assert.equal(routes.includes('/pages/admin-transactions/admin-transactions'), false)
     }
     if (role === 'teacher') assert.ok(routes.includes('/pages/teacher-students/teacher-students'))
-    assert.equal(routes.includes('/pages/admin-tuition-refunds/admin-tuition-refunds'), ['admin', 'education'].includes(role))
+    assert.equal(routes.includes('/pages/admin-course-refunds/admin-course-refunds'), role === 'education')
     assert.equal(routes.includes('/pages/sign-review/sign-review'), ['admin', 'education'].includes(role))
     assert.equal(h.calls.some(o => o.url === '/miniapp/login'), false)
     h.p.onUnload()

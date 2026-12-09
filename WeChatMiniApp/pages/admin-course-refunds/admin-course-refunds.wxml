@@ -1,0 +1,43 @@
+<view class="page">
+ <view class="hero"><view class="heading">退费管理</view><view class="muted">教务选择已支付课程并确认金额 → 管理员确认 → 教务上传退款记录归档。归档后退出所选课程，保留历史记录。</view></view>
+ <view class="state error" wx:if="{{error}}">{{error}}</view>
+ <block wx:if="{{!isDetail}}">
+  <view class="row"><button wx:if="{{allowed.create}}" class="primary small" bindtap="openCreate">新增课程退费</button><button class="small" bindtap="legacy">历史退费记录</button></view>
+  <input value="{{keyword}}" data-field="keyword" bindinput="input" bindconfirm="search" placeholder="搜索学生、家长手机或课程"/>
+  <view class="row"><picker class="grow" range="{{filters}}" value="{{filterIndex}}" bindchange="filter"><view class="picker">{{filters[filterIndex]}} ▾</view></picker><button class="small" bindtap="search">查询</button></view>
+  <view wx:for="{{rows}}" wx:key="courseRefundId" class="card" data-id="{{item.courseRefundId}}" bindtap="openDetail"><view class="row"><view class="title">{{item.studentName}}</view><text class="tag">{{item.statusText}}</text></view><view>{{item.courseName}}</view><view class="muted">家长：{{item.parentName}} {{item.parentPhone}}</view><view>退费金额 {{item.amountText}} 元</view><view class="muted">{{item.createTime}}</view><view class="link">查看／处理 ›</view></view>
+ </block>
+ <block wx:if="{{detail}}">
+  <view class="card"><view class="row"><view class="title">{{detail.studentName}}</view><text class="tag">{{detail.statusText}}</text></view><view>{{detail.courseName}}</view><view class="muted">{{detail.courseYear}} {{detail.termName}} {{detail.periodName}} {{detail.startTime}}—{{detail.endTime}} {{detail.campusName}}</view><view class="muted">家长：{{detail.parentName}} {{detail.parentPhone}}</view><view class="value">退费 {{detail.amountText}} 元</view><view>原因：{{detail.reason}}</view><view class="muted">教务申请：{{detail.applicantName}} {{detail.createTime}}</view><view class="muted" wx:if="{{detail.adminId}}">管理员：{{detail.adminName}} {{detail.adminTime}}<view>{{detail.adminRemark}}</view></view><view class="muted" wx:if="{{detail.archiveBy}}">归档：{{detail.archiveName}} {{detail.archiveTime}}<view>{{detail.archiveRemark}}</view></view></view>
+  <view wx:if="{{detail.refundStatus==='WAIT_ADMIN'}}" class="card"><view class="title">管理员确认</view><view class="muted">本步骤确认退费金额，上课资格保留到教务归档。</view><block wx:if="{{allowed.confirm}}"><textarea class="note" value="{{remark}}" data-field="remark" bindinput="input" maxlength="500" placeholder="审核说明，驳回时必填"/><view class="row"><button class="small" data-approved="no" bindtap="confirm" disabled="{{busy}}">驳回</button><button class="primary small" data-approved="yes" bindtap="confirm" disabled="{{busy}}">确认退费金额</button></view></block><view class="muted" wx:else>等待管理员确认</view></view>
+  <view wx:if="{{detail.refundStatus==='WAIT_ARCHIVE'}}" class="card"><view class="title">教务退款并归档</view><view class="muted">请实际退款后上传凭证，支持PDF、PNG、JPEG，每份10MB以内，最多6份。</view><block wx:if="{{allowed.archive}}"><view wx:for="{{evidence}}" wx:key="key" class="row"><text class="grow">{{item.name}}</text><button class="small" data-index="{{index}}" bindtap="removeEvidence" disabled="{{busy || uploading}}">移除</button></view><button class="small" bindtap="chooseEvidence" disabled="{{busy || uploading || evidence.length>=6}}">{{uploading?'正在上传…':'上传退款记录'}}</button><textarea class="note" value="{{remark}}" data-field="remark" bindinput="input" maxlength="500" placeholder="归档说明（选填）"/><button class="primary" bindtap="archive" loading="{{busy}}" disabled="{{busy || uploading || !evidence.length}}">确认归档并退课</button></block><view class="muted" wx:else>等待教务实际退款并上传凭证归档</view></view>
+  <view wx:if="{{detail.refundStatus==='SUCCESS'}}" class="card"><view class="safe">退款记录已归档，已退出此课程；历史考勤和已消课记录保留。</view><button wx:for="{{detail.evidenceIndexes}}" wx:key="*this" class="small" data-index="{{item}}" bindtap="evidence">查看退款凭证 {{item+1}}</button></view>
+ </block>
+ <view wx:if="{{formOpen}}" class="mask">
+  <view class="sheet">
+   <view class="sheet-head"><view class="title">{{formStep==='course'?'选择家长已支付的课程':'填写退费信息'}}</view><button class="small" bindtap="closeCreate" disabled="{{busy}}">关闭</button></view>
+   <scroll-view id="refund-course-scroll" scroll-y class="sheet-scroll" wx:if="{{formStep==='course'}}">
+    <view class="sheet-content">
+     <input value="{{courseKeyword}}" data-field="courseKeyword" bindinput="input" bindconfirm="searchCourses" placeholder="输入家长手机、学生或课程名"/>
+     <button class="small" bindtap="searchCourses" disabled="{{searching || busy}}">查找课程</button>
+     <view class="muted">点击课程，填写退费金额和原因</view>
+     <view wx:for="{{courses}}" wx:key="enrollmentId" class="course {{selected.enrollmentId===item.enrollmentId?'chosen':''}}" data-index="{{index}}" bindtap="selectCourse"><view>{{item.studentName}} · {{item.courseName}}</view><view class="muted">{{item.parentName}} {{item.parentPhone}} · {{item.courseYear}} {{item.termName}} {{item.periodName}} {{item.startTime}}—{{item.endTime}} {{item.campusName}}</view><view>课程实收分摊 {{item.paidText}} 元 · 可退 {{item.refundableText}} 元</view></view>
+     <button wx:if="{{courses.length<courseTotal}}" class="small" data-next="1" bindtap="searchCourses" disabled="{{searching || busy}}">加载更多课程</button>
+     <view wx:if="{{error}}" class="state error">{{error}}</view>
+    </view>
+   </scroll-view>
+   <scroll-view wx:else id="refund-amount-scroll" scroll-y class="sheet-scroll" scroll-into-view="refund-form-start">
+    <view id="refund-form-start" class="sheet-content">
+     <view class="course chosen"><view class="title">{{selected.studentName}} · {{selected.courseName}}</view><view class="muted">{{selected.courseYear}} {{selected.termName}} {{selected.periodName}} {{selected.startTime}}—{{selected.endTime}} {{selected.campusName}}</view><view>可退上限 {{selected.refundableText || selected.refundableAmount}} 元</view></view>
+     <button class="small" bindtap="reselectCourse" disabled="{{busy}}">重新选择课程</button>
+     <view class="muted">只退此课程；可扣除已上课费用后填写金额。</view>
+     <view class="form-label">退费金额（元）</view><input type="digit" value="{{amount}}" data-field="amount" bindinput="input" placeholder="请输入退费金额" disabled="{{busy}}"/>
+     <view class="form-label">退费原因</view><textarea class="note" value="{{reason}}" data-field="reason" bindinput="input" maxlength="500" placeholder="请输入退费原因" disabled="{{busy}}"/>
+     <view wx:if="{{error}}" class="state error">{{error}}</view>
+    </view>
+   </scroll-view>
+   <view class="sheet-footer"><button wx:if="{{formStep==='amount'}}" class="primary" bindtap="create" loading="{{busy}}" disabled="{{busy}}">确认金额并提交管理员</button><view wx:else class="muted">先选择一门课程，再填写退费金额</view></view>
+  </view>
+ </view>
+ <view wx:if="{{loading}}" class="state">正在加载…</view><view wx:if="{{!loading && !isDetail && !rows.length}}" class="state">暂无课程退费记录</view>
+</view>

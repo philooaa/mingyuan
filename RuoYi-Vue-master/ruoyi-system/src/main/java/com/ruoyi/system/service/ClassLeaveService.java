@@ -95,7 +95,7 @@ public class ClassLeaveService {
         role(false);
         var rows = db.rows("SELECT e.enrollment_id,e.schedule_id,e.student_id,e.lesson_account_id,e.student_name,"
             + "COALESCE(st.student_name,e.student_name) AS child_name,s.course_class_name,s.teacher_name "
-            + "FROM edu_enrollment e JOIN edu_course_schedule s ON s.schedule_id=e.schedule_id "
+            + "FROM edu_enrollment e JOIN edu_course_schedule s ON s.schedule_id=e.schedule_id AND s.del_flag='0' "
             + "LEFT JOIN edu_student st ON st.student_id=e.student_id AND st.parent_id=e.parent_id "
             + "WHERE e.parent_id=? AND e.del_flag='0' AND e.status='0' AND e.enrollment_status IN ('1','报名成功','已确认') "
             + "AND e.class_date IS NULL AND s.del_flag='0' AND s.status='0' AND COALESCE(s.class_mode,'1')<>'2' ORDER BY e.enrollment_id",
@@ -132,19 +132,19 @@ public class ClassLeaveService {
         if(accountId!=null){require(!teacher,"教师列表不接受孩子筛选");ownedAccount(accountId);}
         String scope = teacher ? "s.teacher_id=?" : "l.parent_id=?";
         if(accountId!=null)scope+=" AND EXISTS(SELECT 1 FROM edu_enrollment e WHERE e.enrollment_id=l.enrollment_id AND e.parent_id=l.parent_id AND e.lesson_account_id="+accountId+")";
-        String where = " FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id WHERE " + scope;
+        String where = " FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id AND s.del_flag='0' WHERE " + scope;
         List<Object> args = new ArrayList<>(); args.add(SecurityUtils.getUserId());
         if (state != null && !state.isEmpty()) { where += " AND l.state=?"; args.add(state); }
         long total = db.jdbc().queryForObject("SELECT COUNT(*)"+where,Long.class,args.toArray());
         var pageArgs = new ArrayList<>(args); pageArgs.add((pageNum-1)*30);
         // 历史逐条详情单独查询，列表不携带其他家长资料。
         var rows = db.rows("SELECT l.leave_id,l.enrollment_id,l.student_name,l.course_name,l.class_date,l.start_at,l.end_at,l.reason,l.state,l.version,l.review_reason,l.reviewed_at,l.update_time,s.teacher_name"+where+" ORDER BY l.update_time DESC,l.leave_id DESC LIMIT 30 OFFSET ?",pageArgs.toArray());
-        long pending = db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id WHERE "+scope+" AND l.state='PENDING'",Long.class,SecurityUtils.getUserId());
+        long pending = db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id AND s.del_flag='0' WHERE "+scope+" AND l.state='PENDING'",Long.class,SecurityUtils.getUserId());
         return Map.of("rows",rows,"total",total,"pendingCount",pending);
     }
     public Map<String,Object> detail(Long leaveId, boolean teacher) {
         role(teacher);
-        return db.one("SELECT l.*,s.teacher_name FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id WHERE l.leave_id=? AND "
+        return db.one("SELECT l.*,s.teacher_name FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id AND s.del_flag='0' WHERE l.leave_id=? AND "
             +(teacher ? "s.teacher_id=?" : "l.parent_id=?"),leaveId,SecurityUtils.getUserId());
     }
     private void ownedAccount(Long accountId){require(accountId>0,"请选择孩子");db.one("SELECT account_id FROM edu_student_lesson_account WHERE account_id=? AND parent_id=?",accountId,SecurityUtils.getUserId());}
@@ -215,7 +215,7 @@ public class ClassLeaveService {
     /** 只返回标识用于预填，不修改已保存的签到或管理员复核。调用方须先校验排课访问权。 */
     public Set<Long> approved(Long scheduleId, String classDate) {
         Set<Long> ids = new HashSet<>();
-        for (var r : db.rows("SELECT l.enrollment_id FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id WHERE l.schedule_id=? AND l.class_date=? AND l.state='APPROVED' AND COALESCE(s.class_mode,'1')<>'2'",scheduleId,classDate))
+        for (var r : db.rows("SELECT l.enrollment_id FROM edu_class_leave_request l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id AND s.del_flag='0' WHERE l.schedule_id=? AND l.class_date=? AND l.state='APPROVED' AND COALESCE(s.class_mode,'1')<>'2'",scheduleId,classDate))
             ids.add(id(r.get("enrollmentId")));
         return ids;
     }
