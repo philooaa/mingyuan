@@ -1,0 +1,20 @@
+<view class="page">
+  <view class="hero">
+    <view>
+      <view class="heading">财务</view>
+    </view>
+    <view class="hero-icon">¥</view>
+  </view>
+  <view class="state" wx:if="{{loading}}">正在加载…</view>
+  <view class="state error" wx:if="{{error}}">
+    <view>{{error}}</view>
+    <button class="retry" bindtap="onShow">重试</button>
+  </view>
+  <button class="entry" hover-class="entry-active" wx:for="{{entries}}" wx:key="route" data-route="{{item.route}}" bindtap="open">
+    <view class="icon {{item.tone}}">{{item.icon}}</view>
+    <view class="content">
+      <view class="title">{{item.title}}</view>
+    </view>
+    <view class="arrow {{item.tone}}">›</view>
+  </button>
+</view>

@@ -14,6 +14,66 @@ public class ScheduleAvailabilityService {
     @Autowired private ShopRepository db;
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
+    public ScheduleAvailabilityService() {}
+    ScheduleAvailabilityService(ShopRepository db) { this.db = db; }
+
+    List<Map<String,Object>> makeupClassrooms(LocalDate date, LocalTime start, LocalTime end,
+                                              Set<Long> sharedSchedules, Long classroomId) {
+        boolean submitting = classroomId != null;
+        String scope = submitting ? " AND classroom_id=?" : "";
+        Object[] roomArgs = submitting ? new Object[]{classroomId} : new Object[]{};
+        var rooms = db.rows("SELECT classroom_id,campus_name,classroom_name FROM edu_classroom WHERE status='0'"
+            + scope + " ORDER BY campus_name,classroom_name,classroom_id" + (submitting ? " FOR UPDATE" : ""), roomArgs);
+        Set<Long> available = new HashSet<>();
+        Map<String,Set<Long>> roomNames = new HashMap<>();
+        for (var room : rooms) {
+            long id = id(room.get("classroomId"));
+            available.add(id);
+            String name = String.valueOf(room.get("classroomName"));
+            roomNames.computeIfAbsent(name,ignored -> new HashSet<>()).add(id);
+            Object campus = room.get("campusName");
+            if (campus != null) roomNames.computeIfAbsent(campus+" · "+name,ignored -> new HashSet<>()).add(id);
+        }
+        if (available.isEmpty()) return List.of();
+
+        var courses = db.rows("""
+                SELECT c.*, ms.location legacy_makeup_place FROM edu_course_schedule c
+                LEFT JOIN edu_attendance_makeup_session ms ON ms.schedule_id=c.schedule_id
+                WHERE c.del_flag='0' AND (c.classroom_id IS NOT NULL OR ms.schedule_id IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM edu_room_assignment a WHERE a.schedule_id=c.schedule_id))
+                AND (c.status='0' OR EXISTS(SELECT 1 FROM edu_attendance_lesson l
+                    WHERE l.schedule_id=c.schedule_id AND l.class_date=? AND l.locked=1))
+                """ + (submitting ? """
+                    AND (c.classroom_id=? OR (c.classroom_id IS NULL AND ms.schedule_id IS NOT NULL) OR EXISTS(SELECT 1 FROM edu_room_assignment a
+                        WHERE a.schedule_id=c.schedule_id AND (a.classroom_id=? OR a.from_classroom_id=?)))
+                    ORDER BY c.schedule_id FOR UPDATE
+                    """ : ""),
+                submitting ? new Object[]{date,classroomId,classroomId,classroomId} : new Object[]{date});
+        for (var course : courses) {
+            long schedule = id(course.get("scheduleId"));
+            if (sharedSchedules.contains(schedule)) continue;
+            var assignments = db.rows("""
+                SELECT effective_date,classroom_id,from_classroom_id FROM edu_room_assignment
+                WHERE schedule_id=? ORDER BY effective_date,assignment_id
+                """ + (submitting ? " FOR SHARE" : ""), schedule);
+            Long room = RoomAssignService.resolveRoom(id(course.get("classroomId")),date,assignments);
+            Set<Long> affected = room!=null ? Set.of(room) : assignments.isEmpty()
+                ? roomNames.getOrDefault(course.get("legacyMakeupPlace"),Set.of()) : Set.of();
+            if (Collections.disjoint(available,affected)) continue;
+            var frozen = db.rows("""
+                    SELECT class_date,start_time,end_time,cancelled FROM edu_attendance_lesson
+                    WHERE schedule_id=? AND (class_date=? OR original_date=?) AND locked=1
+                    """ + (submitting ? " FOR UPDATE" : ""), schedule,date,date);
+            boolean occupied = frozen.isEmpty()
+                ? "0".equals(course.get("status")) && overlaps(start,end,time(course.get("startTime")),time(course.get("endTime")))
+                    && rowDates(course,submitting).contains(date)
+                : frozen.stream().anyMatch(l -> date.equals(ScheduleCalendar.date(l.get("classDate")))
+                    && !Boolean.TRUE.equals(l.get("cancelled")) && !"1".equals(String.valueOf(l.get("cancelled"))) && overlaps(start,end,time(l.get("startTime")),time(l.get("endTime"))));
+            if (occupied) available.removeAll(affected);
+        }
+        return rooms.stream().filter(room -> available.contains(id(room.get("classroomId")))).toList();
+    }
+
     public record Slot(String value, LocalTime start, LocalTime end) {}
     public List<Slot> slots() {
         List<Slot> result = new ArrayList<>();

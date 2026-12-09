@@ -128,7 +128,6 @@ test('custom mode validates fields and submits a single custom payload while bus
  Object.assign(p.data,{makeupDate:'2026-12-01',makeupStartTime:'10:00',makeupEndTime:'09:00',makeupLocation:'教室'})
  await p.submitMakeup();assert.ok(notices.at(-1).includes('结束时间'))
  p.data.makeupEndTime='11:00';p.data.makeupLocation=' ';await p.submitMakeup();assert.ok(notices.at(-1).includes('地点'))
- p.data.makeupLocation='x'.repeat(201);await p.submitMakeup();assert.ok(notices.at(-1).includes('200'))
  p.data.makeupLocation=' 一号教室 ';p.data.makeupRemark='x'.repeat(501);await p.submitMakeup();assert.ok(notices.at(-1).includes('500'))
  p.data.makeupRemark=' 备注 ';const pending=p.submitMakeup();await new Promise(r=>setImmediate(r));await p.submitMakeup();p.chooseMakeupType({currentTarget:{dataset:{type:'CLASS'}}});assert.equal(p.data.makeupType,'CUSTOM')
  const posts=calls.filter(o=>o.method==='POST');assert.equal(posts.length,1);assert.deepEqual(JSON.parse(JSON.stringify(posts[0].data)),{signInId:101,mode:'CUSTOM',classDate:'2026-12-01',startTime:'10:00',endTime:'11:00',location:'一号教室',remark:'备注'})
@@ -138,7 +137,7 @@ test('mode switches clear stale targets and custom fields and invalidate old opt
  const stale=deferred();const {p,calls}=harness(async o=>o.url.endsWith('/options')?(o.data.scheduleId?stale.promise:{data:{courses:[{scheduleId:90}]}}):{data:report})
  await p.onShow();await p.openMakeup(event(101));const work=p.chooseMakeupCourse({detail:{value:'0'}})
  p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}});stale.resolve({data:{lessons:[{lessonId:999}]}});await work;assert.equal(p.data.makeupLessons.length,0);assert.equal(p.data.makeupLoading,false)
- p.makeupCustomInput({currentTarget:{dataset:{field:'makeupLocation'}},detail:{value:'教室'}});assert.equal(p.data.makeupLocation,'教室')
+ await p.chooseMakeupVenue({detail:{value:'1'}});assert.equal(p.data.makeupLocation,'线上')
  p.chooseMakeupType({currentTarget:{dataset:{type:'CLASS'}}});assert.equal(p.data.makeupLocation,'');assert.equal(p.data.makeupCourseIndex,-1);assert.equal(p.data.makeupLessonIndex,-1)
  await p.submitMakeup();assert.ok(!calls.some(o=>o.method==='POST'))
 })
@@ -200,4 +199,32 @@ test('teachers open the exact scheduled makeup lesson from the leave report',asy
  await staff.p.onShow()
  staff.p.openMakeupSign(event(101))
  assert.deepEqual(staff.routes,[])
+})
+
+test('custom makeup refreshes rooms when time changes and supports an online session',async()=>{
+ const first=deferred(),second=deferred()
+ const {p,calls}=harness(async o=>{
+  if(o.url.endsWith('/classrooms'))return o.data.endTime==='11:00'?first.promise:second.promise
+  return {data:o.url.endsWith('/options')?{}:report}
+ },'teacher','2026-11-23T00:00:00+08:00')
+ await p.onShow()
+ await p.openMakeup(event(101))
+ p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
+ const change=(field,value)=>p.makeupCustomInput({currentTarget:{dataset:{field}},detail:{value}})
+ await change('makeupDate','2026-11-24')
+ await change('makeupStartTime','10:00')
+ const stale=change('makeupEndTime','11:00')
+ const newer=change('makeupEndTime','11:30')
+ second.resolve({data:[{classroomId:2,campusName:'万达',classroomName:'教室二'}]})
+ await newer
+ first.resolve({data:[{classroomId:1,classroomName:'过时教室'}]})
+ await stale
+ assert.equal(p.data.makeupRooms[0].classroomId,2)
+ p.chooseMakeupRoom({detail:{value:'0'}})
+ assert.equal(p.data.makeupLocation,'万达 · 教室二')
+ p.chooseMakeupVenue({detail:{value:'1'}})
+ await p.submitMakeup()
+ const post=calls.find(o=>o.method==='POST')
+ assert.equal(post.data.location,'线上')
+ assert.equal(post.data.classroomId,undefined)
 })

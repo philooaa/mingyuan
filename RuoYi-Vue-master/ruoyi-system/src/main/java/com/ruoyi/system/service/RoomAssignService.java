@@ -206,7 +206,7 @@ public class RoomAssignService
             if (!dates.contains(date)) continue;
 
             Long templateRoom = id(row.get("classroomId"));
-            Long roomId = resolveRoom(scheduleId, templateRoom, date, assignments.get(key));
+            Long roomId = resolveRoom(templateRoom, date, assignments.get(key));
             // 只回传前端要用的字段：日期字段是 java.sql.Date，直接序列化会变成时间戳，没必要带上
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("scheduleId", String.valueOf(scheduleId));
@@ -236,10 +236,10 @@ public class RoomAssignService
      */
     private Long resolveRoom(Long scheduleId, Long templateRoom, LocalDate date)
     {
-        return resolveRoom(scheduleId, templateRoom, date, assignments().get(String.valueOf(scheduleId)));
+        return resolveRoom(templateRoom, date, assignments().get(String.valueOf(scheduleId)));
     }
 
-    private Long resolveRoom(Long scheduleId, Long templateRoom, LocalDate date, List<Map<String, Object>> list)
+    static Long resolveRoom(Long templateRoom, LocalDate date, List<Map<String, Object>> list)
     {
         if (list == null || list.isEmpty()) return templateRoom;
         Long latest = null;

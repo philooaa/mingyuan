@@ -77,7 +77,7 @@ Page({
       if (!t.auth('staff')) throw new Error('收费角色权限已失效')
       const allowed = {}; ['list', 'query', 'price', 'collect', 'confirm'].forEach(p => { allowed[p] = t.can(`system:tuition:${p}`) }); allowed.confirm = allowed.confirm && this.paymentAdministrator(); allowed.close = allowed.collect && this.paymentAdministrator(); allowed.price = allowed.price && this.educationWorkspace(); allowed.collect = allowed.collect && this.educationWorkspace(); allowed.download = t.can('system:tuitionReceipt:download')
       allowed.deleteUnpaid=['admin','education'].includes(access.selected())&&(t.can('system:enrollment:remove')||t.can('system:tuition:collect'))
-      allowed.refundList = t.can('system:tuitionRefund:list'); allowed.refundQuery = t.can('system:tuitionRefund:query')
+      allowed.refundQuery = t.can('system:tuitionRefund:query')
       this.setData({ allowed, confirmationOnly: this.paymentAdministrator() })
       if (!allowed[this.id ? 'query' : 'list']) throw new Error('当前账号没有收费查询权限')
       if (this.id) {
@@ -152,8 +152,8 @@ Page({
   refunds(e) {
     if (!this._active || this.data.submitting || !t.auth('staff')) return
     const id = e.currentTarget.dataset.id
-    if (!t.can('system:tuitionRefund:' + (id ? 'query' : 'list'))) return
-    wx.navigateTo({ url: id ? '/pages/admin-tuition-refunds/admin-tuition-refunds?id=' + encodeURIComponent(String(id)) : '/pages/admin-course-refunds/admin-course-refunds' })
+    if (!id || !t.can('system:tuitionRefund:query')) return
+    wx.navigateTo({ url: '/pages/admin-tuition-refunds/admin-tuition-refunds?id=' + encodeURIComponent(String(id)) })
   },
   editPrice() {
     if (this.data.detail && this.data.detail.billType === 'CREDIT_PACKAGE') return
