@@ -70,12 +70,11 @@ const roleProfiles = {
       { title: '打卡复核', icon: '核', tone: 'blue', route: '/pages/admin-checkin-review/admin-checkin-review' },
       { title: '课程报名', icon: '招', tone: 'blue', route: '/pages/admin-enrollment/admin-enrollment' },
       { title: '排课管理', icon: '排', tone: 'orange', route: '/pages/admin-schedule/admin-schedule' },
-      { title: '教室管理', icon: '室', tone: 'cyan', route: '/pages/admin-classrooms/admin-classrooms' },
       { title: '学生档案', icon: '档', tone: 'green', route: '/pages/admin-students/admin-students' },
       { title: '教学数据看板', icon: '数', tone: 'blue', route: '/pages/admin-dashboard/admin-dashboard' },
       { key:'referral', title: '优惠券管理', icon: '券', tone: 'violet', route: '/pages/admin-referral/admin-referral' },
       { title: '教师管理', icon: '师', tone: 'indigo', route: '/pages/admin-teachers/admin-teachers' },
-      { key:'tuitionFinance', title: '收费财务', icon: '财', tone: 'gold', route: '/pages/admin-tuition/admin-tuition' },
+      { key:'tuitionFinance', title: '财务', icon: '财', tone: 'gold', route: '/pages/admin-finance/admin-finance' },
       { title: '薪资核算', icon: '薪', tone: 'red' },
       { title: '运营分析', icon: '析', tone: 'violet' },
       { title: '资料商城', icon: '资', tone: 'indigo', route: '/pages/material/material' }
@@ -91,13 +90,12 @@ const roleProfiles = {
 // 工作台只展示后端实际授予的身份。
 roleProfiles.education = {
   name: '教务', tag: '全校区教务管理', eyebrow: '教务端', title: '课程出勤、收费与退费初审',
-  stats: [], actions: roleProfiles.admin.actions.filter(a => ['课程报名', '排课管理', '教室管理', '学生档案', '收费财务', '消课管理'].includes(a.title)), agendaTitle: '教务工作说明', schedule: []
+  stats: [], actions: roleProfiles.admin.actions.filter(a => ['课程报名', '排课管理', '学生档案', '财务', '消课管理'].includes(a.title)), agendaTitle: '教务工作说明', schedule: []
 }
 
 // 此次精简管理员首页；教务保留原有快捷入口。
-const classroomActionIndex = roleProfiles.education.actions.findIndex(a => a.title === '教室管理')
-roleProfiles.education.actions.splice(classroomActionIndex + 1, 0, { title:'教室分配', icon:'分', tone:'cyan', route:'/pages/admin-room-assign/admin-room-assign' })
-roleProfiles.education.actions.push({ title:'退费管理', icon:'退', tone:'orange', route:'/pages/admin-course-refunds/admin-course-refunds' })
+const scheduleActionIndex = roleProfiles.education.actions.findIndex(a => a.title === '排课管理')
+roleProfiles.education.actions.splice(scheduleActionIndex + 1, 0, { title:'教室分配', icon:'分', tone:'cyan', route:'/pages/admin-room-assign/admin-room-assign' })
 roleProfiles.education.actions.push({ title:'补录学员', icon:'班', tone:'green', route:'/pages/attendance-roster/attendance-roster' })
 
 roleProfiles.admin.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})
@@ -365,12 +363,12 @@ Page({
       return
     }
     const role = getRoleFromStorage(info.roles || [])
-    const financeAllowed = access.staff() && access.can('system:tuition:list')
+    const financeAllowed = access.staff() && (access.can('system:tuition:list') || access.can('system:tuitionRefund:list'))
     this._teacherLoadVersion = (this._teacherLoadVersion || 0) + 1
     this.setData({ teacherDataMessage: '',currentChild:null,parentChildren:[],childLoading:false,childError:'',showChildPicker:false,parentScheduleError:'', roleLocked: workspaces.length < 2, developmentLoginEnabled: this.data.developmentLoginEnabled, ...buildRoleState(role, workspaces) })
 
-    const actions = this.data.quickActions.filter(a => a.route !== '/pages/admin-tuition/admin-tuition')
-    if (financeAllowed && ['admin', 'education'].includes(role)) actions.push({ key:'tuitionFinance', title: '收费财务', icon: '财', tone: 'gold', route: '/pages/admin-tuition/admin-tuition' })
+    const actions = this.data.quickActions.filter(a => a.route !== '/pages/admin-finance/admin-finance')
+    if (financeAllowed && ['admin', 'education'].includes(role)) actions.push({ key:'tuitionFinance', title: '财务', icon: '财', tone: 'gold', route: '/pages/admin-finance/admin-finance' })
     this.setData({ quickActions: access.actions(actions, role) })
     this.loadSignReviewPending()
     if(role==='admin') {

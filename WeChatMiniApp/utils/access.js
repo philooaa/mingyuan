@@ -25,6 +25,7 @@ const routePermissions = {
   '/pages/admin-classrooms/admin-classrooms': 'system:classroom:list',
   '/pages/admin-transactions/admin-transactions': 'edu:transaction:manage',
   '/pages/admin-tuition/admin-tuition': 'system:tuition:list',
+  '/pages/admin-finance/admin-finance': ['system:tuition:list', 'system:tuitionRefund:list'],
   '/pages/admin-tuition-refunds/admin-tuition-refunds': 'system:tuitionRefund:list',
   '/pages/admin-course-refunds/admin-course-refunds': 'system:tuitionRefund:list',
   '/pages/admin-course-price/admin-course-price': 'system:coursePrice:list',
@@ -33,7 +34,7 @@ const routePermissions = {
   '/pages/material-upload/material-upload': 'system:material:list'
 }
 function actions(items, role) {
-  return items.filter(item => item.route && (!['admin', 'education', 'business_admin'].includes(role) || !routePermissions[item.route] || can(routePermissions[item.route])))
+  return items.filter(item => item.route && (!['admin', 'education', 'business_admin'].includes(role) || !routePermissions[item.route] || [].concat(routePermissions[item.route]).some(can)))
 }
 function developmentTool() {
   try {

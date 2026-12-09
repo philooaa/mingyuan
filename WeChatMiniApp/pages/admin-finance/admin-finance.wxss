@@ -1,0 +1,19 @@
+page { background: #f3f6fb; color: #1c2e49; }
+.page { box-sizing: border-box; width: 100%; padding: 24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); }
+.hero { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; margin-bottom: 20rpx; padding: 24rpx 32rpx; border: 1rpx solid #e0e9fa; border-radius: 24rpx; background: linear-gradient(115deg, #e6efff, #f8fbff); }
+.heading { color: #173d70; font-size: 42rpx; font-weight: 700; line-height: 1.4; }
+.hero-icon { display: flex; align-items: center; justify-content: center; width: 96rpx; height: 96rpx; border: 1rpx solid #d6e3fa; border-radius: 28rpx; background: #ffffffa6; color: #3f72b4; font-size: 56rpx; font-weight: 600; }
+/* Override the native button's fixed default width so cards fill the content area. */
+.page .entry { display: flex; align-items: center; box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; min-height: 172rpx; margin: 0 0 20rpx; padding: 32rpx 28rpx; border: 1rpx solid #e5ebf4; border-radius: 24rpx; background: #fff; color: #1c2e49; text-align: left; line-height: 1.5; box-shadow: 0 6rpx 20rpx #203d6805; }
+.page .entry:last-child { margin-bottom: 0; }
+.entry::after { border: none; }
+.page .entry-active { background: #f8faff; }
+.icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 104rpx; height: 104rpx; margin-right: 24rpx; border-radius: 28rpx; font-size: 42rpx; font-weight: 700; }
+.blue { background: #eaf2ff; color: #2461ad; }
+.orange { background: #fff2e5; color: #ab651e; }
+.content { flex: 1; min-width: 0; }
+.title { font-size: 38rpx; font-weight: 600; }
+.arrow { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 46rpx; height: 46rpx; margin-left: 16rpx; border-radius: 50%; font-size: 36rpx; font-weight: 400; }
+.state { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 32rpx 16rpx; text-align: center; color: #798496; }
+.error { color: #ad4b42; }
+.retry { margin: 24rpx auto 0; width: 180rpx; font-size: 28rpx; }

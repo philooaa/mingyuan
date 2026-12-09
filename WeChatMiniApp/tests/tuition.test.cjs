@@ -281,7 +281,7 @@ test('home hides parent payment entry while retaining coupons, shop and admin fi
   env(o => o.url.endsWith('/getInfo') ? o.success({ statusCode: 200, data: { code: 200, roles: app.globalData.roles, permissions: ['system:tuition:list'] } }) : ok(o, {})); const p = page('index')
   await p.applyLoginRole(); assert.equal(p.data.quickActions.some(a => a.route === '/pages/tuition-list/tuition-list'), false); assert.ok(p.data.quickActions.some(a => a.route === '/pages/my-coupons/my-coupons')); assert.ok(p.data.quickActions.some(a => a.route === '/pages/material/material'))
   app.globalData.roles = ['admin']
-  await p.applyLoginRole(); assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition')); p.onUnload()
+  await p.applyLoginRole(); assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance')); p.onUnload()
 })
 test('enrollment detail always links to financial bill and normalizes cancelled Chinese status', () => {
   env(o => ok(o, {})); let navigated
@@ -385,10 +385,10 @@ test('homepage real education role never becomes devRole or parent requests and 
   storage = new Map(); let permissions = ['system:tuition:list']
   env(o => o.url.endsWith('/getInfo') ? o.success({ statusCode: 200, data: { code: 200, roles: ['education'], permissions } }) : ok(o, {}), 'education')
   const p = page('index'); await p.applyLoginRole()
-  assert.equal(p.data.currentRole, 'education'); assert.equal(p.data.roleLocked, true); assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'))
+  assert.equal(p.data.currentRole, 'education'); assert.equal(p.data.roleLocked, true); assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
   assert.equal(calls.some(c => c.url.includes('/miniapp/parent')), false)
   assert.equal(p.loginAsDevRole, undefined); assert.equal(calls.some(c => c.data.devRole === 'education'), false)
-  permissions = []; await p.applyLoginRole(); assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'), false)
+  permissions = []; await p.applyLoginRole(); assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'), false)
 })
 
 test('unassigned education tab stays hidden and forged switch cannot request another login', async () => {
@@ -401,7 +401,7 @@ test('unassigned education tab stays hidden and forged switch cannot request ano
       assert.deepEqual(p.data.roles.map(r => r.key), [role])
       await p.switchRole({ currentTarget: { dataset: { role: 'education' } } })
       assert.equal(p.data.currentRole, role)
-      assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'), false)
+      assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'), false)
       assert.ok(notices.some(n => /授权|权限|登录/.test(n)))
       assert.equal(calls.some(c => c.url.endsWith('/miniapp/login')), false)
       assert.equal(wx.getStorageSync('token'), 'jwt')
@@ -417,7 +417,7 @@ test('admin education view preserves identity, survives refresh and checks revok
     await p.applyLoginRole(); await p.switchRole({ currentTarget: { dataset: { role: 'education' } } })
     assert.equal(p.data.currentRole, 'education'); assert.equal(p.data.currentRoleName, '教务')
     assert.ok(p.data.roles.some(r => r.key === 'education' && r.className === 'active'))
-    assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'))
+    assert.ok(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
     assert.deepEqual(app.globalData.roles, ['admin', 'education']); assert.equal(wx.getStorageSync('token'), 'jwt')
     await p.applyLoginRole(); assert.equal(p.data.currentRole, 'education')
     await p.switchRole({ currentTarget: { dataset: { role: 'admin' } } }); assert.equal(p.data.currentRole, 'admin')
@@ -425,7 +425,7 @@ test('admin education view preserves identity, survives refresh and checks revok
     await p.switchRole({ currentTarget: { dataset: { role: 'education' } } })
     roles = ['parent']; await p.applyLoginRole()
     assert.equal(p.data.currentRole, 'parent')
-    assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'), false)
+    assert.equal(p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'), false)
   } finally { p.onUnload() }
 })
 

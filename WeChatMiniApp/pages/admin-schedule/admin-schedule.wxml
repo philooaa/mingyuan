@@ -1,6 +1,7 @@
 <wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="card"><view class="heading">课程排课</view><view class="muted">教务、管理员统一安排课程。先选校区，教室稍后分配。</view>
+    <view class="actions" wx:if="{{canManageClassrooms}}"><button size="mini" bindtap="openClassrooms" disabled="{{loading || saving}}">教室管理 ›</button></view>
     <view class="search"><input value="{{keyword}}" bindinput="inputSearch" bindconfirm="search" placeholder="搜索课程名称" confirm-type="search"/><button size="mini" bindtap="search" disabled="{{loading || saving}}">搜索</button></view>
     <button class="primary" bindtap="chooseNewCourse" disabled="{{!ready || loading || saving}}">新增课程排课</button>
   </view>
