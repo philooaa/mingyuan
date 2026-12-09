@@ -2,6 +2,7 @@ const { request } = require('../../utils/request')
 const access = require('../../utils/access')
 const auth = require('../../utils/sign-review')
 const filters = require('../../utils/attendance-filters')
+const { todoRoute } = require('../../utils/attendance-workflow')
 const initial = () => ({keyword:'',year:'',termName:'',teacherName:'',gradeName:'',from:'',to:'',state:'pending'})
 Page({
   data:{readOnly:true,query:initial(),...filters.state([],{},false,true),fields:[{key:'year',label:'年份'},{key:'termName',label:'季度'},{key:'teacherName',label:'教师'},{key:'gradeName',label:'年级'}],stateOptions:['未完成（含待补课）','待补课','已补课','全部'],stateIndex:0,rows:[],report:{},pageNum:1,loading:false,error:'',more:false,makeupOpen:false,makeupMode:'arrange',makeupType:'CLASS',makeupToday:'',makeupDate:'',makeupStartTime:'',makeupEndTime:'',makeupLocation:'',makeupSource:{},makeupCourses:[],makeupLessons:[],makeupHistory:[],makeupCourseIndex:-1,makeupLessonIndex:-1,makeupKeyword:'',makeupRemark:'',makeupReason:'',makeupLoading:false,makeupWriting:false,makeupError:'',makeupUncertain:false},
@@ -28,7 +29,7 @@ Page({
     const version=this._version=(this._version||0)+1
     this.setData({loading:true,error:'',...(pageNum===1?{rows:[],report:{},more:false}:{})})
     try{const r=await request({url:'/miniapp/attendance/leave-report',data:{...this._applied,...(this._role==='teacher'?{scope:'teacher'}:{}),pageNum,pageSize:20}});if(!this.current()||version!==this._version)return
-      const data=r.data||{},rows=(data.rows||[]).map(row=>({...row,expanded:false,lessons:(row.lessons||[]).map(l=>({...l,stateText:{pending:'待处理',scheduled:'待补课',failed:'补课未完成',completed:'已补课',conflict:'待核对'}[l.state]}))}))
+      const data=r.data||{},rows=(data.rows||[]).map(row=>({...row,expanded:false,lessons:(row.lessons||[]).map(l=>({...l,stateText:{pending:'待处理',scheduled:({PENDING_FIRST:'待教务初审',PENDING_FINAL:'待管理员终审',RETURNED:'已退回，待重新点名'}[l.makeup?.targetReviewStage]||'待补课'),failed:'补课未完成',completed:'已补课',conflict:'待核对'}[l.state]}))}))
       if(pageNum===1)this._makeupNeedsRefresh=false
       this.setData({readOnly:this._role!=='teacher'||data.canManageMakeup!==true||data.readOnly!==false,report:data,rows:pageNum===1?rows:[...this.data.rows,...rows],pageNum,more:pageNum*20<data.total})
     }catch(e){if(this.current()&&version===this._version)this.setData({error:e.message||'请假课时表加载失败'})}
@@ -42,6 +43,12 @@ Page({
   stopTap(){},
   refreshMakeupReport(){if(this._writing)return;this.closeMakeup();return this.load(1)},
   findLesson(signInId){return this.data.rows.flatMap(r=>r.lessons||[]).find(l=>String(l.signInId)===String(signInId))},
+  openMakeupSign(e){
+    if(!this.current()||this._role!=='teacher'||this.data.readOnly||this._writing||this._makeupNeedsRefresh)return
+    const lesson=this.findLesson(e.currentTarget.dataset.signInId),target=lesson?.makeup
+    if(lesson?.canOpenMakeupSign!==true||!target?.scheduleId||!target.lessonId||!target.classDate)return
+    wx.navigateTo({url:todoRoute(target,'teacher')})
+  },
   async openMakeup(e){
     if(!this.current()||this._writing)return
     if(this._makeupNeedsRefresh){wx.showToast({title:'请刷新记录后核对操作结果',icon:'none'});return this.refreshMakeupReport()}
@@ -117,7 +124,7 @@ Page({
     const sameOwner=()=>token===wx.getStorageSync('token')&&role===access.selected()
     this._writing=true;this.setData({makeupWriting:true,makeupError:''})
     try{
-      const confirmation=await new Promise(resolve=>wx.showModal({title:cancel?'确认取消补课安排':'确认安排补课',content:cancel?'取消后可重新选择补课班级和讲次。':`安排至${description}。立即加入课表及点名名单；课后教师点名、教务初审、管理员终审。不新增学费。`,success:resolve,fail:()=>resolve({confirm:false})}))
+      const confirmation=await new Promise(resolve=>wx.showModal({title:cancel?'确认取消补课安排':'确认安排补课',content:cancel?'取消后可重新选择补课班级和讲次。':`安排至${description}。立即加入课表及点名名单；开课后可点名，提交后由教务初审、管理员终审。不新增学费。`,success:resolve,fail:()=>resolve({confirm:false})}))
       if(!confirmation.confirm||!this.makeupCurrent(version)||this.data.readOnly||this._role!=='teacher'||this._makeupNeedsRefresh)return
       const latest=this.findLesson(source.signInId)
       if(cancel?!latest?.canCancel||String(latest.makeup?.planId)!==String(payload.planId):!latest?.canArrange)return

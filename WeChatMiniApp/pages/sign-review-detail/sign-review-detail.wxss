@@ -272,3 +272,8 @@
 
 .edit-panel .reject-button { width: 100%; height: 76rpx; margin: 0; padding: 0 20rpx; border-radius: 14rpx; font-size: 26rpx; line-height: 76rpx; }
 .edit-panel .reject-button::after { border: 0; }
+
+.lesson-edit-time { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 18rpx 0; }
+.lesson-edit-time picker { padding: 12rpx 16rpx; border-radius: 10rpx; background: #f2f5fa; color: #264569; }
+.lesson-edit-student { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 0; border-bottom: 1rpx solid #e9eef5; }
+.lesson-edit-student input { flex: 1; min-width: 0; }

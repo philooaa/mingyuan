@@ -83,7 +83,7 @@ public class MiniAppAdminEnrollmentController extends BaseController
     public AjaxResult detail(@PathVariable Long enrollmentId)
     {
         EduEnrollment enrollment = enrollmentService.selectEduEnrollmentByEnrollmentId(enrollmentId);
-        if (enrollment == null || !"0".equals(enrollment.getDelFlag())) return error("报名不存在");
+        if (enrollment == null || !"0".equals(enrollment.getDelFlag()) || !"0".equals(enrollment.getCourseDelFlag())) return error("报名不存在");
         Map<String, Object> data = new HashMap<>();
         data.put("enrollment", enrollment);
         data.put("schedule", viewMapper.selectSchedule(enrollment.getScheduleId()));

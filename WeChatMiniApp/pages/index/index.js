@@ -22,7 +22,6 @@ const roleProfiles = {
       { title: '课程报名', icon: '报', tone: 'blue', route: '/pages/enrollment/enrollment' },
       { title: '我的课程', icon: '课', tone: 'orange', route: '/pages/timetable/timetable' },
       { title: '出勤记录', icon: '勤', tone: 'cyan', route: '/pages/attendance/attendance' },
-      { title: '请假申请', icon: '假', tone: 'violet', route: '/pages/parent-leave/parent-leave' },
       { title: '资料商城', icon: '资', tone: 'indigo', route: '/pages/material/material' },
       { title: '我的资料', icon: '料', tone: 'green', route: '/pages/material-orders/material-orders' },
       { title: '我的作业', icon: '作', tone: 'violet', route: '/pages/homework/homework' },
@@ -38,8 +37,8 @@ const roleProfiles = {
     eyebrow: '教师端',
     title: '上课、点名与班级管理',
     stats: [
-      { key: 'teacherClasses', label: '负责班级', value: '—', suffix: '班', linkText: '查看学员', route: '/pages/teacher-students/teacher-students' },
-      { key: 'teacherMyCourses', label: '我的课程', value: '—', suffix: '班', linkText: '查看课程', route: '/pages/teacher-single-transactions/teacher-single-transactions' },
+      { key: 'teacherClasses', label: '负责班级', value: '—', suffix: '班', linkText: '查看学员', route: '/pages/teacher-students/teacher-students?classOnly=1' },
+      { key: 'teacherMyCourses', label: '我的课程', value: '—', suffix: '门', linkText: '查看课程', route: '/pages/teacher-single-transactions/teacher-single-transactions?tab=courses' },
       { key: 'teacherHomework', label: '我的作业', value: '—', suffix: '项', linkText: '查看作业', route: '/pages/teacher-homework/teacher-homework' },
       { key: 'teacherSinglePending', label: '一对一事务', value: '—', suffix: '项', linkText: '去处理', route: '/pages/teacher-single-transactions/teacher-single-transactions?tab=bookings' }
     ],
@@ -67,23 +66,19 @@ const roleProfiles = {
       { key: 'refund', label: '本周退费', value: '—', suffix: '元' }
     ],
     actions: [
-      { key:'studentSignReview', title:'学生出勤', icon:'勤', tone:'cyan', route:'/pages/sign-review/sign-review' },
+      { key:'studentSignReview', title:'消课管理', icon:'勤', tone:'cyan', route:'/pages/sign-review/sign-review' },
       { title: '打卡复核', icon: '核', tone: 'blue', route: '/pages/admin-checkin-review/admin-checkin-review' },
       { title: '课程报名', icon: '招', tone: 'blue', route: '/pages/admin-enrollment/admin-enrollment' },
       { title: '排课管理', icon: '排', tone: 'orange', route: '/pages/admin-schedule/admin-schedule' },
       { title: '教室管理', icon: '室', tone: 'cyan', route: '/pages/admin-classrooms/admin-classrooms' },
-      { title: '教室分配', icon: '分', tone: 'cyan', route: '/pages/admin-room-assign/admin-room-assign' },
       { title: '学生档案', icon: '档', tone: 'green', route: '/pages/admin-students/admin-students' },
       { title: '教学数据看板', icon: '数', tone: 'blue', route: '/pages/admin-dashboard/admin-dashboard' },
       { key:'referral', title: '优惠券管理', icon: '券', tone: 'violet', route: '/pages/admin-referral/admin-referral' },
       { title: '教师管理', icon: '师', tone: 'indigo', route: '/pages/admin-teachers/admin-teachers' },
       { key:'tuitionFinance', title: '收费财务', icon: '财', tone: 'gold', route: '/pages/admin-tuition/admin-tuition' },
-      { title: '退费管理', icon: '退', tone: 'orange', route: '/pages/admin-tuition-refunds/admin-tuition-refunds' },
       { title: '薪资核算', icon: '薪', tone: 'red' },
       { title: '运营分析', icon: '析', tone: 'violet' },
-      { title: '资料商城', icon: '资', tone: 'indigo', route: '/pages/material/material' },
-      { title: '资料管理', icon: '料', tone: 'green', route: '/pages/material-upload/material-upload' },
-      { title: 'WiFi配置', icon: '网', tone: 'red', route: '/pages/admin-wifi-config/admin-wifi-config' }
+      { title: '资料商城', icon: '资', tone: 'indigo', route: '/pages/material/material' }
     ],
     agendaTitle: '管理待办',
     schedule: [
@@ -96,11 +91,15 @@ const roleProfiles = {
 // 工作台只展示后端实际授予的身份。
 roleProfiles.education = {
   name: '教务', tag: '全校区教务管理', eyebrow: '教务端', title: '课程出勤、收费与退费初审',
-  stats: [], actions: roleProfiles.admin.actions.filter(a => ['课程报名', '排课管理', '教室管理', '教室分配', '学生档案', '收费财务', '退费管理', '学生出勤'].includes(a.title)), agendaTitle: '教务工作说明', schedule: []
+  stats: [], actions: roleProfiles.admin.actions.filter(a => ['课程报名', '排课管理', '教室管理', '学生档案', '收费财务', '消课管理'].includes(a.title)), agendaTitle: '教务工作说明', schedule: []
 }
 
-roleProfiles.education.actions.push({title:'补录学员',icon:'班',tone:'green',route:'/pages/attendance-roster/attendance-roster'})
-roleProfiles.admin.actions.push({title:'补录学员',icon:'班',tone:'green',route:'/pages/attendance-roster/attendance-roster'})
+// 此次精简管理员首页；教务保留原有快捷入口。
+const classroomActionIndex = roleProfiles.education.actions.findIndex(a => a.title === '教室管理')
+roleProfiles.education.actions.splice(classroomActionIndex + 1, 0, { title:'教室分配', icon:'分', tone:'cyan', route:'/pages/admin-room-assign/admin-room-assign' })
+roleProfiles.education.actions.push({ title:'退费管理', icon:'退', tone:'orange', route:'/pages/admin-course-refunds/admin-course-refunds' })
+roleProfiles.education.actions.push({ title:'补录学员', icon:'班', tone:'green', route:'/pages/attendance-roster/attendance-roster' })
+
 roleProfiles.admin.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})
 roleProfiles.education.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})
 
@@ -474,7 +473,8 @@ Page({
     this._coursePendingLoading = true
     try {
       const result = await request({url:'/miniapp/teacher/course/single/transactions',timeout:15000})
-      if (current()) this.setCoursePending(courseState.pendingCount(result.data || []))
+      if (!Array.isArray(result.data)) throw new Error('未返回一对一事务列表')
+      if (current()) this.setCoursePending(courseState.pendingCount(result.data))
     } catch (error) {
       if (current()) this.setCoursePending(null,'课程待处理数量暂时无法加载，请重试。')
     } finally { if (version===this._coursePendingVersion) this._coursePendingLoading=false }
@@ -482,30 +482,33 @@ Page({
 
   async loadTeacherData() {
     const token = wx.getStorageSync('token')
-    const version = this._teacherLoadVersion
-    const results = await Promise.allSettled([
-      request({ url: '/miniapp/teacher/sign/list', timeout: 15000 }),
+    if (!token || this._unloaded || !this._visible || this.data.currentRole !== 'teacher' || getRoleFromStorage() !== 'teacher') return
+    const version = this._teacherLoadVersion = (this._teacherLoadVersion || 0) + 1
+    const [courseResult, homeworkResult] = await Promise.allSettled([
+      request({ url: '/miniapp/teacher/course/schedules', data: { summary: true }, timeout: 15000 }),
       request({ url: '/miniapp/teacher/homework/list', timeout: 15000 })
     ])
-    if (version !== this._teacherLoadVersion || this.data.currentRole !== 'teacher' || wx.getStorageSync('token') !== token) return
-    const classes = results[0].status === 'fulfilled' ? (results[0].value.data || []) : null
-    const homework = results[1].status === 'fulfilled' ? (results[1].value.data || []) : null
-    const openCount = homework ? homework.filter(item => String(item.status) === '1').length : 0
+    if (this._unloaded || !this._visible || version !== this._teacherLoadVersion ||
+        this.data.currentRole !== 'teacher' || getRoleFromStorage() !== 'teacher' || wx.getStorageSync('token') !== token) return
+    const rows = result => result.status === 'fulfilled' && Array.isArray(result.value.data) ? result.value.data : null
+    const courses = rows(courseResult), homework = rows(homeworkResult)
+    const classes = courses?.filter(row => courseState.isGroupCourse(row) && String(row.status || '0') === '0')
+    const visibleHomework = homework?.filter(row => String(row.status) !== '2')
     const statValues = {
       teacherClasses: classes ? String(classes.length) : '—',
-      teacherMyCourses: classes ? String(classes.length) : '—',
-      teacherHomework: homework ? String(openCount) : '—',
+      teacherMyCourses: courses ? String(courses.length) : '—',
+      teacherHomework: visibleHomework ? String(visibleHomework.length) : '—',
       teacherSinglePending: this.data.coursePendingCount == null ? '—' : String(this.data.coursePendingCount)
     }
     this.setData({
       stats: roleProfiles.teacher.stats.map(stat => ({ ...stat, value: statValues[stat.key] })),
-      schedule: (classes || []).slice(0, 3).map((item) => ({
+      schedule: (classes || []).slice(0, 3).map(item => ({
         time: item.timeSlot || '—',
         name: item.courseClassName || '未命名班级',
-        room: item.classroomName || '',
+        room: item.lessonLocation || item.classroomName || '',
         teacher: item.teacherName || ''
       })),
-      teacherDataMessage: classes === null ? '班级加载失败，请重新进入或查看学生出勤' : (classes.length ? '' : '当前教师尚未绑定班级'),
+      teacherDataMessage: !courses || !homework ? '部分看板数据加载失败，请下拉刷新' : classes.length ? '' : '暂无正常班课'
     })
   },
 
@@ -694,7 +697,7 @@ Page({
       return
     }
     if (route) {
-      if(this.data.currentRole==='parent'&&['课程报名','我的课程','出勤记录','请假申请','我的作业','我的缴费','我的收据','退费记录'].includes(title)){if(this.data.childLoading||this.data.childError){wx.showToast({title:'请先加载孩子资料',icon:'none'});return}if(!this.data.currentChild){this.addChild();return}wx.navigateTo({url:childContext.url(route)})}else wx.navigateTo({ url: route })
+      if(this.data.currentRole==='parent'&&['课程报名','我的课程','出勤记录','我的作业','我的缴费','我的收据','退费记录'].includes(title)){if(this.data.childLoading||this.data.childError){wx.showToast({title:'请先加载孩子资料',icon:'none'});return}if(!this.data.currentChild){this.addChild();return}wx.navigateTo({url:childContext.url(route)})}else wx.navigateTo({ url: route })
       return
     }
 

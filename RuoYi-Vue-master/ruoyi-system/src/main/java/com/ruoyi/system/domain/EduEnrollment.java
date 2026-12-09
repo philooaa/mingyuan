@@ -21,6 +21,10 @@ public class EduEnrollment extends BaseEntity
     private Long enrollmentId;
     private Long studentId;
     private String billType;
+    /** Course deletion is separate from the enrollment's own deletion flag. */
+    private String courseDelFlag;
+    public String getCourseDelFlag() { return courseDelFlag; }
+    public void setCourseDelFlag(String value) { courseDelFlag = value; }
     private Long orderEnrollmentId;
     private String orderEnrollmentCode;
     public String getOrderEnrollmentCode(){return orderEnrollmentCode;}

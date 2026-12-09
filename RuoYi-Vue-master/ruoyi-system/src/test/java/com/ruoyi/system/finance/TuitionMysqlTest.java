@@ -116,6 +116,8 @@ class TuitionMysqlTest {
     db.jdbc().execute("INSERT INTO sys_dict_data(dict_type,dict_label,dict_value,dict_sort,status) VALUES('edu_subject','数学','math',1,'0'),('edu_subject','化学','chemistry',2,'0')");
     runMigration("20261014_coupon_subject_scope.sql");runMigration("20261014_coupon_subject_scope.sql");
     db.jdbc().execute("ALTER TABLE edu_enrollment ADD bill_type varchar(20) NOT NULL DEFAULT 'COURSE'");
+    runMigration("20261106_attendance_lesson_roster.sql","20261118_attendance_lesson_guests.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql");
+    db.jdbc().execute("ALTER TABLE edu_class_sign_in ADD review_stage VARCHAR(24)");
     privateRoot = Files.createTempDirectory("codex-tuition-finance-test-");
     new com.ruoyi.common.config.RuoYiConfig().setProfile(privateRoot.resolve("public").toString());
     storage = new FinancePrivateStorage(privateRoot.resolve("private").toString());

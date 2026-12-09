@@ -91,7 +91,10 @@ public class EduEnrollmentController extends BaseController
     @GetMapping(value = "/{enrollmentId}")
     public AjaxResult getInfo(@PathVariable("enrollmentId") Long enrollmentId)
     {
-        return success(eduEnrollmentService.selectEduEnrollmentByEnrollmentId(enrollmentId));
+        EduEnrollment row = eduEnrollmentService.selectEduEnrollmentByEnrollmentId(enrollmentId);
+        if (row != null && row.getScheduleId() != null && !"0".equals(row.getCourseDelFlag()))
+            return error("课程不存在或已删除");
+        return success(row);
     }
 
     /**

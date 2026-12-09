@@ -135,7 +135,7 @@ Page(childContext.page({
   manageChildren() {if(this.current() && !this.data.submitting)wx.navigateTo({url:'/pages/parent-children/parent-children'})},
   async creditHistory(e) {
     if(!this.current()) return
-    try { const res=await request({url:`/miniapp/parent/lesson-accounts/${e.currentTarget.dataset.id}/history`}); if(this.current()) wx.showModal({title:'课次操作记录',showCancel:false,content:(res.data || []).map(r=>`${r.createTime} ${({GRANT:'发放',WITHDRAW:'收回',HOLD:'预约暂占',RELEASE:'释放暂占',CONSUME:'课后消耗'})[r.action] || r.action}${r.quantity}次，剩余${r.remainingAfter}，暂占${r.reservedAfter}\n${r.reason || ''}`).join('\n') || '暂无记录'}) }
+    try { const res=await request({url:`/miniapp/parent/lesson-accounts/${e.currentTarget.dataset.id}/history`}); if(this.current()) wx.showModal({title:'课次操作记录',showCancel:false,content:(res.data || []).map(r=>`${r.createTime} ${({GRANT:'发放',WITHDRAW:'收回',HOLD:'预约暂占',RELEASE:'释放暂占',CONSUME:'课后消耗',CORRECTION_REFUND:'出勤更正退回',CORRECTION_DEBIT:'出勤更正恢复扣课'})[r.action] || r.action}${r.quantity}次，剩余${r.remainingAfter}，暂占${r.reservedAfter}\n${r.reason || ''}`).join('\n') || '暂无记录'}) }
     catch(error) { if(this.current()) wx.showToast({title:'记录加载失败',icon:'none'}) }
   },
 

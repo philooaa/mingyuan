@@ -10,9 +10,9 @@
   </view>
 
   <view class="todo-filters" wx:if="{{!courseId}}">
-    <view class="filter-title">{{role === 'teacher' ? '筛选班级' : '筛选课次'}}</view>
+    <view class="filter-title">{{role === 'teacher' ? '筛选课程' : '筛选课次'}}</view>
     <view class="attendance-filter-buttons">
-      <picker wx:for="{{role === 'teacher' ? ['year','termName','gradeName'] : ['year','termName','teacherName','lessonNo','gradeName']}}" wx:key="*this" range="{{filterOptions[item]}}"
+      <picker wx:for="{{role === 'teacher' ? ['year','termName','gradeName','classMode'] : ['year','termName','teacherName','lessonNo','gradeName']}}" wx:key="*this" range="{{filterOptions[item]}}"
         value="{{filterIndexes[item]}}" data-field="{{item}}" bindchange="onAttendanceFilter">
         <view class="attendance-filter-button {{attendanceFilters[item]?'chosen':''}}">
           {{item === 'lessonNo' && attendanceFilters[item] ? '第 ' + attendanceFilters[item] + ' 讲' : (attendanceFilters[item] || filterOptions[item][0] || '')}} ▾
@@ -20,20 +20,20 @@
       </picker>
       <button class="attendance-filter-reset" size="mini" bindtap="resetAttendanceFilters">重置筛选</button>
     </view>
-    <button wx:if="{{role === 'teacher'}}" class="course-query-button" hover-class="course-query-pressed" bindtap="queryCourses" disabled="{{loading}}">查询班级</button>
+    <button wx:if="{{role === 'teacher'}}" class="course-query-button" hover-class="course-query-pressed" bindtap="queryCourses" disabled="{{loading}}">查询课程</button>
   </view>
   <block wx:if="{{role === 'teacher' && !courseId}}">
     <view class="todo-card" wx:for="{{matchedCourses}}" wx:key="scheduleId" data-index="{{index}}" bindtap="chooseCourse">
       <view class="course-heading"><view class="course-name">{{item.courseName}}</view><text class="action-arrow">›</text></view>
-      <view class="course-tags"><text class="period-tag" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</text><text>{{item.gradeName}}</text><text wx:if="{{item.timeSlot}}">{{item.timeSlot}}</text></view>
+      <view class="course-tags"><text>{{item.classMode === '2' ? '一对一' : '班课'}}</text><text class="period-tag" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</text><text>{{item.gradeName}}</text><text wx:if="{{item.timeSlot}}">{{item.timeSlot}}</text></view>
     </view>
-    <view class="empty-state" wx:if="{{queried && !loading && !error && !matchedCourses.length}}">没有符合条件的班级</view>
+    <view class="empty-state" wx:if="{{queried && !loading && !error && !matchedCourses.length}}">没有符合条件的课程</view>
   </block>
   <view wx:if="{{role === 'teacher' && courseId}}" class="selected-course">
-    <button class="course-back-button" size="mini" bindtap="backToCourses">‹ 返回班级</button>
+    <button class="course-back-button" size="mini" bindtap="backToCourses">‹ 返回课程</button>
     <view class="selected-course-title">{{courseTitle}}</view>
     <view class="selected-course-meta">
-      <text class="selected-period-tag" wx:if="{{courseMeta.label(activeCourse)}}">{{courseMeta.label(activeCourse)}}</text><text wx:if="{{courseTime}}">{{courseTime}}</text><text>共 {{totalCount}} 讲</text>
+      <text>{{activeCourse.classMode === '2' ? '一对一' : '班课'}}</text><text class="selected-period-tag" wx:if="{{courseMeta.label(activeCourse)}}">{{courseMeta.label(activeCourse)}}</text><text wx:if="{{courseTime}}">{{courseTime}}</text><text>共 {{totalCount}} 讲</text>
 
     </view>
     <view class="selected-course-status"><text>待签到 {{pendingSignCount}}</text><text class="signed-summary">已签到 {{signedCount}}</text><text class="confirmed-summary">已确认 {{confirmedCount}}</text></view>
@@ -45,9 +45,9 @@
   </view>
 
   <view wx:if="{{role === 'teacher'}}" class="lesson-grid">
-    <button wx:for="{{items}}" wx:key="rowKey" data-index="{{index}}" bindtap="open"
+    <button wx:for="{{items}}" wx:key="rowKey" data-index="{{index}}" bindtap="open" disabled="{{item.bookingRequired}}"
       class="lesson-button {{item.attendanceTone}}" hover-class="lesson-button-pressed">
-      <text class="lesson-number">{{item.lessonNo ? '第 ' + item.lessonNo + ' 讲' : '课次'}}</text>
+      <text class="lesson-number">{{(item.displayLessonNo || item.lessonNo) ? '第 ' + (item.displayLessonNo || item.lessonNo) + ' 讲' : '课次'}}</text>
       <text class="lesson-date">{{item.shortClassDate}}</text>
       <view class="lesson-status"><text class="lesson-dot"></text><text>{{item.attendanceLabel}}</text></view>
     </button>
@@ -55,14 +55,14 @@
   <block wx:else>
   <view class="todo-card" wx:for="{{items}}" wx:key="rowKey" data-index="{{index}}" bindtap="open" hover-class="todo-card-pressed">
     <view class="course-heading"><view class="course-name">{{item.courseName || '未命名课程'}}</view><text class="stage-tag {{item.overdue ? 'overdue' : ''}}">{{role === 'education' ? '待初审' : '待终审'}}</text></view>
-    <view class="course-tags"><text wx:if="{{item.gradeName}}">{{item.gradeName}}</text><text wx:if="{{item.subjectName}}">{{item.subjectName}}</text><text wx:if="{{item.lessonNo}}">第 {{item.lessonNo}} 讲</text></view>
+    <view class="course-tags"><text wx:if="{{item.gradeName}}">{{item.gradeName}}</text><text wx:if="{{item.subjectName}}">{{item.subjectName}}</text><text wx:if="{{item.displayLessonNo || item.lessonNo}}">第 {{item.displayLessonNo || item.lessonNo}} 讲</text></view>
     <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view class="course-teacher" wx:if="{{item.teacherName}}">任课教师 · {{item.teacherName}}</view>
     <view class="course-date"><text class="date-label">上课日期</text><text>{{item.classDate}}</text><text class="course-time" wx:if="{{item.startTime && item.endTime}}">{{item.startTime}}–{{item.endTime}}</text></view>
     <view class="course-footer"><view class="expected-count">应到 <text>{{item.expectedCount || 0}}</text> 人</view><view class="course-action">{{role === 'education' ? '去初审' : '去终审'}}<text class="action-arrow">›</text></view></view>
   </view>
 
   </block>
-  <view class="empty-state" wx:if="{{!loading && !error && !items.length}}"><view class="empty-icon">✓</view><view class="empty-title">{{role === 'teacher' && !courseId ? '请先选择班级' : '没有符合条件的课次'}}</view><view class="empty-description">{{totalCount ? '试试调整筛选条件' : '有新的出勤待办时，会显示在这里'}}</view></view>
+  <view class="empty-state" wx:if="{{!loading && !error && !items.length}}"><view class="empty-icon">✓</view><view class="empty-title">{{role === 'teacher' && !courseId ? '请先选择课程' : '没有符合条件的课次'}}</view><view class="empty-description">{{totalCount ? '试试调整筛选条件' : '有新的出勤待办时，会显示在这里'}}</view></view>
   </block>
   <view class="error-card" wx:if="{{error}}"><view>{{error}}</view><button class="retry-button" bindtap="load">重新加载</button></view>
   <view class="loading-state" wx:if="{{loading}}">正在加载…</view>

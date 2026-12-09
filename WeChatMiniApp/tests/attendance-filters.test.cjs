@@ -35,3 +35,12 @@ test('attendance subject and grade choices follow the established teaching order
  assert.deepEqual(options.subjectName,['全部学科','语文','数学','英语','政治','历史','地理','物理','化学','生物','其他学科'])
  assert.deepEqual(options.gradeName,['全部年级','幼小衔接','一年级','二年级','三年级','四年级','五年级','六年级','初一','初二','初三','高一','高二','高三','未分年级'])
 })
+
+
+test('lecture filter uses active display numbers without changing stored identity',()=>{
+ const rows=[{lessonNo:4,displayLessonNo:3},{lessonNo:19,displayLessonNo:17}]
+ assert.deepEqual(filters.state(rows,{},false,true).filterOptions.lessonNo,['全部讲次','3','17'])
+ assert.equal(filters.matches(rows[0],{lessonNo:'3'},false,true),true)
+ assert.equal(filters.matches(rows[0],{lessonNo:'4'},false,true),false)
+ assert.equal(rows[0].lessonNo,4)
+})

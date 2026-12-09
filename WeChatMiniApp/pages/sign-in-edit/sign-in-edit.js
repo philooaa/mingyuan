@@ -19,7 +19,7 @@ function todayStr() {
 
 Page({
   data: {
-    scheduleId: null, lessonId: null, lessonNo: null, upcoming: false,
+    scheduleId: null, lessonId: null, lessonNo: null, upcoming: false, singleLesson: false,
     course: '',
     room: '',
     timeText: '',
@@ -64,7 +64,7 @@ Page({
         const {data:lesson}=await request({url:'/miniapp/attendance/teacher-lesson',data:{scheduleId,lessonId}})
         if (!current()) return
         classDate=lesson.classDate
-        this.setData({classDate,lessonNo:lesson.lessonNo,course:lesson.courseName || this.data.course,
+        this.setData({classDate,lessonNo:lesson.displayLessonNo || lesson.lessonNo,course:lesson.courseName || this.data.course,
           courseDetails:{courseYear:lesson.courseYear,termName:lesson.termName,periodName:lesson.periodName},
           upcoming:lesson.upcoming,timeText:[lesson.startTime,lesson.endTime].filter(Boolean).map(value=>String(value).slice(0,5)).join('–')})
       }
@@ -76,15 +76,16 @@ Page({
       const data = detail.data || {}
       const review = data.review || {}
       const details = data.details || []
-      if (!lessonId && details.length) {
-        const { courseYear, termName, periodName } = details[0]
-        this.setData({ courseDetails: { courseYear, termName, periodName } })
+      if (!lessonId && (data.lessonHeader || details.length)) {
+        const { courseYear, termName, periodName, timeSlot, courseClassName } = data.lessonHeader || details[0]
+        this.setData({ courseDetails: { courseYear, termName, periodName },
+          ...(courseClassName ? { course: courseClassName } : {}), ...(timeSlot ? { timeText: timeSlot } : {}) })
       }
       const stage = data.reviewStage || review.reviewStage
       const reviewed = stage ? !['NEW','RETURNED'].includes(stage) : String(review.reviewStatus) === '1' || !!review.review1AdminId || !!review.review2AdminId
       const approvedLeave = new Set((reviewed ? [] : data.approvedLeaveEnrollmentIds || []).map(String))
       let rows
-      if (details.length) {
+      if (details.length && !data.lessonCorrectionPending) {
         rows = details.map((d) => this.decorateRow({
           studentId: d.studentId,
           enrollmentId: d.enrollmentId,
@@ -99,15 +100,20 @@ Page({
           data: { scheduleId, classDate }
         })
         if (!current()) return
-        rows = (res.data || []).map((s) => this.decorateRow({
+        const previous = new Map(details.map(row => [String(row.enrollmentId || '') + ':' + String(row.studentId || ''), row]))
+        rows = (res.data || []).map((s) => {
+          const key = String(s.enrollmentId || s.enrollment_id || '') + ':' + String(s.studentId || s.student_id || '')
+          const old = previous.get(key)
+          return this.decorateRow({
           ...s,
           studentId: s.studentId || s.student_id,
           enrollmentId: s.enrollmentId || s.enrollment_id,
           studentName: s.studentName || s.student_name,
           sourceType: s.sourceType || ({TRIAL:'2',TRANSFER:'3'}[s.source] || '1'),
-          signStatus: approvedLeave.has(String(s.enrollmentId || s.enrollment_id)) ? '3' : '',
-          remark: ''
-        }, s.sourceType || ({TRIAL:'2',TRANSFER:'3'}[s.source] || '1')))
+          signStatus: approvedLeave.has(String(s.enrollmentId || s.enrollment_id)) ? '3' : old?.signStatus || '',
+          remark: old?.remark || ''
+          }, s.sourceType || ({TRIAL:'2',TRANSFER:'3'}[s.source] || '1'))
+        })
       }
       let outgoing = []
       if (lessonId) {
@@ -117,7 +123,8 @@ Page({
       }
       this._loadedToken = token
       this.setData({
-        ready: true, outgoing,
+        ready: true, outgoing, singleLesson: data.singleLesson === true,
+        ...(data.singleLesson ? { upcoming: data.upcoming === true } : {}),
         submissionVersion: data.submissionVersion || '',
         rows,
         review: { ...review, reviewStage: stage },
@@ -133,8 +140,8 @@ Page({
 
   onUnload() { this._unloaded = true; this._loadVersion = (this._loadVersion || 0) + 1 },
 
-  canEdit() {
-    return !this._unloaded && this.data.ready && !this.data.upcoming && !this.data.locked && !this.data.loading && !this.data.submitting &&
+  canEdit(allowUpcoming = false) {
+    return !this._unloaded && this.data.ready && (allowUpcoming || !this.data.upcoming) && !this.data.locked && !this.data.loading && !this.data.submitting &&
       wx.getStorageSync('token') === this._loadedToken
   },
 
@@ -183,7 +190,7 @@ Page({
   addTransferred() { this.addStudent('3') },
 
   addStudent(sourceType) {
-    if (!this.canEdit() || this.data.guestBusy) return
+    if (this.data.singleLesson || !this.canEdit() || this.data.guestBusy) return
     this._guestVersion = (this._guestVersion || 0) + 1
     this.setData({guestOpen:true,guestSource:sourceType==='2'?'TRIAL':'TRANSFER',guestKeyword:'',
       guestCandidates:[],guestStudent:null,guestSources:[],guestSourceIndex:-1,guestSearched:false,guestBusy:false,guestError:''})
@@ -254,11 +261,11 @@ Page({
     finally{if(!this._unloaded&&version===this._guestVersion)this.setData({guestBusy:false})}
   },
   async removeGuest(row) {
-    if(!this.canEdit()||this.data.guestBusy||!row.guestId)return
+    if(!this.canEdit(row.sourceType === '2')||this.data.guestBusy||!row.guestId)return
     this.setData({guestBusy:true})
     try{
       await request({url:GUEST_API+'/'+row.guestId+'?scheduleId='+encodeURIComponent(this.data.scheduleId)+'&classDate='+encodeURIComponent(this.data.classDate),method:'DELETE'})
-      if(!this.canEdit())return
+      if(!this.canEdit(row.sourceType === '2'))return
       const rows=this.data.rows.filter(item=>item.rowKey!==row.rowKey)
       this.setData({rows,stats:this.buildStats(rows)})
     }catch(e){if(!this._unloaded)wx.showToast({title:e.message||'移除失败',icon:'none'})}
@@ -266,15 +273,14 @@ Page({
   },
 
   removeRow(e) {
-    if (!this.canEdit()) return
     const { rowKey } = e.currentTarget.dataset
     const row = this.data.rows.find((item) => item.rowKey === rowKey)
-    if (!row || !row.added) return
+    if (!row?.added || !this.canEdit(row.sourceType === '2')) return
     wx.showModal({
       title: '移除学员',
       content: `确定移除「${row.studentName}」吗？`,
       success: (res) => {
-        if (!res.confirm || !this.canEdit()) return
+        if (!res.confirm || !this.canEdit(row.sourceType === '2')) return
         this.removeGuest(row)
       }
     })

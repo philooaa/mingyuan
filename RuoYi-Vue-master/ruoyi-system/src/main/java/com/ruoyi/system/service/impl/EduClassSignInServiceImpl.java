@@ -22,12 +22,14 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import com.ruoyi.system.domain.EduClassSignIn;
 import com.ruoyi.system.domain.EduCourseSchedule;
 import com.ruoyi.system.mapper.EduClassSignInMapper;
 import com.ruoyi.system.mapper.EduCourseScheduleMapper;
 import com.ruoyi.system.service.IEduClassSignInService;
+import static com.ruoyi.system.service.AttendanceLessonRosterService.SINGLE_CONFIRMED_SQL;
 
 /**
  * 课次签到 服务实现
@@ -53,6 +55,9 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
     @Autowired private com.ruoyi.system.shop.ShopRepository singleDb;
     @Autowired private com.ruoyi.system.service.ClassLeaveService classLeaves;
     @Autowired private com.ruoyi.system.service.AttendanceLessonRosterService rosterService;
+    @Autowired private com.ruoyi.system.service.ScheduleAvailabilityService availability;
+    @Autowired private com.ruoyi.system.service.LessonCreditService lessonCredits;
+    private static final String LESSON_CORRECTION = "RETURN_FOR_LESSON_CORRECTION";
 
     @Override
     public List<EduClassSignIn> selectTeacherSchedules(Long teacherId)
@@ -83,9 +88,14 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         result.put("scheduleId", scheduleId);
         result.put("classDate", classDate);
         result.put("details", details);
+        result.put("lessonHeader", signInMapper.selectLessonHeader(scheduleId, classDate));
         var formattedReview = formatReviewInfo(info);
+        boolean awaitingNewRollCall = awaitingCorrectedRollCall(info);
+        result.put("lessonCorrectionPending", awaitingNewRollCall);
         result.put("review", formattedReview);
         for (String key : List.of("reviewStage", "stageText", "canInitialReview", "canFinalReview", "canCorrect")) result.put(key, formattedReview.get(key));
+        if (awaitingNewRollCall) result.put("canCorrect", false);
+        result.put("canReturnLesson", !details.isEmpty() && actualRole("education"));
         result.put("stats", attendanceStats(details));
         result.put("submissionVersion", submissionVersion(details));
         if (!details.isEmpty()) {
@@ -182,13 +192,26 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         {
             throw new ServiceException("排课不存在或已删除");
         }
-        if ("2".equals(schedule.getClassMode()) && body.getDetails() != null) {
-            if(!singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND lesson_completed_time IS NOT NULL FOR UPDATE",scheduleId,classDate).isEmpty())
+        Map<String,Object> info = signInMapper.selectReviewInfo(scheduleId,classDate);
+        boolean correctedRollCall = awaitingCorrectedRollCall(info);
+        if ("2".equals(schedule.getClassMode())) {
+            if(!correctedRollCall && !singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND lesson_completed_time IS NOT NULL FOR UPDATE",scheduleId,classDate).isEmpty())
                 throw new ServiceException("本次一对一已确认完成，不能覆盖原签到或改变消课历史，请联系管理员核对");
+            if (rosterService != null && rosterService.singleSignUpcoming(schedule,classDate))
+                throw new ServiceException("尚未到实际开课时间，请开课后提交点名");
+            if (correctedRollCall) {
+                var expected = singleDb.jdbc().queryForList("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND enrollment_status IN "+SINGLE_CONFIRMED_SQL+" AND del_flag='0'",Long.class,scheduleId,classDate);
+                if (expected.size()!=details.size() || !new java.util.HashSet<>(expected).equals(new java.util.HashSet<>(details.stream().map(d -> d==null?null:d.getEnrollmentId()).toList())))
+                    throw new ServiceException("请按本讲已确认的报名重新点名");
+            }
             for (var detail : body.getDetails()) {
-                if (detail.getEnrollmentId() == null) throw new ServiceException("一对一签到需关联已确认的单次报名");
-                var rows = singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE enrollment_id=? AND schedule_id=? AND class_date=? AND enrollment_status='1' AND del_flag='0' FOR UPDATE",detail.getEnrollmentId(),body.getScheduleId(),body.getClassDate());
+                if (detail == null || detail.getEnrollmentId() == null) throw new ServiceException("一对一签到需关联已确认的单次报名");
+                var rows = singleDb.rows("SELECT student_id,student_name FROM edu_enrollment WHERE enrollment_id=? AND schedule_id=? AND class_date=? AND enrollment_status IN "+SINGLE_CONFIRMED_SQL+" AND del_flag='0' FOR UPDATE",detail.getEnrollmentId(),scheduleId,classDate);
                 if (rows.isEmpty()) throw new ServiceException("单次报名日期或确认状态已变化，请刷新");
+                String studentId = str(rows.get(0).get("studentId"));
+                detail.setStudentId(studentId==null?null:Long.valueOf(studentId));
+                detail.setStudentName(str(rows.get(0).get("studentName")));
+                detail.setSourceType("1");
             }
         }
         var lockedTeacher = singleDb.rows("SELECT teacher_id FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? AND locked=1",scheduleId,classDate);
@@ -210,7 +233,6 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         }
 
         // 已复核完成的课次锁定，不允许修改签到
-        Map<String, Object> info = signInMapper.selectReviewInfo(scheduleId, classDate);
         if (Set.of("FINAL", "PENDING_FINAL").contains(stage(info)))
             throw new ServiceException("该课次已审核锁定，请先退回后更正");
         if(!"0".equals(schedule.getStatus()) && signInMapper.countByScheduleAndDate(scheduleId,classDate)==0)
@@ -501,6 +523,8 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         String current = stage(info);
         requireReviewStage(current);
         var images = body.getImages() == null ? List.<String>of() : body.getImages();
+        if ("PENDING_FIRST".equals(current) && latestLessonCorrection(scheduleId,classDate)!=null && !actualRole("education"))
+            throw new ServiceException("更正课次须先由教务初审");
         if ("PENDING_FIRST".equals(current) && images.isEmpty()) throw new ServiceException("教务初审必须上传至少一张监控截图");
         if (images.size() > 9 || images.stream().anyMatch(Objects::isNull))
             throw new ServiceException("课堂图片最多9张");
@@ -513,6 +537,7 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         int updated = singleDb.jdbc().update("UPDATE edu_class_sign_in SET "+prefix+"_admin_id=?,"+prefix+"_admin_name=?,"+prefix+"_images=?,"+prefix+"_time=NOW(),review_stage=?,review_status=?,review_reason=NULL,update_by=?,update_time=NOW() WHERE schedule_id=? AND class_date=? AND del_flag='0' AND review_version=?",
             adminId,adminName,imageList,first?"PENDING_FINAL":"FINAL",first?"0":"1",adminName,scheduleId,classDate,version(info));
         if (updated != details.size()) throw new ServiceException("点名状态已变化，请刷新后再审核");
+        if (!first) reconcileCorrectedCompletion(scheduleId,classDate,details,version(info)+1);
         appendHistory(scheduleId,classDate,info,first?"INITIAL_APPROVE":"FINAL_APPROVE",null,before,snapshot(scheduleId,classDate),images);
         return reviewResult(freshReviewInfo(scheduleId, classDate));
     }
@@ -530,6 +555,178 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         if ("PENDING_FIRST".equals(current)) { if (!initialReviewer()) throw new ServiceException("只有教务可执行初审，不能跳过初审"); }
         else if ("PENDING_FINAL".equals(current)) { if (!finalReviewer()) throw new ServiceException("只有业务管理员可执行终审"); }
         else throw new ServiceException("该课次不在可审核阶段，请刷新或先更正后重新提交");
+    }
+
+    private boolean awaitingCorrectedRollCall(Map<String,Object> info) {
+        if (!"RETURNED".equals(stage(info))) return false;
+        var events = history(info);
+        return !events.isEmpty() && LESSON_CORRECTION.equals(events.getJSONObject(events.size()-1).getString("action"));
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public Map<String,Object> returnForLessonCorrection(LessonCorrection input) {
+        if (!actualRole("education")) throw new ServiceException("只有教务可以退回并更正课次");
+        if (input == null || input.scheduleId() == null || StringUtils.isEmpty(input.submissionVersion()))
+            throw new ServiceException("缺少课次版本，请刷新后操作");
+        String reason = correctionReason(input.reason());
+        LocalDate oldDate = correctionDate(input.classDate());
+        LocalDate newDate = input.newDate() == null ? oldDate : correctionDate(input.newDate());
+        long scheduleId = input.scheduleId();
+        String day = oldDate.toString(), replacementDay = newDate.toString();
+        var course = scheduleMapper.lockSchedule(scheduleId);
+        if (course == null || !"0".equals(course.getDelFlag())) throw new ServiceException("请选择有效课次");
+        boolean single = "2".equals(course.getClassMode());
+        if (single && ((input.removeKeys()!=null && !input.removeKeys().isEmpty()) || (input.addStudentIds()!=null && !input.addStudentIds().isEmpty())))
+            throw new ServiceException("一对一名单关联报名订单，请通过报名管理处理学员变更");
+        var rows = signInMapper.selectDetailList(scheduleId,day);
+        if (rows.isEmpty() || !submissionVersion(rows).equals(input.submissionVersion()))
+            throw new ServiceException("课次已变化，请重新加载");
+        var reviewInfo = freshReviewInfo(scheduleId,day);
+        var lesson = rosterService.correctionLesson(scheduleId,day);
+        long lessonId = Long.parseLong(str(lesson.get("lessonId")));
+        var completed = new LinkedHashSet<Long>();
+        var priorCorrection = latestLessonCorrection(scheduleId,day);
+        if (priorCorrection != null) {
+            for (Object value : priorCorrection.getJSONArray("completedEnrollmentIds")) completed.add(Long.valueOf(value.toString()));
+        }
+        completed.addAll(singleDb.jdbc().queryForList("SELECT e.enrollment_id FROM edu_enrollment e WHERE e.lesson_completed_time IS NOT NULL "
+                + "AND ((e.schedule_id=? AND e.class_date=?) OR EXISTS(SELECT 1 FROM edu_class_sign_in r "
+                + "WHERE r.schedule_id=? AND r.class_date=? AND r.enrollment_id=e.enrollment_id AND r.del_flag='0')) FOR UPDATE",
+                Long.class,scheduleId,day,scheduleId,day));
+        Object teacher = lesson.get("teacherId") == null ? course.getTeacherId() : lesson.get("teacherId");
+        if (!singleDb.rows("SELECT record_id FROM edu_teacher_salary_record WHERE teacher_id=? "
+                + "AND salary_month IN (?,?) AND confirm_status='1' AND del_flag='0' FOR UPDATE",
+                teacher,day.substring(0,7),replacementDay.substring(0,7)).isEmpty())
+            throw new ServiceException("涉及课酬已结算月份，不能退回更正");
+        if (!singleDb.rows("SELECT p.plan_id FROM edu_attendance_makeup p WHERE p.cancelled=0 "
+                + "AND (p.source_lesson_id=? OR p.target_lesson_id=?) FOR UPDATE",lessonId,lessonId).isEmpty()
+                || !singleDb.rows("SELECT f.refund_id FROM edu_tuition_refund f JOIN edu_class_sign_in r "
+                + "ON r.sign_in_id=f.active_class_sign_in_id WHERE r.schedule_id=? AND r.class_date=? FOR UPDATE",scheduleId,day).isEmpty())
+            throw new ServiceException("本课次存在补课或退款处理，请先核对关联记录");
+        boolean dateChanged = !oldDate.equals(newDate);
+        if (dateChanged && (!singleDb.rows("SELECT lesson_id FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? AND cancelled=0 FOR UPDATE",scheduleId,replacementDay).isEmpty()
+                || !singleDb.rows("SELECT sign_in_id FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? FOR UPDATE",scheduleId,replacementDay).isEmpty()))
+            throw new ServiceException("新日期已有本课程的课次或点名记录");
+        if (dateChanged && ((!single && !singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND del_flag='0' FOR UPDATE",scheduleId,day).isEmpty())
+                || !singleDb.rows("SELECT leave_id FROM edu_class_leave_request WHERE schedule_id=? AND class_date=? FOR UPDATE",scheduleId,day).isEmpty()))
+            throw new ServiceException("原日期已有按天报名或请假，请先处理关联记录再改期");
+        if (single && dateChanged && (!singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date=? AND del_flag='0' FOR UPDATE",scheduleId,replacementDay).isEmpty()
+                || !singleDb.rows("SELECT lesson_id FROM edu_attendance_lesson WHERE schedule_id=? AND original_date=? FOR UPDATE",scheduleId,replacementDay).isEmpty()))
+            throw new ServiceException("新日期已有一对一报名");
+        LocalTime start = correctionTime(input.startTime(),lesson.get("startTime"));
+        LocalTime end = correctionTime(input.endTime(),lesson.get("endTime"));
+        if (!start.isBefore(end)) throw new ServiceException("结束时间必须晚于开始时间");
+        boolean timeChanged = !start.toString().equals(normalizeStoredTime(lesson.get("startTime")))
+                || !end.toString().equals(normalizeStoredTime(lesson.get("endTime")));
+        if (dateChanged || timeChanged) {
+            course.setTeacherId(teacher == null ? null : Long.valueOf(teacher.toString()));
+            availability.checkLessonTime(course,lessonId,newDate,start,end);
+        }
+        var roster = rosterService.correctedRoster(lesson,input.removeKeys(),input.addStudentIds(),single);
+        var before = snapshot(scheduleId,day);
+        var event = new LinkedHashMap<String,Object>();
+        event.put("action",LESSON_CORRECTION);
+        event.put("version",version(reviewInfo)+1);
+        event.put("fromStage",stage(reviewInfo));
+        event.put("reason",reason);
+        event.put("actorId",SecurityUtils.getUserId().toString());
+        event.put("actorName",SecurityUtils.getUsername());
+        event.put("time",LocalDateTime.now(ZoneId.of("Asia/Shanghai")).toString());
+        event.put("before",before);
+        event.put("beforeRoster",lesson.get("rosterSnapshot")==null?null:JSON.parseArray(lesson.get("rosterSnapshot").toString()));
+        event.put("afterRoster",roster);
+        event.put("completedEnrollmentIds",completed);
+        event.put("teacherId",teacher);
+        event.put("oldDate",day);
+        event.put("oldStartTime",str(lesson.get("startTime")));
+        event.put("oldEndTime",str(lesson.get("endTime")));
+        event.put("newDate",replacementDay);
+        event.put("startTime",start.toString());
+        event.put("endTime",end.toString());
+        if (dateChanged && single) {
+            singleDb.jdbc().update("UPDATE edu_enrollment SET class_date=?,update_by=?,update_time=NOW() "
+                    + "WHERE schedule_id=? AND class_date=? AND enrollment_status IN "+SINGLE_CONFIRMED_SQL+" AND del_flag='0'",
+                    newDate,SecurityUtils.getUsername(),scheduleId,oldDate);
+        }
+        if ((dateChanged || timeChanged) && !single) {
+            var adjustments = singleDb.rows("SELECT adjustment_id FROM edu_schedule_adjustment WHERE schedule_id=? AND original_date=? FOR UPDATE",
+                    scheduleId,lesson.get("originalDate"));
+            if (adjustments.size()>1) throw new ServiceException("原讲次有多条调课记录，请先核对");
+            if (adjustments.isEmpty()) {
+                singleDb.insert("edu_schedule_adjustment",Map.of("schedule_id",scheduleId,"original_date",lesson.get("originalDate"),
+                        "adjusted_date",replacementDay,"reason","课次更正","create_by",SecurityUtils.getUsername()));
+            } else {
+                singleDb.jdbc().update("UPDATE edu_schedule_adjustment SET adjusted_date=?,update_by=?,update_time=NOW() WHERE adjustment_id=?",
+                        replacementDay,SecurityUtils.getUsername(),adjustments.get(0).get("adjustmentId"));
+            }
+        }
+        singleDb.jdbc().update("UPDATE edu_attendance_lesson SET class_date=?,original_date=IF(?, ?, original_date),"
+                + "start_time=?,end_time=?,roster_snapshot=?,locked=1 WHERE lesson_id=?",
+                newDate,single,newDate,start,end,JSON.toJSONString(roster),lessonId);
+        singleDb.jdbc().update("UPDATE edu_class_sign_in SET class_date=?,review_status=IF(del_flag='0','2',review_status),"
+                + "review_stage=IF(del_flag='0','RETURNED',review_stage),review_reason=?,review_version=?,"
+                + "review_history=JSON_ARRAY_APPEND(COALESCE(review_history,JSON_ARRAY()),'$',CAST(? AS JSON)),"
+                + "review1_admin_id=NULL,review1_admin_name=NULL,review1_images=NULL,review1_time=NULL,"
+                + "review2_admin_id=NULL,review2_admin_name=NULL,review2_images=NULL,review2_time=NULL,"
+                + "update_by=?,update_time=NOW() WHERE schedule_id=? AND class_date=?",
+                newDate,reason,version(reviewInfo)+1,JSON.toJSONString(event),SecurityUtils.getUsername(),scheduleId,oldDate);
+        return Map.of("classDate",replacementDay,"lessonId",String.valueOf(lessonId));
+    }
+
+    private com.alibaba.fastjson2.JSONObject latestLessonCorrection(long scheduleId,String date) {
+        var logs = singleDb.rows("SELECT review_history FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? "
+                + "AND JSON_SEARCH(review_history,'one',?,NULL,'$[*].action') IS NOT NULL "
+                + "ORDER BY review_version DESC,sign_in_id LIMIT 1",scheduleId,date,LESSON_CORRECTION);
+        if (logs.isEmpty()) return null;
+        var events = JSON.parseArray(logs.get(0).get("reviewHistory").toString());
+        for (int i=events.size()-1;i>=0;i--) {
+            var event = events.getJSONObject(i);
+            if (LESSON_CORRECTION.equals(event.getString("action"))) return event;
+        }
+        return null;
+    }
+
+    private void reconcileCorrectedCompletion(long scheduleId,String date,List<EduClassSignIn> details,long version) {
+        var event = latestLessonCorrection(scheduleId,date);
+        if (event == null) return;
+        if (!singleDb.rows("SELECT record_id FROM edu_teacher_salary_record WHERE teacher_id=? AND salary_month IN (?,?) "
+                + "AND confirm_status='1' AND del_flag='0' FOR UPDATE",event.get("teacherId"),
+                event.getString("oldDate").substring(0,7),date.substring(0,7)).isEmpty())
+            throw new ServiceException("课酬已结算，不能确认本次更正");
+        var attended = new java.util.HashSet<Long>();
+        for (var row : details) {
+            if (row.getEnrollmentId()!=null && ATTENDED_STATUSES.contains(row.getSignStatus())) attended.add(row.getEnrollmentId());
+        }
+        for (Object value : event.getJSONArray("completedEnrollmentIds")) {
+            long id = Long.parseLong(value.toString());
+            var enrollment = singleDb.one("SELECT * FROM edu_enrollment WHERE enrollment_id=? FOR UPDATE",id);
+            boolean present=attended.contains(id), completed=enrollment.get("lessonCompletedTime")!=null;
+            if (present==completed) continue;
+            lessonCredits.reconcileCompletedAttendance(enrollment,present,version);
+            singleDb.jdbc().update("UPDATE edu_enrollment SET lesson_completed_time=?,lesson_completed_by=?,update_by=?,update_time=NOW() WHERE enrollment_id=?",
+                    present?LocalDateTime.now(ZoneId.of("Asia/Shanghai")):null,present?SecurityUtils.getUserId():null,SecurityUtils.getUsername(),id);
+        }
+    }
+
+    private LocalDate correctionDate(String value) {
+        try {
+            LocalDate date = LocalDate.parse(value);
+            if (date.getYear()>=2000 && date.getYear()<=2100) return date;
+        } catch (RuntimeException ignored) { }
+        throw new ServiceException("请选择有效的上课日期");
+    }
+
+    private String normalizeStoredTime(Object value) {
+        return value == null ? "" : correctionTime(null,value).toString();
+    }
+
+    private LocalTime correctionTime(String value,Object fallback) {
+        try {
+            return LocalTime.parse(value == null ? str(fallback) : value);
+        } catch (RuntimeException ignored) {
+            throw new ServiceException("请选择有效的开始和结束时间");
+        }
     }
 
     /** Use the existing sheet and schedule lock; never recreate identities or touch money/credits. */
@@ -572,6 +769,8 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         var rows = exceptionSheet(body);
         var reviewInfo = signInMapper.selectReviewInfo(body.getScheduleId(),body.getClassDate());
         String current = stage(reviewInfo); requireReviewStage(current);
+        if (latestLessonCorrection(body.getScheduleId(),body.getClassDate())!=null && !actualRole("education"))
+            throw new ServiceException("更正课次由教务退回");
         body.setReason(correctionReason(body.getReason()));
         int updated = singleDb.jdbc().update("UPDATE edu_class_sign_in SET review_history=JSON_ARRAY_APPEND(COALESCE(review_history,JSON_ARRAY()),'$',"
             + "JSON_OBJECT('action','REJECT','fromStage',COALESCE(review_stage,'PENDING_FIRST'),'beforeStatus',sign_status,'afterStatus',sign_status,'actorId',CAST(? AS CHAR),'actorName',?,'time',DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i:%s'),'reason',?)),"
@@ -588,6 +787,8 @@ public class EduClassSignInServiceImpl implements IEduClassSignInService
         reviewer(adminId);
         if (!initialReviewer()) throw new ServiceException("只有教务可以更正点名");
         var rows = exceptionSheet(body);
+        if (awaitingCorrectedRollCall(freshReviewInfo(body.getScheduleId(),body.getClassDate())))
+            throw new ServiceException("请教师按更正后的名单重新点名");
         if (rows.stream().anyMatch(r -> !"2".equals(r.getReviewStatus()))) throw new ServiceException("请先标记审核异常，再更正出勤");
         if (body.getCorrections() != null && (body.getSignInId() != null || body.getSignStatus() != null))
             throw new ServiceException("不能混用单人和批量更正参数");

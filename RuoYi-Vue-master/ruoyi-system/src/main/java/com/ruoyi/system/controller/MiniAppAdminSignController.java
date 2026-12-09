@@ -27,6 +27,13 @@ public class MiniAppAdminSignController extends BaseController
     @Autowired
     private IEduClassSignInService signInService;
 
+    @PreAuthorize("@ss.hasRole('education')")
+    @PostMapping("/lesson-correction")
+    public AjaxResult lessonCorrection(@RequestBody IEduClassSignInService.LessonCorrection correction)
+    {
+        return success(signInService.returnForLessonCorrection(correction));
+    }
+
     @PreAuthorize("@ss.hasAnyRoles('admin,education,business_admin')")
     @PostMapping("/reject")
     public AjaxResult reject(@RequestBody MiniAppSignReviewBody body)

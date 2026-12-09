@@ -143,6 +143,8 @@ Page(childContext.page({
       const hasDates = item.startDate || item.endDate
       const next = this.computeNextClass(item)
       const single = !!item.classDate
+      const adjustment = next && (item.adjustments || []).find(row => row.startTime && this.parseDate(row.adjustedDate)
+        && this.fmtDate(this.parseDate(row.adjustedDate)) === next.date)
       // 一对一单次课按课包结算，不参与核价三阶段
       const stage = single ? (this.isPaid(item.payStatus) ? 'paid' : 'unpaid') : this.payStageOf(item)
       // 一车一单：购物车订单里还有几门在学的课程，取消任意一门会连带取消整单
@@ -151,7 +153,7 @@ Page(childContext.page({
         ...item,
         cancelRequestPending: single && String(item.cancelRequestStatus) === '1',
         viewKey: String(item.enrollmentId || item.scheduleId),
-        timeText: this.buildTimeText(item),
+        timeText: this.buildTimeText(adjustment || item),
         placeText: item.lessonLocation || item.classroomName || '',
         subjectTag: this.joinText([item.gradeName, item.subjectName]),
         payStage: stage,

@@ -1,14 +1,15 @@
 const { request, decorateEnrollment, decorateSchedule, label, compareGrades } = require('../../utils/admin-enrollment')
+const { isGroupCourse } = require('../../utils/teacher-course-state')
 const ROOT = '/miniapp/teacher/course'
 const defaultFilters=()=>({courseYear:'',termName:'',gradeName:'',campusName:'',status:'0'})
 
 Page({
-  data: { mode: 'courses', scheduleId: '', id: '', keyword: '', submittedKeyword: '', courses: [], students: [],
+  data: { classOnly: false, mode: 'courses', scheduleId: '', id: '', keyword: '', submittedKeyword: '', courses: [], students: [],
     allCourses: [], filters: defaultFilters(), filterFields: [], schedule: null, enrollment: null, history: [], page: 1, total: 0, loading: false, error: '' },
   onLoad(options) {
     this._unloaded = false
     this._coursesLoaded = false
-    this.setData({ scheduleId: options.scheduleId || '', id: options.id || '',
+    this.setData({ classOnly: options.classOnly === '1', scheduleId: options.scheduleId || '', id: options.id || '',
       mode: options.id ? 'detail' : (options.scheduleId ? 'students' : 'courses') })
   },
   onShow() {
@@ -30,7 +31,7 @@ Page({
   },
   showCourses() { this.setData({ keyword: '' }); this.search() },
   setCourseOptions(rows) {
-    const allCourses=rows.map(decorateSchedule)
+    const allCourses=(this.data.classOnly ? rows.filter(isGroupCourse) : rows).map(decorateSchedule)
     this._coursesLoaded=true
     this.setData({allCourses})
     this.applyCourseFilters()
@@ -67,7 +68,7 @@ Page({
   },
   searchFilters() {
     const f=this.data.filters
-    return {courseYear:f.courseYear || undefined,termName:f.termName,gradeName:f.gradeName,campusName:f.campusName,courseStatus:f.status}
+    return {courseYear:f.courseYear || undefined,termName:f.termName,gradeName:f.gradeName,campusName:f.campusName,courseStatus:f.status, ...(this.data.classOnly ? { classOnly: true } : {})}
   },
   async load(reset) {
     const version = this._version = (this._version || 0) + 1
@@ -110,10 +111,10 @@ Page({
   },
   openCourse(e) {
     const scheduleId = e.currentTarget.dataset.id
-    wx.navigateTo({ url: `/pages/teacher-students/teacher-students?scheduleId=${encodeURIComponent(scheduleId)}` })
+    wx.navigateTo({ url: `/pages/teacher-students/teacher-students?scheduleId=${encodeURIComponent(scheduleId)}${this.data.classOnly ? '&classOnly=1' : ''}` })
   },
   openStudent(e) {
-    wx.navigateTo({ url: `/pages/teacher-students/teacher-students?id=${encodeURIComponent(e.currentTarget.dataset.id)}` })
+    wx.navigateTo({ url: `/pages/teacher-students/teacher-students?id=${encodeURIComponent(e.currentTarget.dataset.id)}${this.data.classOnly ? '&classOnly=1' : ''}` })
   },
   openStudentCourse() {
     if (this.data.enrollment) this.openCourse({ currentTarget: { dataset: { id: this.data.enrollment.scheduleId } } })

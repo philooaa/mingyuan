@@ -25,6 +25,7 @@ class AttendanceTeacherMakeupMysqlTest {
         f.tx(()->{for(String name:List.of("20261106_attendance_lesson_roster.sql","20261118_attendance_lesson_guests.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql"))for(int i=0;i<2;i++)for(String sql:Files.readString(Path.of("../../database/migrations/"+name)).split(";"))if(!sql.isBlank())f.db.jdbc().execute(sql);return null;});
         f.db.jdbc().execute("ALTER TABLE edu_student ADD student_phone VARCHAR(11)");
         f.db.jdbc().execute("CREATE TABLE sys_dict_data(dict_label VARCHAR(30),dict_type VARCHAR(30),dict_value VARCHAR(30),status CHAR(1),dict_code BIGINT)");
+        f.db.jdbc().execute("DROP TABLE edu_student_lesson_account");
         f.db.jdbc().execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY,parent_id BIGINT,student_id BIGINT,remaining_credits INT DEFAULT 10,reserved_credits INT DEFAULT 0,consumed_credits INT DEFAULT 0,request_key VARCHAR(50),create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME)");
         f.db.jdbc().update("INSERT INTO edu_student_lesson_account(account_id,parent_id,student_id) VALUES(1,30,1),(2,30,2)");
         rosters=new AttendanceLessonRosterService(f.db);service=new AttendanceMakeupService(f.db,rosters);
@@ -56,6 +57,12 @@ class AttendanceTeacherMakeupMysqlTest {
             assertInstanceOf(ServiceException.class,failure.getCause());
             assertTrue(f.db.rows("SELECT plan_id FROM edu_attendance_makeup WHERE sign_in_id=?",source).isEmpty());
         } finally {pool.shutdownNow();f.db.jdbc().update("DELETE FROM edu_class_sign_in WHERE sign_in_id=?",source);f.db.jdbc().update("DELETE FROM edu_attendance_lesson WHERE schedule_id=110");f.db.jdbc().update("DELETE FROM edu_course_schedule WHERE schedule_id=110");}
+    }
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> reportLesson(AttendanceLeaveReportService report,long source) {
+        var rows=(List<Map<String,Object>>)f.tx(()->report.report(Map.of())).get("rows");
+        return rows.stream().flatMap(row->((List<Map<String,Object>>)row.get("lessons")).stream())
+            .filter(lesson->id(lesson,"signInId")==source).findFirst().orElseThrow();
     }
     @Test @SuppressWarnings("unchecked") void teacherCustomGroupSessionsKeepHistoryReviewAndFinanceIsolated()throws Exception {
         actor(1,"admin");long origin=id(f.tx(()->rosters.lessons(1)).get(0),"lessonId");
@@ -90,11 +97,29 @@ class AttendanceTeacherMakeupMysqlTest {
         actor(10,"teacher");f.tx(()->service.cancel(new AttendanceMakeupService.CancelRequest(planId,"改期")));
         assertEquals(0,((Number)f.db.one("SELECT cancelled FROM edu_attendance_lesson WHERE lesson_id=?",target).get("cancelled")).intValue(),"other student keeps shared session active");
         f.tx(()->service.cancel(new AttendanceMakeupService.CancelRequest(id(second,"planId"),"改期")));
+        f.db.jdbc().update("UPDATE edu_course_schedule SET del_flag='2' WHERE schedule_id=?",schedule);
+        actor(30,"parent");
+        var archived=(Map<?,?>)((List<?>)report.parentReport(1L).get("rows")).get(0);
+        assertFalse(((List<?>)archived.get("history")).isEmpty(),"已归档的补课仍须可读取历史");
+        f.db.jdbc().update("UPDATE edu_course_schedule SET del_flag='0' WHERE schedule_id=?",schedule);
+        actor(10,"teacher");
         f.db.insert("edu_schedule_adjustment",Map.of("schedule_id",0,"term_name","秋季","period_name","补课","original_date",day,"adjusted_date",day.plusDays(1),"reason","全期调整"));
         var cancelled=f.tx(()->rosters.makeupLessons(schedule)).get(0);assertEquals(1,((Number)cancelled.get("cancelled")).intValue());assertEquals(day.toString(),cancelled.get("classDate"));
         assertEquals("1",f.db.one("SELECT status FROM edu_course_schedule WHERE schedule_id=?",schedule).get("status"),"empty canceled session releases calendar resources");
         var retry=f.tx(()->service.arrange(request));assertNotEquals(target,id(retry,"targetLessonId"));
         var current=f.db.one("SELECT * FROM edu_attendance_lesson WHERE lesson_id=?",retry.get("targetLessonId"));long currentSchedule=id(current,"scheduleId");
+        var entry=reportLesson(report,a);
+        assertEquals(true,entry.get("canOpenMakeupSign"));
+        var signTarget=(Map<String,Object>)entry.get("makeup");
+        assertEquals(currentSchedule,id(signTarget,"scheduleId"));
+        assertEquals(id(retry,"targetLessonId"),id(signTarget,"lessonId"));
+        assertEquals("10:00",signTarget.get("startTime"));
+        assertEquals("A教室",signTarget.get("location"));
+        assertEquals(true,f.tx(()->rosters.teacherLesson(currentSchedule,id(signTarget,"lessonId"))).get("upcoming"));
+        actor(20,"education");assertEquals(false,reportLesson(report,a).get("canOpenMakeupSign"));
+        actor(11,"teacher");assertThrows(ServiceException.class,()->f.tx(()->rosters.teacherLesson(currentSchedule,id(signTarget,"lessonId"))));
+        actor(10,"teacher");
+
         assertEquals(day.toString(),f.tx(()->rosters.makeupLessons(currentSchedule)).get(0).get("classDate"));
         var availability=new ScheduleAvailabilityService();ScheduleCrudTest.inject(availability,"db",f.db);
         var probe=new com.ruoyi.system.domain.EduCourseSchedule();probe.setTeacherId(10L);probe.setStatus("0");probe.setClassPattern("DAILY");probe.setPeriodName("周一");probe.setStartDate(java.sql.Date.valueOf(day));probe.setEndDate(java.sql.Date.valueOf(day));probe.setStartTime(LocalTime.of(10,30));probe.setEndTime(LocalTime.of(11,30));
@@ -104,6 +129,10 @@ class AttendanceTeacherMakeupMysqlTest {
         f.tx(()->{rosters.validateSubmission(body);rosters.lockLesson(currentSchedule,day.toString(),10L);return null;});assertEquals("3",detail.getSourceType());
         long attendance=f.db.insert("edu_class_sign_in",Map.of("schedule_id",currentSchedule,"class_date",day,"student_id",1,"student_name","同名孩子","source_type","3","sign_status","5","review_stage","PENDING_FIRST","review_status","0"));
         assertEquals(0,f.tx(()->report.report(Map.of())).get("makeupCount"));
+        assertEquals(false,reportLesson(report,a).get("canOpenMakeupSign"));
+        f.db.jdbc().update("UPDATE edu_class_sign_in SET review_stage='RETURNED',review_status='2' WHERE sign_in_id=?",attendance);
+        assertEquals(true,reportLesson(report,a).get("canOpenMakeupSign"));
+        f.db.jdbc().update("UPDATE edu_class_sign_in SET review_stage='PENDING_FIRST',review_status='0' WHERE sign_in_id=?",attendance);
         assertThrows(ServiceException.class,()->f.tx(()->service.cancel(new AttendanceMakeupService.CancelRequest(id(retry,"planId"),"待审"))));
         f.db.jdbc().update("UPDATE edu_class_sign_in SET review_stage='PENDING_FINAL' WHERE sign_in_id=?",attendance);assertEquals(0,f.tx(()->report.report(Map.of())).get("makeupCount"));
         f.db.jdbc().update("UPDATE edu_class_sign_in SET review_stage='FINAL',review_status='1' WHERE sign_in_id=?",attendance);assertEquals(1,f.tx(()->report.report(Map.of())).get("makeupCount"));

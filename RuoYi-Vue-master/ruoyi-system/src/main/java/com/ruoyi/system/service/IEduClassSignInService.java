@@ -42,6 +42,11 @@ public interface IEduClassSignInService
      * 管理端：按课次聚合的签到列表
      */
     public List<EduClassSignIn> selectReviewList(String classDate);
+    record LessonCorrection(Long scheduleId, String classDate, String submissionVersion, String reason,
+                            String newDate, String startTime, String endTime, List<String> removeKeys, List<Long> addStudentIds) {}
+
+    Map<String,Object> returnForLessonCorrection(LessonCorrection correction);
+
     public List<Map<String,Object>> attendanceCourses(String keyword);
     public List<Map<String,Object>> attendanceCourses(String keyword,String from,String to);
     public Map<String,Object> attendanceOverview(Long scheduleId,String from,String to);

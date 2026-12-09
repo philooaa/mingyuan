@@ -233,6 +233,8 @@ public class TuitionService {
 
   private Map<String, Object> lockRefund(long refund, long actor, boolean admin) {
     var r = db.one("SELECT * FROM edu_tuition_refund WHERE refund_id=?", refund);
+    require(JSON.parseObject(str(r,"calculationSnapshot")).get("courseRefundId")==null,
+        "该记录属于按课程退费闭环，请在课程退费管理中操作");
     lockPayment(id(r.get("paymentId")), actor, admin);
     return db.one("SELECT * FROM edu_tuition_refund WHERE refund_id=? FOR UPDATE", refund);
   }
@@ -326,7 +328,7 @@ public class TuitionService {
     }
     e.put(
         "canApplyRefund",
-        !CreditPackageService.isPackage(e) && "OPEN".equals(e.get("billingStatus"))
+        !CreditPackageService.isPackage(e) && !"CART_ORDER".equals(str(e,"billType")) && "OPEN".equals(e.get("billingStatus"))
             && (!Set.of("已取消", "2", "已拒绝", "3").contains(str(e, "enrollmentStatus")) || cancelledSingle(e))
             && e.get("refundableAmount") != null
             && money(e.get("refundableAmount")).signum() > 0
@@ -1256,6 +1258,7 @@ public class TuitionService {
                   .isEmpty(),
               "REFUND_IN_PROGRESS: 当前已有在途退款");
           var e = enrollment(id(p.get("enrollmentId")), actor, admin, true);
+          require(!"CART_ORDER".equals(str(e,"billType")), "合并订单请由教务在退费管理中选择具体课程办理退费");
           require(!CreditPackageService.isPackage(e),"课包余额退费须先核对逐单剩余次数，暂不能套用课程退费；请联系管理员");
           require(
               "OPEN".equals(e.get("billingStatus"))
@@ -1378,6 +1381,8 @@ public class TuitionService {
   private Map<String, Object> refundView(Map<String, Object> r, boolean staff) {
     boolean offline = offlineRefund(r);
     r.put("refundWorkflow", offline ? "OFFLINE_TWO_STAGE" : "LEGACY");
+    var courseRefund=JSON.parseObject(str(r,"calculationSnapshot")).get("courseRefundId");
+    if(courseRefund!=null){r.put("refundWorkflow","COURSE_OFFLINE_THREE_STAGE");r.put("courseRefundId",courseRefund.toString());r.put("courseName",JSON.parseObject(str(r,"calculationSnapshot")).get("courseName"));r.put("workflowHint","按课程退费记录，请到课程退费管理查看审批及归档");}
     if (!offline
         && !Set.of("SUCCESS", "REJECTED", "CANCELLED", "FAILED").contains(str(r, "refundStatus")))
       r.put("workflowHint", "历史流程，需工作人员核对");
@@ -1659,6 +1664,23 @@ public class TuitionService {
         });
   }
 
+  // Package-only hooks used by the course-specific workflow, inside its financial transaction.
+  Map<String,Object> lockCourseRefundBill(long enrollment,long actor){return lockEnrollment(enrollment,actor,true);}
+  void completeCourseRefundAllocation(long refund,long courseRefund,long actor,String proof){
+    var r=db.one("SELECT * FROM edu_tuition_refund WHERE refund_id=? FOR UPDATE",refund);
+    require("WAIT_ADMIN".equals(r.get("refundStatus")) && String.valueOf(courseRefund).equals(String.valueOf(JSON.parseObject(str(r,"calculationSnapshot")).get("courseRefundId"))),"课程退费关联记录已变化");
+    var p=db.one("SELECT * FROM edu_tuition_payment WHERE payment_id=? FOR UPDATE",r.get("paymentId"));
+    complete(r,p,actor,now(),proof,null);
+    long bill=id(p.get("enrollmentId"));
+    var totals=db.one("SELECT (SELECT COALESCE(SUM(amount),0) FROM edu_tuition_payment WHERE enrollment_id=? AND payment_status='SUCCESS') paid,(SELECT COALESCE(SUM(r.approved_amount),0) FROM edu_tuition_refund r JOIN edu_tuition_payment p ON p.payment_id=r.payment_id WHERE p.enrollment_id=? AND r.refund_status='SUCCESS') returned",bill,bill);
+    var root=enrollment(bill,actor,true,true);
+    updateBill(bill,root,values("pay_status",money(totals.get("returned")).compareTo(money(totals.get("paid")))>=0?"已退款":"部分退款"),actor);
+  }
+  void withdrawRefundedCourse(long enrollment,long actor,String reason){
+    var e=enrollment(enrollment,actor,true,true);
+    withdraw(enrollment,e,actor,reason);
+  }
+
   private void withdraw(long enrollment, Map<String, Object> e, long actor, String reason) {
     if (e.get("classDate") != null) {
       require(Set.of("2", "已取消", "3", "已拒绝").contains(str(e, "enrollmentStatus")),
@@ -1692,6 +1714,7 @@ public class TuitionService {
                 + " schedule_id=?",
             now(),
             e.get("scheduleId"));
+    com.ruoyi.system.service.MakeupEligibility.retireForRefund(db,enrollment,null,actor,"课程退课退费完成");
     db.jdbc()
         .update(
             "UPDATE edu_attendance SET attendance_status='2',status='1',update_by=?,update_time=?"
@@ -1746,7 +1769,10 @@ public class TuitionService {
         e,
         values("pay_status", refunded.compareTo(money(p.get("amount"))) == 0 ? "已退款" : "部分退款"),
         actor);
-    if ("SESSION".equals(r.get("refundKind"))) lessons.reclaimSession(enrollment, refund, actor);
+    if ("SESSION".equals(r.get("refundKind"))) {
+      lessons.reclaimSession(enrollment, refund, actor);
+      if(r.get("classSignInId")!=null)com.ruoyi.system.service.MakeupEligibility.retireForRefund(db,enrollment,id(r.get("classSignInId")),actor,"原请假课次已退款");
+    }
     if ("WITHDRAWAL".equals(r.get("refundKind"))) {
       lessons.close(enrollment, refund, actor);
       withdraw(enrollment, e, actor, str(r, "reason"));

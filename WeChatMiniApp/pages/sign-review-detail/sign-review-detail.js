@@ -3,9 +3,10 @@ const { uploadImage } = require('../../utils/attendance-workflow')
 const labels = { '1': '到课', '2': '录播', '3': '请假', '4': '试听到课', '5': '调课到课', '6': '未到课' }
 const displayName = value => { const name = String(value || '').trim(); return /^(mp_|wxid_)|[a-f0-9]{24,}|^\d{7,}$/i.test(name) || name.length > 24 ? '' : name }
 const displayTime = value => String(value || '').replace('T', ' ').slice(0, 16)
+const rosterApi = '/miniapp/staff/attendance'
 const sources = { '1': '报名', '2': '试听', '3': '调课' }
 Page({
-  data: { scheduleId: '', classDate: '', course: '', courseDetails: null, room: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', rows: [], review: {}, stats: null, submissionVersion: '', loading: false, submitting: false, canReview: false, reviewReady: false, canCorrect: false, reason: '', pendingImages: [], pendingImageUrls: [], uploading: false, canInitialReview: false, canFinalReview: false, stageText: '', pendingCount: 0, error: '' },
+  data: { scheduleId: '', classDate: '', course: '', courseDetails: null, lessonNo: null, room: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', rows: [], review: {}, stats: null, submissionVersion: '', loading: false, submitting: false, canReview: false, reviewReady: false, canCorrect: false, reason: '', pendingImages: [], pendingImageUrls: [], uploading: false, canInitialReview: false, canFinalReview: false, stageText: '', pendingCount: 0, canReturnLesson: false, lessonCorrectionPending: false, lessonHistory: [], lessonEdit: null, error: '' },
   onLoad(query = {}) { this.setData({ scheduleId: String(query.scheduleId || ''), classDate: query.classDate || '' }); this._visit = 0 },
   onShow() { this._active = true; const token = wx.getStorageSync('token'); if (this._mediaOperation && this._mediaOperation.token === token) return; if (this._previewToken === token) { this._previewToken = null; return } this._previewToken = null; this._mediaOperation = null; this.setData({ uploading: false }); this._visit++; this._token = wx.getStorageSync('token'); this.setData({ submitting: false }); return this.loadDetail() },
   onHide() { this._active = false; if (!this._mediaOperation && !this._previewToken) this._visit++ },
@@ -16,7 +17,7 @@ Page({
     if (this.data.submitting || this.data.uploading) return
     const visit = this._visit, sequence = this._sequence = (this._sequence || 0) + 1
     const current = () => this.current(visit) && sequence === this._sequence
-    this.setData({ loading: true, canReview: false, reviewReady: false, canCorrect: false, pendingCount: 0, reason: '', error: '', rows: [], review: {}, stats: null, submissionVersion: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', course: '', courseDetails: null, room: '' })
+    this.setData({ loading: true, canReturnLesson: false, lessonEdit: null, lessonCorrectionPending: false, lessonHistory: [], canReview: false, reviewReady: false, canCorrect: false, pendingCount: 0, reason: '', error: '', rows: [], review: {}, stats: null, submissionVersion: '', teacherName: '', timeSlot: '', submittedBy: '', submittedTime: '', course: '', courseDetails: null, lessonNo: null, room: '' })
     try {
       if (!/^[1-9]\d*$/.test(this.data.scheduleId) || !/^\d{4}-\d{2}-\d{2}$/.test(this.data.classDate)) throw new Error('课次标识或日期无效，请从出勤审核列表进入')
       if (!await s.authorize(current)) return
@@ -26,7 +27,7 @@ Page({
         const history = typeof r.reviewHistory === 'string' ? JSON.parse(r.reviewHistory) : r.reviewHistory || []
         const options = (r.sourceType === '2' ? ['4', '3', '6'] : r.sourceType === '3' ? ['5', '3', '6'] : ['1', '2', '3', '6']).map(key => ({ key, label: labels[key] }))
         return { ...r, signInId: String(r.signInId), options, pendingStatus: '', pendingLabel: '', correctionReason: '', optionIndex: Math.max(0, options.findIndex(o => o.key === r.signStatus)), history: history.filter(h => h.action === 'REJECT' || (h.action === 'CORRECT' && labels[h.beforeStatus] && labels[h.afterStatus])).map((h, index) => ({ ...h, index, time: displayTime(h.time), text: h.action === 'REJECT' ? '标记审核异常' : (labels[h.beforeStatus] || h.beforeStatus) + ' → ' + (labels[h.afterStatus] || h.afterStatus) })), sourceText: sources[r.sourceType] || '报名', statusText: labels[r.signStatus] || '待核查' }
-      }), first = rows[0] || {}
+      }), header = d.lessonHeader || rows[0] || {}
       const review = { ...(d.review || {}), review1Images: s.images((d.review || {}).review1Images), review2Images: s.images((d.review || {}).review2Images), history: ((d.review || {}).history || []).map((h,index)=>({...h,index,images:Array.isArray(h.images)?h.images.map(require('../../utils/public-file-url')):s.images(h.images)})) }
       review.review1AdminName = displayName(review.review1AdminName)
       review.review2AdminName = displayName(review.review2AdminName)
@@ -34,10 +35,17 @@ Page({
       review.review2Time = displayTime(review.review2Time)
       const canInitialReview = (d.canInitialReview === true || review.canInitialReview === true) && s.canReviewStage('initial'), canFinalReview = (d.canFinalReview === true || review.canFinalReview === true) && s.canReviewStage('final')
       const reviewReady = rows.length > 0 && !!d.submissionVersion && (canInitialReview || canFinalReview)
-      this.setData({ rows, review, canInitialReview, canFinalReview, stageText: review.reviewStage === 'PENDING_FINAL' ? '教务已提交截图，待管理员终审' : d.stageText || review.stageText || '', pendingImages: [], stats: d.stats || null, submissionVersion: d.submissionVersion || '',
-        teacherName: displayName(d.teacherName || first.teacherName), timeSlot: d.timeSlot || first.timeSlot || '', submittedBy: d.submittedBy || '', submittedTime: displayTime(d.submittedTime),
-        courseDetails: { courseYear: first.courseYear, termName: first.termName, periodName: first.periodName },
-        course: first.courseClassName || [first.gradeName, first.subjectName].filter(Boolean).join(''), room: [first.campusName, first.classroomName].filter(Boolean).join(' · '),
+      this.setData({ rows, review, canInitialReview, canFinalReview,
+        canReturnLesson: d.canReturnLesson === true && s.canReviewStage('initial') && !!d.submissionVersion,
+        lessonCorrectionPending: d.lessonCorrectionPending === true,
+        lessonHistory: review.history.filter(event => event.action === 'RETURN_FOR_LESSON_CORRECTION')
+          .map(event => ({ ...event, time: displayTime(event.time) })), stageText: review.reviewStage === 'PENDING_FINAL' ? '教务已提交截图，待管理员终审' : d.stageText || review.stageText || '', pendingImages: [], stats: d.stats || null, submissionVersion: d.submissionVersion || '',
+        teacherName: displayName(d.lessonHeader ? header.teacherName : d.teacherName || header.teacherName),
+        timeSlot: (d.lessonHeader ? header.timeSlot : d.timeSlot || header.timeSlot) || '',
+        submittedBy: d.submittedBy || '', submittedTime: displayTime(d.submittedTime),
+        courseDetails: { courseYear: header.courseYear, termName: header.termName, periodName: header.periodName },
+        lessonNo: header.lessonNo || null,
+        course: header.courseClassName || [header.gradeName, header.subjectName].filter(Boolean).join(''), room: [header.campusName, header.classroomName].filter(Boolean).join(' · '),
         canCorrect: rows.length > 0 && (d.canCorrect === true || review.canCorrect === true) && !!d.submissionVersion,
         canReview: reviewReady, reviewReady })
       if (rows.length && !d.submissionVersion) this.setData({ error: '后端尚未更新，请重新打包并启动后端后再审核' })
@@ -59,6 +67,93 @@ Page({
     const rows = this.data.rows.map(r => r.signInId === row.signInId ? { ...r, optionIndex: Number(e.detail.value), pendingStatus: option.key === r.signStatus ? '' : option.key, pendingLabel: option.label, correctionReason: option.key === r.signStatus ? '' : r.correctionReason } : r)
     const pendingCount = rows.filter(r => r.pendingStatus).length
     this.setData({ rows, pendingCount, canReview: this.data.reviewReady && pendingCount === 0 })
+  },
+  async openLessonEdit() {
+    const visit = this._visit
+    if (!this.current(visit) || !this.data.canReturnLesson || this.data.loading || this.data.submitting) return
+    const [startTime = '', endTime = ''] = this.data.timeSlot.split(/[-–—]/).map(time => time.trim().slice(0, 5))
+    const draft = { newDate: this.data.classDate, startTime, endTime, reason: '', roster: [], added: [], keyword: '', results: [], loading: true, error: '' }
+    this.setData({ lessonEdit: draft })
+    try {
+      const response = await s.request({ url: rosterApi + '/lesson-correction/roster',
+        data: { scheduleId: this.data.scheduleId, classDate: this.data.classDate } })
+      if (!this.current(visit) || !this.data.lessonEdit) return
+      this.setData({ 'lessonEdit.roster': response.data?.students || [],
+        'lessonEdit.editableRoster': response.data?.editableRoster === true, 'lessonEdit.loading': false })
+    } catch (error) {
+      if (this.current(visit) && this.data.lessonEdit) this.setData({ 'lessonEdit.error': error.message, 'lessonEdit.loading': false })
+    }
+  },
+  closeLessonEdit() { if (!this.data.submitting) this.setData({ lessonEdit: null }) },
+  editLessonField(e) {
+    const field = e.currentTarget.dataset.field
+    if (this.data.lessonEdit && ['newDate', 'startTime', 'endTime', 'reason', 'keyword'].includes(field)) {
+      this.setData({ ['lessonEdit.' + field]: e.detail.value })
+    }
+  },
+  toggleLessonStudent(e) {
+    const key = e.currentTarget.dataset.key
+    const draft = this.data.lessonEdit
+    if (!draft || this.data.submitting) return
+    this.setData({ 'lessonEdit.roster': draft.roster.map(row => row.key === key ? { ...row, removed: !row.removed } : row) })
+  },
+  async findLessonStudents() {
+    const visit = this._visit
+    const draft = this.data.lessonEdit
+    const keyword = draft && draft.keyword.trim()
+    if (!keyword || !this.current(visit)) return
+    const search = this._lessonSearch = (this._lessonSearch || 0) + 1
+    try {
+      const response = await s.request({ url: rosterApi + '/students', data: { keyword } })
+      if (!this.current(visit) || !this.data.lessonEdit || search !== this._lessonSearch) return
+      const current = this.data.lessonEdit
+      const keys = new Set(current.roster.map(row => row.key).concat(current.added.map(row => 'S:' + row.studentId)))
+      this.setData({ 'lessonEdit.results': (response.data || []).filter(row => !keys.has('S:' + row.studentId)) })
+    } catch (error) {
+      if (this.current(visit) && this.data.lessonEdit) this.setData({ 'lessonEdit.error': error.message })
+    }
+  },
+  addLessonStudent(e) {
+    const draft = this.data.lessonEdit
+    const id = String(e.currentTarget.dataset.id)
+    if (!draft || this.data.submitting) return
+    const student = draft.results.find(row => String(row.studentId) === id)
+    if (student) this.setData({ 'lessonEdit.added': draft.added.concat(student),
+      'lessonEdit.results': draft.results.filter(row => String(row.studentId) !== id) })
+  },
+  undoAddedLessonStudent(e) {
+    if (!this.data.lessonEdit || this.data.submitting) return
+    this.setData({ 'lessonEdit.added': this.data.lessonEdit.added.filter(row => String(row.studentId) !== String(e.currentTarget.dataset.id)) })
+  },
+  async saveLessonEdit() {
+    const draft = this.data.lessonEdit, visit = this._visit
+    if (!draft || draft.loading || !draft.roster.length || !this.current(visit) || this.data.submitting || !this.data.canReturnLesson) return
+    const reason = draft.reason.trim()
+    if (!reason || !draft.startTime || !draft.endTime || draft.startTime >= draft.endTime) {
+      this.setData({ 'lessonEdit.error': '请填写退回原因，选择有效上课时间' })
+      return
+    }
+    const body = { scheduleId: this.data.scheduleId, classDate: this.data.classDate, submissionVersion: this.data.submissionVersion,
+      reason, newDate: draft.newDate, startTime: draft.startTime, endTime: draft.endTime,
+      removeKeys: draft.roster.filter(row => row.removed).map(row => row.key), addStudentIds: draft.added.map(row => String(row.studentId)) }
+    this.setData({ submitting: true, 'lessonEdit.error': '' })
+    let reload = false
+    try {
+      if (!await s.authorize(() => this.current(visit)) || !s.canReviewStage('initial')) return
+      if (!await s.confirm('保存名单和时间并退回课次？教师需重新点名，教务初审后交管理员终审。') || !this.current(visit)) return
+      const response = await s.request({ url: s.base + '/lesson-correction', method: 'POST', data: body })
+      if (!this.current(visit)) return
+      this.setData({ classDate: response.data.classDate, lessonEdit: null })
+      reload = true
+      wx.showToast({ title: '已退回课次', icon: 'success' })
+    } catch (error) {
+      if (this.current(visit)) this.setData({ 'lessonEdit.error': error.message || '更正失败，请重试' })
+    } finally {
+      if (this.current(visit)) {
+        this.setData({ submitting: false })
+        if (reload) await this.loadDetail()
+      }
+    }
   },
   openReturnDialog() {
     const visit = this._visit

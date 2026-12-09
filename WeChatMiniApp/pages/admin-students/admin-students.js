@@ -46,6 +46,7 @@ Page({
     showEmpty: false,
     detail: null,
     canManageAccounts: false,
+    canSupplementStudents: false,
     canDeleteOrders:false, deletingOrder:false,
     canEditProfiles:false, editMode:false, deletingProfile:false,
     statusOptions: [
@@ -57,7 +58,9 @@ Page({
     ]
   },
 
-  onShow() { this._visible=true;this.setData({canDeleteOrders:this.canDeleteOrders(),canEditProfiles:this.canEditProfiles(),canManageAccounts:access.selected()==='admin' && access.has('admin') && access.can('edu:transaction:manage')});this.load() },
+  onShow() { this._visible=true;this.setData({canSupplementStudents:this.canSupplementStudents(),canDeleteOrders:this.canDeleteOrders(),canEditProfiles:this.canEditProfiles(),canManageAccounts:access.selected()==='admin' && access.has('admin') && access.can('edu:transaction:manage')});this.load() },
+  canSupplementStudents(){return ['admin','education'].includes(access.selected()) && access.staff()},
+  openSupplementStudents(){if(this.canSupplementStudents())wx.navigateTo({url:'/pages/attendance-roster/attendance-roster'})},
   onHide(){this._visible=false;this._loadVersion=(this._loadVersion||0)+1;this.setData({detail:null,loading:false,editMode:false})},
   onUnload(){this.onHide()},
   canDeleteOrders(){return typeof access.selected==='function'&&['admin','education'].includes(access.selected())&&(access.has('admin')||access.has('education'))&&(access.can('system:enrollment:remove')||access.can('system:tuition:collect'))},
@@ -91,7 +94,7 @@ Page({
         return nameByNick[v] || v
       }
 
-      const rows = enrollRows.filter((r) => r.delFlag !== '2')
+      const rows = enrollRows.filter((r) => r.delFlag !== '2' && (r.courseDelFlag == null || String(r.courseDelFlag) === '0'))
       // 优先按稳定学生身份聚合；无学生 ID 的旧报名仅在家长与姓名唯一匹配时归入档案。
       const map = {}
       const order = []
@@ -148,6 +151,7 @@ Page({
           enrollmentCode: r.enrollmentCode || '—',
           orderId:r.orderEnrollmentId||r.enrollmentId,orderCode:r.orderEnrollmentCode||r.enrollmentCode||'—',
           scheduleId:r.scheduleId,
+          courseDeleted: r.courseDelFlag != null && String(r.courseDelFlag) !== '0',
           courseClassName: r.courseClassName || '—',
           gradeName: r.gradeName || '—',
           subjectName: r.subjectName || '—',
@@ -170,13 +174,13 @@ Page({
         const courseKey=c=>c.scheduleId?String(c.scheduleId):'enrollment:'+c.enrollmentId
         s.courseCount = new Set(s.courses.map(courseKey)).size
         s.canDeleteProfile=!!s.canDeleteProfile && s.courseCount===0 && !String(s.parentPhone || '').trim()
-        s.activeCount = new Set(s.courses.filter(c=>c.active).map(courseKey)).size
+        s.activeCount = new Set(s.courses.filter(c=>c.active && !c.courseDeleted).map(courseKey)).size
         const orders=new Map()
         s.courses.forEach((c,index)=>{const id=c.orderId?String(c.orderId):'legacy:'+index;if(!orders.has(id))orders.set(id,{orderId:c.orderId,orderCode:c.orderCode,courses:[],createTime:c.createTime});orders.get(id).courses.push(c)})
         s.orders=Array.from(orders.values()).map(order=>({...order,paymentStatusText:order.courses[0].paymentStatusText,canDelete:!!order.orderId&&order.courses.every(c=>['未支付','待核价'].includes(c.paymentStatusText))}))
         s.orderCount=s.orders.length
         s.latestDate = dateOnly(s.latestTime)
-        s.statusText = s.activeCount > 0 ? `在读 ${s.activeCount} 门` : s.courseCount ? '已全部取消' : '未报名'
+        s.statusText = s.activeCount > 0 ? `在读 ${s.activeCount} 门` : s.courseCount ? (s.courses.some(c=>c.active && c.courseDeleted) ? '无在读课程' : '已全部取消') : '未报名'
         s.searchText = [
           s.studentName, s.studentPhone, s.contactPhone, s.parentPhone,
           ...s.courses.map((c) => `${c.courseClassName} ${c.subjectName} ${c.teacherName}`)
@@ -187,7 +191,7 @@ Page({
       this._all = all
       const quarterMap={}
       ;(optionRes.data || []).forEach(o=>{if(o.courseYear && o.termName) quarterMap[String(o.courseYear)+'|'+o.termName]=String(o.courseYear)+' · '+o.termName})
-      rows.forEach(o=>{if(o.courseYear && o.termName) quarterMap[String(o.courseYear)+'|'+o.termName]=String(o.courseYear)+' · '+o.termName})
+      rows.forEach(o=>{if((o.courseDelFlag == null || String(o.courseDelFlag)==='0') && o.courseYear && o.termName) quarterMap[String(o.courseYear)+'|'+o.termName]=String(o.courseYear)+' · '+o.termName})
       const previous=(this.data.quarterOptions[this.data.quarterIndex] || {}).value
       const quarterOptions=[{label:'全部季度',value:''},...Object.keys(quarterMap).sort().reverse().map(value=>({label:quarterMap[value],value}))]
       this.setData({ loading: false,quarterOptions,quarterIndex:Math.max(0,quarterOptions.findIndex(o=>o.value===previous)) })
@@ -208,7 +212,7 @@ Page({
     const st = this.data.filterStatus
     const quarter=(this.data.quarterOptions[this.data.quarterIndex] || {}).value || ''
     const list = (this._all || []).filter((s) => {
-      const active=s.courses.filter(c=>c.active)
+      const active=s.courses.filter(c=>c.active && !c.courseDeleted)
       const inQuarter=active.filter(c=>!quarter || c.quarter===quarter)
       if(st==='未报名') { if(s.ambiguousEnrollment || inQuarter.length || (quarter && active.some(c=>!c.quarter)))return false }
       else if(st) { if(!inQuarter.some(c=>c.paymentStatusText===st))return false }

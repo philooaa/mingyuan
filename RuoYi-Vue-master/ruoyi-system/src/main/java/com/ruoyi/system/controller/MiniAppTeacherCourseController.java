@@ -34,9 +34,10 @@ public class MiniAppTeacherCourseController extends BaseController
     @Autowired private com.ruoyi.system.service.ScheduleAvailabilityService availability;
 
     @GetMapping("/schedules")
-    public AjaxResult schedules()
+    public AjaxResult schedules(@RequestParam(defaultValue = "false") boolean summary)
     {
         List<Map<String, Object>> courses = viewMapper.selectTeacherSchedules(SecurityUtils.getUserId(), null);
+        if (summary) return success(courses);
         for (Map<String, Object> course : courses)
         {
             singleService.decorateTeacher(course);
@@ -115,12 +116,14 @@ public class MiniAppTeacherCourseController extends BaseController
                                  @RequestParam(defaultValue = "") String termName,
                                  @RequestParam(defaultValue = "") String gradeName,
                                  @RequestParam(defaultValue = "") String campusName,
-                                 @RequestParam(defaultValue = "") String courseStatus)
+                                 @RequestParam(defaultValue = "") String courseStatus,
+                                 @RequestParam(defaultValue = "false") boolean classOnly)
     {
         if (scheduleId != null) ownSchedule(scheduleId);
         if (!List.of("", "0", "1").contains(courseStatus)) throw new ServiceException("课程状态无效");
         EduEnrollment query = query();
         query.setScheduleId(scheduleId);
+        if (classOnly) query.setClassMode("1");
         query.getParams().put("adminKeyword", keyword.trim());
         query.getParams().put("adminYear", courseYear);
         query.getParams().put("adminTerm", termName.trim());
@@ -164,6 +167,7 @@ public class MiniAppTeacherCourseController extends BaseController
         EduEnrollment query = new EduEnrollment();
         query.setDelFlag("0");
         query.getParams().put("teacherUserId", SecurityUtils.getUserId());
+        query.getParams().put("paidClassOnly", true);
         return query;
     }
 

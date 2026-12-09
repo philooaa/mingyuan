@@ -43,7 +43,7 @@
           {{row.studentName}}
           <text class="source {{row.sourceType === '1' ? '' : 'extra'}}">{{row.sourceText}}</text>
         </view>
-        <view class="remove" wx:if="{{row.added && !locked && !upcoming && !loading && !submitting && ready}}" data-row-key="{{row.rowKey}}" bindtap="removeRow">移除</view>
+        <view class="remove" wx:if="{{row.added && !locked && (!upcoming || row.sourceType === '2') && !loading && !submitting && ready}}" data-row-key="{{row.rowKey}}" bindtap="removeRow">移除</view>
       </view>
       <view class="guest-origin" wx:if="{{row.originText}}">来自 {{row.originText}}</view>
       <view class="status-btns" wx:if="{{!locked && !upcoming}}">
@@ -67,13 +67,13 @@
     <view class="outgoing-item" wx:for="{{outgoing}}" wx:key="index">{{item.studentName}}<text> → {{item.courseName}} · 第{{item.lessonNo}}讲</text></view>
   </view>
 
-  <view class="add-bar" wx:if="{{!locked && !upcoming && !loading && !submitting && ready}}">
+  <view class="add-bar" wx:if="{{!singleLesson && !locked && !upcoming && !loading && !submitting && ready}}">
     <view class="add-btn audited" bindtap="addAudited">+ 试听学员</view>
     <view class="add-btn transferred" bindtap="addTransferred">+ 临时调课</view>
   </view>
 
   <view class="empty" wx:if="{{loading}}">加载中...</view>
-  <view class="empty" wx:if="{{!loading && rows.length === 0}}">该班级暂无报名学员</view>
+  <view class="empty" wx:if="{{!loading && rows.length === 0}}">该课次暂无已确认学员</view>
 
   <view class="submit-wrap" wx:if="{{!locked && !upcoming}}">
     <view class="submit-btn {{submitting || loading || !ready ? 'disabled' : ''}}" bindtap="submit">

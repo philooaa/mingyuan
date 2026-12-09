@@ -1,4 +1,5 @@
 const { request } = require('../../utils/request')
+const access = require('../../utils/access')
 
 function fmtDate(d) {
   const p = (n) => String(n).padStart(2, '0')
@@ -9,6 +10,7 @@ function fmtTime(text) { return String(text || '').slice(11, 16) }
 Page({
   data: {
     tab: 'review', // review=打卡复核 stats=统计表
+    canConfigureWifi: false,
     loading: false,
     date: fmtDate(new Date()),
     rows: [],
@@ -36,12 +38,16 @@ Page({
   },
 
   onShow() {
+    this.setData({canConfigureWifi:this.canConfigureWifi()})
     if (!this.data.statsMonth) {
       const now = new Date()
       this.setData({ statsMonth: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}` })
     }
     this.load()
   },
+
+  canConfigureWifi() { return access.selected()==='admin' && access.roles().includes('admin') },
+  openWifiConfig() { if(this.canConfigureWifi())wx.navigateTo({url:'/pages/admin-wifi-config/admin-wifi-config'}) },
 
   onPullDownRefresh() {
     (this.data.tab === 'stats' ? this.loadStats() : this.load()).finally(() => wx.stopPullDownRefresh())

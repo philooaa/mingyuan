@@ -32,7 +32,7 @@ class AdminOneToOneMysqlTest {
         var ds=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/"+schema+"?serverTimezone=Asia/Shanghai","root",password);
         db=new ShopRepository(ds);
         db.transactions().execute(status->{
-            try {for(String file:List.of("20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql","20261130_course_lesson_hours.sql","20261130_single_lesson_hours.sql"))for(String sql:java.nio.file.Files.readString(java.nio.file.Path.of("../../database/migrations/"+file)).split(";"))if(!sql.isBlank())db.jdbc().execute(sql);}
+            try {for(String file:List.of("20261106_attendance_lesson_roster.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql","20261130_course_lesson_hours.sql","20261130_single_lesson_hours.sql"))for(String sql:java.nio.file.Files.readString(java.nio.file.Path.of("../../database/migrations/"+file)).split(";"))if(!sql.isBlank())db.jdbc().execute(sql);}
             catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}return null;
         });
         if(db.rows("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='edu_course_schedule' AND column_name='enroll_limit'").isEmpty())db.jdbc().execute("ALTER TABLE edu_course_schedule ADD COLUMN enroll_limit INT NULL");
@@ -62,7 +62,7 @@ class AdminOneToOneMysqlTest {
         LessonCreditMysqlTest.inject(service,"tuition",new com.ruoyi.system.finance.TuitionService(db,storage,new com.ruoyi.system.finance.TuitionReceiptService(db,storage),new com.ruoyi.system.finance.CouponService(db),true));
     }
     @BeforeEach void rows(){
-        for(String t:List.of("edu_tuition_refund","edu_tuition_payment","edu_enrollment_event","edu_class_sign_in","edu_attendance","edu_lesson_credit_event","edu_enrollment","edu_student_lesson_account","edu_schedule_adjustment","edu_course_schedule","edu_teacher_profile","sys_dict_data","sys_user_role","sys_role","edu_classroom","sys_user"))db.jdbc().update("DELETE FROM "+t);
+        for(String t:List.of("edu_tuition_refund","edu_tuition_payment","edu_enrollment_event","edu_class_sign_in","edu_attendance","edu_attendance_lesson","edu_lesson_credit_event","edu_enrollment","edu_student_lesson_account","edu_schedule_adjustment","edu_course_schedule","edu_teacher_profile","sys_dict_data","sys_user_role","sys_role","edu_classroom","sys_user"))db.jdbc().update("DELETE FROM "+t);
         db.jdbc().update("INSERT INTO sys_user(user_id,user_name,nick_name) VALUES(10,'teacher-fixture','测试教师'),(11,'teacher-other','另一教师'),(20,'parent-fixture','测试家长'),(30,'admin-fixture','业务管理员')");
         db.jdbc().update("INSERT INTO edu_classroom(classroom_id,classroom_code,campus_name,classroom_name) VALUES(1,'TEST','测试','测试教室')");
         db.jdbc().update("INSERT INTO sys_role(role_id,role_name,role_key,role_sort,status,del_flag) VALUES(1,'测试教师','teacher',1,'0','0')");

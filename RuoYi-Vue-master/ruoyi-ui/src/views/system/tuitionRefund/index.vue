@@ -1,5 +1,8 @@
 <template>
   <div class="app-container">
+    <el-radio-group v-model="workflowTab" size="small" class="mb8"><el-radio-button label="course">按课程退费</el-radio-button><el-radio-button label="legacy">历史退费申请</el-radio-button></el-radio-group>
+    <course-refund v-if="workflowTab === 'course'"/>
+    <div v-else>
     <el-alert
       title="课程退费在线下办理：家长申请 → 教务确认金额并已阅 → 管理员登记已退款。同一管理员可分两步操作，不能跳过金额确认；成功后家长才看到最终金额。"
       type="info"
@@ -389,6 +392,7 @@
         ></span
       >
     </el-dialog>
+    </div>
   </div>
 </template>
 <script>
@@ -412,8 +416,10 @@ import {
 } from '@/utils/tuitionFinance'
 export default {
   name: 'TuitionRefund',
+  components: { CourseRefund: () => import('./CourseRefund.vue') },
   data() {
     return {
+      workflowTab: 'course',
       queryParams: { pageNum: 1, pageSize: 10, financeMode: 'REAL' },
       statuses: [
         'WAIT_EDU',
@@ -474,7 +480,7 @@ export default {
     },
     legacy(refund) {
       return (
-        refund.refundWorkflow === 'LEGACY' ||
+        refund.refundWorkflow === 'LEGACY' || refund.refundWorkflow === 'COURSE_OFFLINE_THREE_STAGE' ||
         (!refund.refundWorkflow &&
           !['WAIT_EDU', 'WAIT_ADMIN'].includes(refund.refundStatus))
       )

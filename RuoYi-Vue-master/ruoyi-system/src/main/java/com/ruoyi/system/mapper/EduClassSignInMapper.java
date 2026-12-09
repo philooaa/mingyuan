@@ -26,6 +26,8 @@ public interface EduClassSignInMapper
     /**
      * 某课次的签到明细行
      */
+    EduClassSignIn selectLessonHeader(@Param("scheduleId") Long scheduleId, @Param("classDate") String classDate);
+
     public List<EduClassSignIn> selectDetailList(@Param("scheduleId") Long scheduleId, @Param("classDate") String classDate);
 
     /**

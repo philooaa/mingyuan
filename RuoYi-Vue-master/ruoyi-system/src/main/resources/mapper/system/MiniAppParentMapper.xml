@@ -71,7 +71,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             e.class_date as classDate, e.cancel_request_status as cancelRequestStatus,
             e.settlement_method as settlementMethod,e.lesson_credits as lessonCredits,e.lesson_completed_time as lessonCompletedTime,
             s.class_mode as classMode, s.lesson_location as lessonLocation,
-            s.start_time as startTime, s.end_time as endTime,
+            coalesce(lesson.start_time,s.start_time) as startTime, coalesce(lesson.end_time,s.end_time) as endTime,
             e.enrollment_code as enrollmentCode,
             e.schedule_id as scheduleId,
             e.student_name as studentName,
@@ -94,10 +94,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             c.classroom_name as classroomName
         from edu_enrollment e
         inner join edu_course_schedule s on s.schedule_id = e.schedule_id
+        left join edu_attendance_lesson lesson on lesson.lesson_id=(select min(l.lesson_id) from edu_attendance_lesson l
+            where l.schedule_id=s.schedule_id and l.class_date=e.class_date and l.locked=1 and l.cancelled=0)
         left join sys_user teacher on teacher.user_id = s.teacher_id
         left join edu_classroom c on c.classroom_id = s.classroom_id
         where e.parent_id = #{parentId}
-          and e.del_flag = '0'
+          and e.del_flag = '0' and s.del_flag = '0'
           and not (e.billing_status='CLOSED' and coalesce(e.billing_close_reason,'') in ('删除未缴费订单','核价后72小时未支付，系统自动取消'))
         order by e.create_time desc, e.enrollment_id desc
     </select>
@@ -144,8 +146,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             s.term_name as termName,
             s.period_name as periodName,
             s.time_slot as timeSlot,
-            s.start_time as startTime,
-            s.end_time as endTime,
+            coalesce(lesson.start_time,s.start_time) as startTime,
+            coalesce(lesson.end_time,s.end_time) as endTime,
             coalesce(e.class_date,s.start_date) as startDate,
             coalesce(e.class_date,s.end_date) as endDate,
             s.class_pattern as classPattern, s.custom_dates as customDates,
@@ -157,6 +159,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             c.classroom_name as classroomName
         from edu_enrollment e
         inner join edu_course_schedule s on s.schedule_id = e.schedule_id
+        left join edu_attendance_lesson lesson on lesson.lesson_id=(select min(l.lesson_id) from edu_attendance_lesson l
+            where l.schedule_id=s.schedule_id and l.class_date=e.class_date and l.locked=1 and l.cancelled=0)
         <!-- Only the same parent's same-child order can supply a course's financial progress. -->
         left join edu_enrollment bill
           on bill.enrollment_id = case when e.bill_type = 'COURSE_ITEM' then e.order_enrollment_id else e.enrollment_id end
@@ -184,9 +188,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             a.schedule_id as scheduleId,
             a.original_date as originalDate,
             a.adjusted_date as adjustedDate,
-            a.reason
+            a.reason,
+            time_format(l.start_time,'%H:%i') as startTime,
+            time_format(l.end_time,'%H:%i') as endTime
         from edu_schedule_adjustment a
-        join edu_course_schedule s on s.schedule_id = #{scheduleId}
+        join edu_course_schedule s on s.schedule_id = #{scheduleId} and s.del_flag='0'
+        left join edu_attendance_lesson l on l.schedule_id=s.schedule_id
+            and l.original_date=a.original_date and l.class_date=a.adjusted_date and l.locked=1 and l.cancelled=0
         where a.schedule_id = s.schedule_id
            or (
              a.schedule_id = 0

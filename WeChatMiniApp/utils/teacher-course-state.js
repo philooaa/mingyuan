@@ -18,6 +18,8 @@ function pendingCount(rows, now = new Date()) {
   return ids.size
 }
 
+function isGroupCourse(row) { return String(row.classMode) !== '2' }
+
 function badgeText(count) { return count > 0 ? (count > 99 ? '99+' : String(count)) : '' }
 
-module.exports = { bookingFlags, pendingCount, badgeText }
+module.exports = { bookingFlags, pendingCount, badgeText, isGroupCourse }

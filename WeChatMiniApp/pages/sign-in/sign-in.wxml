@@ -1,7 +1,7 @@
 <wxs module="courseMeta" src="../../utils/course-display.wxs"/>
 <view class="page">
   <view class="header">
-    <view class="header-title">学生出勤</view>
+    <view class="header-title">消课管理</view>
     <view class="header-subtitle">选择班级，记录本次出勤</view>
   </view>
 
