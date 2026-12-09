@@ -36,12 +36,7 @@ const roleProfiles = {
     tag: '教师工作台',
     eyebrow: '教师端',
     title: '上课、点名与班级管理',
-    stats: [
-      { key: 'teacherClasses', label: '负责班级', value: '—', suffix: '班', linkText: '查看学员', route: '/pages/teacher-students/teacher-students?classOnly=1' },
-      { key: 'teacherMyCourses', label: '我的课程', value: '—', suffix: '门', linkText: '查看课程', route: '/pages/teacher-single-transactions/teacher-single-transactions?tab=courses' },
-      { key: 'teacherHomework', label: '我的作业', value: '—', suffix: '项', linkText: '查看作业', route: '/pages/teacher-homework/teacher-homework' },
-      { key: 'teacherSinglePending', label: '一对一事务', value: '—', suffix: '项', linkText: '去处理', route: '/pages/teacher-single-transactions/teacher-single-transactions?tab=bookings' }
-    ],
+    stats: [],
     actions: [
       { key:'teacherStudentLeave', title:'学生请假', icon:'假', tone:'orange', route:'/pages/attendance-leave-report/attendance-leave-report' },
       { key:'teacherAttendance', title: '教师点名', icon: '签', tone: 'blue', route: '/pages/attendance-todos/attendance-todos' },
@@ -442,7 +437,6 @@ Page({
   setCoursePending(count, error = '') {
     if (this._unloaded) return
     this.setData({coursePendingCount:count,coursePendingError:error,
-      stats:this.data.stats.map(stat=>stat.key==='teacherSinglePending' ? {...stat,value:count == null ? '—' : String(count)} : stat),
       quickActions:this.data.quickActions.map(action=>action.key==='teacherCourses' ? {...action,badgeText:courseState.badgeText(count)} : action)})
   },
   startCoursePendingRefresh() {
@@ -484,31 +478,24 @@ Page({
     const token = wx.getStorageSync('token')
     if (!token || this._unloaded || !this._visible || this.data.currentRole !== 'teacher' || getRoleFromStorage() !== 'teacher') return
     const version = this._teacherLoadVersion = (this._teacherLoadVersion || 0) + 1
-    const [courseResult, homeworkResult] = await Promise.allSettled([
-      request({ url: '/miniapp/teacher/course/schedules', data: { summary: true }, timeout: 15000 }),
-      request({ url: '/miniapp/teacher/homework/list', timeout: 15000 })
-    ])
+    let courses
+    try {
+      const { data } = await request({ url: '/miniapp/teacher/course/schedules', data: { summary: true }, timeout: 15000 })
+      if (Array.isArray(data)) courses = data
+    } catch (_) {
+      // Keep the course preview available for a later refresh.
+    }
     if (this._unloaded || !this._visible || version !== this._teacherLoadVersion ||
         this.data.currentRole !== 'teacher' || getRoleFromStorage() !== 'teacher' || wx.getStorageSync('token') !== token) return
-    const rows = result => result.status === 'fulfilled' && Array.isArray(result.value.data) ? result.value.data : null
-    const courses = rows(courseResult), homework = rows(homeworkResult)
-    const classes = courses?.filter(row => courseState.isGroupCourse(row) && String(row.status || '0') === '0')
-    const visibleHomework = homework?.filter(row => String(row.status) !== '2')
-    const statValues = {
-      teacherClasses: classes ? String(classes.length) : '—',
-      teacherMyCourses: courses ? String(courses.length) : '—',
-      teacherHomework: visibleHomework ? String(visibleHomework.length) : '—',
-      teacherSinglePending: this.data.coursePendingCount == null ? '—' : String(this.data.coursePendingCount)
-    }
+    const classes = (courses || []).filter(row => courseState.isGroupCourse(row) && String(row.status || '0') === '0')
     this.setData({
-      stats: roleProfiles.teacher.stats.map(stat => ({ ...stat, value: statValues[stat.key] })),
-      schedule: (classes || []).slice(0, 3).map(item => ({
+      schedule: classes.slice(0, 3).map(item => ({
         time: item.timeSlot || '—',
         name: item.courseClassName || '未命名班级',
         room: item.lessonLocation || item.classroomName || '',
         teacher: item.teacherName || ''
       })),
-      teacherDataMessage: !courses || !homework ? '部分看板数据加载失败，请下拉刷新' : classes.length ? '' : '暂无正常班课'
+      teacherDataMessage: !courses ? '班级列表加载失败，请下拉刷新' : classes.length ? '' : '暂无正常班课'
     })
   },
 
@@ -669,12 +656,6 @@ Page({
         }
       })
     })
-  },
-
-  handleStat(e) {
-    if (this._unloaded || this.data.roleSwitching || this.data.currentRole !== 'teacher' || getRoleFromStorage() !== 'teacher') return
-    const stat = this.data.stats.find(item => item.key === e.currentTarget.dataset.key)
-    if (stat && stat.route) wx.navigateTo({ url: stat.route })
   },
 
   openAttendanceReview() {

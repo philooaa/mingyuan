@@ -14,6 +14,43 @@ public class ScheduleAvailabilityService {
     @Autowired private ShopRepository db;
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
+    public ScheduleAvailabilityService() {}
+    ScheduleAvailabilityService(ShopRepository db) { this.db = db; }
+
+    List<Map<String,Object>> makeupClassrooms(LocalDate date, LocalTime start, LocalTime end,
+                                              Set<Long> sharedSchedules, Long classroomId) {
+        boolean submitting = classroomId != null;
+        String scope = submitting ? " AND classroom_id=?" : "";
+        Object[] roomArgs = submitting ? new Object[]{classroomId} : new Object[]{};
+        var rooms = db.rows("SELECT classroom_id,campus_name,classroom_name FROM edu_classroom WHERE status='0'"
+            + scope + " ORDER BY campus_name,classroom_name,classroom_id" + (submitting ? " FOR UPDATE" : ""), roomArgs);
+        Set<Long> available = new HashSet<>();
+        for (var room : rooms) available.add(id(room.get("classroomId")));
+        if (available.isEmpty()) return List.of();
+
+        var courses = db.rows("""
+                SELECT c.* FROM edu_course_schedule c WHERE c.classroom_id IS NOT NULL AND c.del_flag='0'
+                AND (c.status='0' OR EXISTS(SELECT 1 FROM edu_attendance_lesson l
+                    WHERE l.schedule_id=c.schedule_id AND l.class_date=? AND l.locked=1))
+                """ + (submitting ? " AND c.classroom_id=? FOR UPDATE" : ""),
+                submitting ? new Object[]{date,classroomId} : new Object[]{date});
+        for (var course : courses) {
+            long schedule = id(course.get("scheduleId")), room = id(course.get("classroomId"));
+            if (!available.contains(room) || sharedSchedules.contains(schedule)) continue;
+            var frozen = db.rows("""
+                    SELECT class_date,start_time,end_time,cancelled FROM edu_attendance_lesson
+                    WHERE schedule_id=? AND (class_date=? OR original_date=?) AND locked=1
+                    """ + (submitting ? " FOR UPDATE" : ""), schedule,date,date);
+            boolean occupied = frozen.isEmpty()
+                ? "0".equals(course.get("status")) && overlaps(start,end,time(course.get("startTime")),time(course.get("endTime")))
+                    && rowDates(course,submitting).contains(date)
+                : frozen.stream().anyMatch(l -> date.equals(ScheduleCalendar.date(l.get("classDate")))
+                    && "0".equals(String.valueOf(l.get("cancelled"))) && overlaps(start,end,time(l.get("startTime")),time(l.get("endTime"))));
+            if (occupied) available.remove(room);
+        }
+        return rooms.stream().filter(room -> available.contains(id(room.get("classroomId")))).toList();
+    }
+
     public record Slot(String value, LocalTime start, LocalTime end) {}
     public List<Slot> slots() {
         List<Slot> result = new ArrayList<>();

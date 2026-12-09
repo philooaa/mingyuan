@@ -59,7 +59,15 @@
         <view wx:else>
           <view class="field-label">补课日期</view><picker mode="date" value="{{makeupDate}}" start="{{makeupToday}}" data-field="makeupDate" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupDate || '请选择日期'}} ▾</view></picker>
           <view class="time-fields"><view><view class="field-label">开始时间</view><picker mode="time" value="{{makeupStartTime}}" data-field="makeupStartTime" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupStartTime || '请选择时间'}} ▾</view></picker></view><view><view class="field-label">结束时间</view><picker mode="time" value="{{makeupEndTime}}" data-field="makeupEndTime" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupEndTime || '请选择时间'}} ▾</view></picker></view></view>
-          <view class="field-label">补课地点</view><input class="location-input" value="{{makeupLocation}}" data-field="makeupLocation" bindinput="makeupCustomInput" maxlength="200" placeholder="请填写地点，最多200字" disabled="{{makeupWriting}}"/>
+          <view class="field-label">上课方式</view>
+          <picker range="{{venues}}" value="{{makeupVenue}}" bindchange="chooseMakeupVenue" disabled="{{makeupWriting}}"><view class="choice">{{venues[makeupVenue]}} ▾</view></picker>
+          <block wx:if="{{!makeupVenue}}">
+            <view class="field-label">空闲教室</view>
+            <picker range="{{makeupRooms}}" range-key="label" bindchange="chooseMakeupRoom" disabled="{{makeupWriting || makeupLoading || !makeupRooms.length}}">
+              <view class="choice">{{makeupLocation || (makeupLoading ? '正在查询' : !makeupDate || !makeupStartTime || !makeupEndTime ? '请先选择日期和起止时间' : makeupEndTime <= makeupStartTime ? '结束时间须晚于开始时间' : makeupRooms.length ? '请选择教室' : makeupRoomError ? '查询失败' : '该时段无空闲教室')}} ▾</view>
+            </picker>
+            <view wx:if="{{makeupRoomError}}" class="meta">{{makeupRoomError}} <text bindtap="loadMakeupRooms">重新查询</text></view>
+          </block>
         </view>
         <view class="field-label">安排备注（选填）</view><textarea value="{{makeupRemark}}" bindinput="makeupRemarkInput" maxlength="500" placeholder="可填写调课说明，最多500字" disabled="{{makeupWriting}}"/>
       </view>

@@ -43,11 +43,35 @@ public final class PaidClassAdmission {
         var schedules=new LinkedHashSet<String>();schedules.add(String.valueOf(schedule));
         var transfers=new HashMap<String,Map<String,Object>>();
         if(rows.stream().anyMatch(r->"TRANSFER".equals(text(r.get("source")))&&r.get("guestId")!=null)) {
-            for(var g:db.rows("SELECT g.guest_id,origin.schedule_id,EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id AND m.source='OFFLINE' AND m.enrollment_id IS NULL AND m.payment_status='HISTORICAL' AND m.start_lesson<=origin.lesson_no AND (m.end_lesson IS NULL OR m.end_lesson>=origin.lesson_no)) historical_paid,EXISTS(SELECT 1 FROM edu_attendance_makeup mp JOIN edu_class_sign_in leave_record ON leave_record.sign_in_id=mp.sign_in_id LEFT JOIN edu_enrollment leave_enrollment ON leave_enrollment.enrollment_id=leave_record.enrollment_id WHERE mp.guest_id=g.guest_id AND (mp.cancelled=1 OR ("+MakeupEligibility.closedSql("leave_record","leave_enrollment")+"))) closed_makeup FROM edu_attendance_lesson_guest g JOIN edu_attendance_lesson origin ON origin.lesson_id=g.source_lesson_id JOIN edu_course_schedule origin_course ON origin_course.schedule_id=origin.schedule_id AND origin_course.del_flag='0' JOIN edu_attendance_lesson target ON target.lesson_id=g.lesson_id WHERE target.schedule_id=?",schedule)) {
+            for (var g : db.rows("""
+                    SELECT g.guest_id, origin.schedule_id,
+                        EXISTS(SELECT 1 FROM edu_attendance_membership m
+                            WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id
+                            AND m.source='OFFLINE' AND m.enrollment_id IS NULL AND m.payment_status='HISTORICAL'
+                            AND m.start_lesson<=origin.lesson_no AND (m.end_lesson IS NULL OR m.end_lesson>=origin.lesson_no)) historical_paid,
+                        (mp.plan_id IS NOT NULL AND mp.cancelled=0 AND leave_record.enrollment_id IS NULL
+                            AND leave_record.del_flag='0' AND leave_record.sign_status='3'
+                            AND leave_record.review_status='1' AND COALESCE(leave_record.review_stage,'') IN ('','FINAL')
+                            AND leave_record.student_id=g.student_id) approved_offline_makeup,
+                        (mp.plan_id IS NOT NULL AND (mp.cancelled=1 OR (%s))) closed_makeup
+                    FROM edu_attendance_lesson_guest g
+                    JOIN edu_attendance_lesson origin ON origin.lesson_id=g.source_lesson_id
+                    JOIN edu_course_schedule origin_course ON origin_course.schedule_id=origin.schedule_id AND origin_course.del_flag='0'
+                    JOIN edu_attendance_lesson target ON target.lesson_id=g.lesson_id
+                    LEFT JOIN edu_attendance_makeup mp ON mp.guest_id=g.guest_id AND mp.target_lesson_id=g.lesson_id
+                        AND mp.source_lesson_id=g.source_lesson_id AND mp.student_id=g.student_id
+                    LEFT JOIN edu_class_sign_in leave_record ON leave_record.sign_in_id=mp.sign_in_id
+                    LEFT JOIN edu_enrollment leave_enrollment ON leave_enrollment.enrollment_id=leave_record.enrollment_id
+                    WHERE target.schedule_id=?
+                    """.formatted(MakeupEligibility.closedSql("leave_record","leave_enrollment")),schedule)) {
                 transfers.put(text(g.get("guestId")),g);schedules.add(text(g.get("scheduleId")));
             }
         }
         return filter(rows,paid(db,schedules,lock),transfers,true);
+    }
+
+    private static boolean flag(Object value) {
+        return Boolean.TRUE.equals(value) || "1".equals(text(value));
     }
 
     private static List<Map<String,Object>> filter(List<Map<String,Object>> rows,List<Map<String,Object>> paid,Map<String,Map<String,Object>> transfers,boolean trials) {
@@ -61,8 +85,9 @@ public final class PaidClassAdmission {
             if("OFFLINE".equals(source)&&"HISTORICAL".equals(text(row.get("paymentStatus")))) {result.add(row);continue;}
             String schedule=text(row.get("scheduleId"));
             if("TRANSFER".equals(source)&&row.get("guestId")!=null) {
-                var origin=transfers.get(text(row.get("guestId")));if(origin==null||Boolean.TRUE.equals(origin.get("closedMakeup"))||origin.get("closedMakeup")!=null&&new java.math.BigDecimal(origin.get("closedMakeup").toString()).signum()>0)continue;
-                if("1".equals(text(origin.get("historicalPaid")))||Boolean.TRUE.equals(origin.get("historicalPaid"))) {result.add(row);continue;}
+                var origin=transfers.get(text(row.get("guestId")));
+                if (origin==null || flag(origin.get("closedMakeup"))) continue;
+                if (flag(origin.get("historicalPaid")) || flag(origin.get("approvedOfflineMakeup"))) {result.add(row);continue;}
                 schedule=text(origin.get("scheduleId"));
             }
             if(row.get("studentId")!=null&&students.contains(schedule+"@"+row.get("studentId")))result.add(row);

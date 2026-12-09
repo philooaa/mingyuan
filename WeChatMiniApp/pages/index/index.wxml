@@ -28,11 +28,10 @@
       <view class="title" wx:else>{{title}}</view>
     </view>
 
-    <view class="stats {{currentRole === 'teacher' ? 'stats-teacher' : ''}}">
-      <view class="stat {{item.route ? 'stat-clickable' : ''}}" wx:for="{{stats}}" wx:key="label" data-key="{{item.key}}" bindtap="handleStat" hover-class="{{item.route ? 'stat-pressed' : 'none'}}" hover-stay-time="80">
+    <view class="stats" wx:if="{{stats.length}}">
+      <view class="stat" wx:for="{{stats}}" wx:key="label">
         <view class="stat-value">{{item.value}}<text>{{item.suffix}}</text></view>
         <view class="stat-label">{{item.label}}</view>
-        <view class="stat-link" wx:if="{{item.linkText}}">{{item.linkText}}<text>›</text></view>
       </view>
     </view>
   </view>

@@ -20,8 +20,8 @@ class AttendanceTeacherMakeupMysqlTest {
     @BeforeAll void setup() throws Exception {
         f.date=day.minusDays(30);f.setup();
         f.db.jdbc().execute("ALTER TABLE edu_class_sign_in ADD sign_status CHAR(1)");
-        f.db.jdbc().execute("ALTER TABLE edu_course_schedule ADD teacher_name VARCHAR(64),ADD classroom_id BIGINT");
-        f.db.jdbc().execute("CREATE TABLE edu_classroom(classroom_id BIGINT PRIMARY KEY,campus_name VARCHAR(50),classroom_name VARCHAR(50))");
+        f.db.jdbc().execute("ALTER TABLE edu_course_schedule ADD teacher_name VARCHAR(64),ADD classroom_id BIGINT,ADD campus_name VARCHAR(50)");
+        f.db.jdbc().execute("CREATE TABLE edu_classroom(classroom_id BIGINT PRIMARY KEY,campus_name VARCHAR(50),classroom_name VARCHAR(50),status CHAR(1) DEFAULT '0')");
         f.tx(()->{for(String name:List.of("20261106_attendance_lesson_roster.sql","20261118_attendance_lesson_guests.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql"))for(int i=0;i<2;i++)for(String sql:Files.readString(Path.of("../../database/migrations/"+name)).split(";"))if(!sql.isBlank())f.db.jdbc().execute(sql);return null;});
         f.db.jdbc().execute("ALTER TABLE edu_student ADD student_phone VARCHAR(11)");
         f.db.jdbc().execute("CREATE TABLE sys_dict_data(dict_label VARCHAR(30),dict_type VARCHAR(30),dict_value VARCHAR(30),status CHAR(1),dict_code BIGINT)");
@@ -33,6 +33,49 @@ class AttendanceTeacherMakeupMysqlTest {
     @AfterAll void cleanup()throws Exception {f.cleanup();}
     long leave(long student){return f.db.insert("edu_class_sign_in",Map.of("schedule_id",1,"class_date",f.date,"student_id",student,"student_name","同名孩子","source_type","1","sign_status","3","review_stage","FINAL","review_status","1"));}
     AttendanceMakeupService.ArrangeRequest custom(long source,String start,String end,String location){return new AttendanceMakeupService.ArrangeRequest(source,null,"安排备注","CUSTOM",day.toString(),start,end,location);}
+    @Test void approvedLeaveWithoutEnrollmentJoinsMakeupRoster() {
+        long source=leave(3);
+        actor(10,"teacher");
+        var plan=f.tx(()->service.arrange(custom(source,"17:00","18:00","线上")));
+        var target=f.db.one("SELECT schedule_id FROM edu_attendance_lesson WHERE lesson_id=?",plan.get("targetLessonId"));
+        long schedule=id(target,"scheduleId");
+        try {
+            var roster=f.tx(()->rosters.teacherRoster(schedule,day.toString()));
+            assertEquals(List.of("3"),roster.stream().map(row->row.get("studentId").toString()).toList());
+        } finally {
+            f.tx(()->service.cancel(new AttendanceMakeupService.CancelRequest(id(plan,"planId"),"测试清理")));
+            f.db.jdbc().update("DELETE FROM edu_attendance_makeup WHERE plan_id=?",plan.get("planId"));
+            f.db.jdbc().update("DELETE FROM edu_class_sign_in WHERE sign_in_id=?",source);
+        }
+    }
+    @Test void customMakeupOnlyOffersAndReservesAvailableClassrooms() {
+        f.db.transactions().execute(status->{
+            f.db.jdbc().update("INSERT INTO edu_classroom VALUES(51,'万达','已占用','0'),(52,'万达','空闲','0'),(53,'万达','已停用','1')");
+            f.db.jdbc().update("""
+                    INSERT INTO edu_course_schedule(course_class_name,course_year,term_name,period_name,class_pattern,
+                        start_date,end_date,start_time,end_time,teacher_id,class_mode,classroom_id)
+                    VALUES('教室占用',?,'秋季','周一','DAILY',?,?,'17:30','18:30',11,'2',51)
+                    """,day.getYear(),day,day);
+            long source=leave(3);
+            actor(10,"teacher");
+            var rooms=service.classrooms(source,day.toString(),"17:00","18:00");
+            assertEquals(List.of(52L),rooms.stream().map(row->id(row,"classroomId")).toList());
+            assertThrows(ServiceException.class,()->service.arrange(new AttendanceMakeupService.ArrangeRequest(
+                source,null,"","CUSTOM",day.toString(),"17:00","18:00",null,51L)));
+            var plan=service.arrange(new AttendanceMakeupService.ArrangeRequest(
+                source,null,"","CUSTOM",day.toString(),"17:00","18:00",null,52L));
+            var course=f.db.one("""
+                SELECT c.classroom_id,c.lesson_location FROM edu_course_schedule c
+                JOIN edu_attendance_lesson l ON l.schedule_id=c.schedule_id WHERE l.lesson_id=?
+                """,plan.get("targetLessonId"));
+            assertEquals(52L,id(course,"classroomId"));
+            assertEquals("万达 · 空闲",course.get("lessonLocation"));
+            assertEquals(List.of(52L),service.classrooms(source,day.toString(),"17:00","18:00")
+                .stream().map(row->id(row,"classroomId")).toList(),"同一补课可继续加入学员");
+            status.setRollbackOnly();
+            return null;
+        });
+    }
     @Test void legacyOwnershipChangingWhileTeacherLockWaitsCannotAuthorizeOldTeacher() throws Exception {
         f.db.jdbc().update("INSERT INTO edu_course_schedule(schedule_id,course_class_name,course_year,term_name,period_name,class_pattern,start_date,end_date,start_time,end_time,teacher_id,class_mode) VALUES(110,'旧请假归属竞态',?,'秋季','周一','DAILY',?,?,'01:00','02:00',10,'1')",f.date.getYear(),f.date,f.date);
         long source=f.db.insert("edu_class_sign_in",Map.of("schedule_id",110,"class_date",f.date,"student_id",3,"student_name","线下学生","source_type","1","sign_status","3","review_stage","FINAL","review_status","1"));
