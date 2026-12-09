@@ -22,6 +22,7 @@ class AttendanceTeacherMakeupMysqlTest {
         f.db.jdbc().execute("ALTER TABLE edu_class_sign_in ADD sign_status CHAR(1)");
         f.db.jdbc().execute("ALTER TABLE edu_course_schedule ADD teacher_name VARCHAR(64),ADD classroom_id BIGINT,ADD campus_name VARCHAR(50)");
         f.db.jdbc().execute("CREATE TABLE edu_classroom(classroom_id BIGINT PRIMARY KEY,campus_name VARCHAR(50),classroom_name VARCHAR(50),status CHAR(1) DEFAULT '0')");
+        f.db.jdbc().execute("CREATE TABLE edu_room_assignment(assignment_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,effective_date DATE,classroom_id BIGINT,from_classroom_id BIGINT)");
         f.tx(()->{for(String name:List.of("20261106_attendance_lesson_roster.sql","20261118_attendance_lesson_guests.sql","20261122_attendance_makeup.sql","20261123_teacher_led_makeup.sql"))for(int i=0;i<2;i++)for(String sql:Files.readString(Path.of("../../database/migrations/"+name)).split(";"))if(!sql.isBlank())f.db.jdbc().execute(sql);return null;});
         f.db.jdbc().execute("ALTER TABLE edu_student ADD student_phone VARCHAR(11)");
         f.db.jdbc().execute("CREATE TABLE sys_dict_data(dict_label VARCHAR(30),dict_type VARCHAR(30),dict_value VARCHAR(30),status CHAR(1),dict_code BIGINT)");
@@ -54,12 +55,19 @@ class AttendanceTeacherMakeupMysqlTest {
             f.db.jdbc().update("""
                     INSERT INTO edu_course_schedule(course_class_name,course_year,term_name,period_name,class_pattern,
                         start_date,end_date,start_time,end_time,teacher_id,class_mode,classroom_id)
-                    VALUES('教室占用',?,'秋季','周一','DAILY',?,?,'17:30','18:30',11,'2',51)
-                    """,day.getYear(),day,day);
+                    VALUES('教室占用',?,'秋季','周一','DAILY',?,?,'17:30','18:30',11,'2',52)
+                    """,day.getYear(),day,day.plusDays(1));
+            f.db.jdbc().update("""
+                INSERT INTO edu_room_assignment(schedule_id,effective_date,classroom_id,from_classroom_id)
+                SELECT schedule_id,?,52,51 FROM edu_course_schedule WHERE course_class_name='教室占用'
+                """,day.plusDays(1));
             long source=leave(3);
             actor(10,"teacher");
             var rooms=service.classrooms(source,day.toString(),"17:00","18:00");
             assertEquals(List.of(52L),rooms.stream().map(row->id(row,"classroomId")).toList());
+            assertEquals(List.of(51L),service.classrooms(source,day.plusDays(1).toString(),"17:00","18:00")
+                .stream().map(row->id(row,"classroomId")).toList());
+            assertThrows(ServiceException.class,()->service.arrange(custom(source,"17:00","18:00","已占用")));
             assertThrows(ServiceException.class,()->service.arrange(new AttendanceMakeupService.ArrangeRequest(
                 source,null,"","CUSTOM",day.toString(),"17:00","18:00",null,51L)));
             var plan=service.arrange(new AttendanceMakeupService.ArrangeRequest(

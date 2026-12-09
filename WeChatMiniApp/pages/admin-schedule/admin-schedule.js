@@ -5,7 +5,7 @@ const labels = rows => (rows || []).map(r => ({ value: r.value || r.dictLabel, l
 const rulesRoot = '/system/schedule-rules'
 
 Page({
-  data: { loading: false, ready: false, manageSingle: false, error: '', list: [], total: 0, keyword: '', pageNum: 1, pageSize: 20,
+  data: { loading: false, ready: false, manageSingle: false, canManageClassrooms: false, error: '', list: [], total: 0, keyword: '', pageNum: 1, pageSize: 20,
     formOpen: false, saving: false, recognizing: false, formError: '', form: {}, campusOptions: [], teachers: [], fields: [], periods: [], classTypes: [], timeSlots: [], singleTimeSlots: [],
     modes: [{label:'班课',value:'1'},{label:'一对一',value:'2'}],
     patterns:[{label:'每周一次',value:'WEEKLY'},{label:'连上无假期',value:'DAILY'},{label:'上5休1',value:'DAILY_5_1'},{label:'上6休1',value:'DAILY_6_1'},{label:'上5休2',value:'DAILY_5_2'},{label:'上4休1',value:'DAILY_4_1'},{label:'其他（暂不排课）',value:'OTHER'},{label:'自定义日期规则',value:'CUSTOM_DATES'}],
@@ -27,12 +27,16 @@ Page({
     if(!this.current()) { this.setData({list:[],ready:false,formOpen:false,error:'仅教务和管理员可安排课程，请返回首页切换已授权身份。'});return }
     if(this.data.saving)return
     const version=this._version=(this._version || 0)+1
-    this.setData({loading:true,ready:false,error:''})
+    this.setData({loading:true,ready:false,canManageClassrooms:false,error:''})
     try {
-      const [info,res]=await Promise.all([request({url:'/getInfo'}),request({url:root+'/options'})])
+      const info=await request({url:'/getInfo'})
       if(!this.current() || version!==this._version)return
       const roles=info.roles || (info.data || {}).roles
       if(!staff(roles))throw new Error('教务或管理员权限已被撤销')
+      const permissions=info.permissions || (info.data || {}).permissions || []
+      this.setData({canManageClassrooms:permissions.includes('*:*:*') || permissions.includes('system:classroom:list')})
+      const res=await request({url:root+'/options'})
+      if(!this.current() || version!==this._version)return
       const d=res.data || {}, teachers=(d.teachers || []).map(t=>({...t,label:t.realName || t.nickName || t.userName,value:String(t.userId)}))
       const fields=[['termName','学期',d.terms],['periodName','期次或上课日',d.periods],['timeSlot','时段',d.timeSlots],['gradeName','年级',d.grades],['subjectName','学科',d.subjects]]
         .map(([key,label,options])=>({key,label,options:labels(options)}))
@@ -69,6 +73,9 @@ Page({
     if(!this.current() || !this.data.ready || !this.data.manageSingle || this.data.saving)return
     const teacherId=String(e?.currentTarget.dataset.teacher || '')
     wx.navigateTo({url:'/pages/admin-single-schedule/admin-single-schedule'+(/^[1-9]\d*$/.test(teacherId)?'?teacherId='+teacherId:'')})
+  },
+  openClassrooms() {
+    if(this.current() && this.data.canManageClassrooms && !this.data.saving)wx.navigateTo({url:'/pages/admin-classrooms/admin-classrooms'})
   },
   add() {
     if(!this.current() || !this.data.ready || this.data.loading || this.data.saving)return

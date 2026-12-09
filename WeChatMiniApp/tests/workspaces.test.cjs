@@ -35,6 +35,65 @@ function harness(name, roles = ['parent'], permissions = ['*:*:*'], custom) {
 }
 const click = role => ({ currentTarget: { dataset: { role } } })
 
+test('administrator and education finance menu opens collection and course refunds separately', async () => {
+  for (const role of ['admin', 'education', 'business_admin']) {
+    const home = harness('index', [role])
+    home.p.onLoad(); await home.p.applyLoginRole()
+    const finance = home.p.data.quickActions.filter(a => a.key === 'tuitionFinance')
+    assert.equal(finance.length, 1)
+    assert.equal(finance[0].title, '财务')
+    assert.equal(finance[0].route, '/pages/admin-finance/admin-finance')
+    assert.equal(home.p.data.quickActions.some(a => ['收费财务', '退费管理'].includes(a.title)), false)
+    home.p.onUnload()
+    const menu = harness('admin-finance', [role])
+    await menu.p.onShow()
+    assert.deepEqual(Array.from(menu.p.data.entries, e => e.title), ['收费管理', '退费管理'])
+    for (const entry of menu.p.data.entries) menu.p.open({ currentTarget: { dataset: { route: entry.route } } })
+    assert.deepEqual(menu.navigations, ['/pages/admin-tuition/admin-tuition', '/pages/admin-course-refunds/admin-course-refunds'])
+  }
+})
+
+test('finance menu respects collection-only and refund-only permissions and blocks stale taps', async () => {
+  for (const [permission, title] of [['system:tuition:list', '收费管理'], ['system:tuitionRefund:list', '退费管理']]) {
+    const home = harness('index', ['education'], [permission])
+    home.p.onLoad(); await home.p.applyLoginRole()
+    assert.ok(home.p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
+    home.p.onUnload()
+    const menu = harness('admin-finance', ['education'], [permission])
+    await menu.p.onShow()
+    assert.deepEqual(Array.from(menu.p.data.entries, e => e.title), [title])
+    menu.p.open({ currentTarget: { dataset: { route: '/pages/admin-passwords/admin-passwords' } } })
+    assert.equal(menu.navigations.length, 0)
+    const entry = menu.p.data.entries[0]
+    menu.app.globalData.permissions = []
+    menu.p.open({ currentTarget: { dataset: { route: entry.route } } })
+    assert.equal(menu.navigations.length, 0)
+    menu.state.permissions = []
+    await menu.p.onShow()
+    assert.equal(menu.p.data.entries.length, 0)
+  }
+})
+
+test('finance menu rejects parent and teacher workspaces and ignores expired login responses', async () => {
+  for (const role of ['parent', 'teacher']) {
+    const menu = harness('admin-finance', [role])
+    await menu.p.onShow()
+    assert.equal(menu.p.data.entries.length, 0)
+    assert.ok(menu.p.data.error)
+  }
+  let finish
+  const menu = harness('admin-finance', ['admin'], ['*:*:*'], o => {
+    if (o.url === '/getInfo') return new Promise(resolve => { finish = resolve })
+  })
+  const pending = menu.p.onShow()
+  menu.store.set('token', 'another-login')
+  finish({ roles: ['admin'], permissions: ['*:*:*'] })
+  await pending
+  assert.equal(menu.p.data.entries.length, 0)
+  menu.p.open({ currentTarget: { dataset: { route: '/pages/admin-tuition/admin-tuition' } } })
+  assert.equal(menu.navigations.length, 0)
+})
+
 test('administrator home displays independent real attendance and weekly finance results', async () => {
   const h = harness('index', ['admin'], ['system:tuition:list'], o => {
     if (o.url.endsWith('/home-stats/attendance')) return { data: { completedCount: 2 } }
@@ -104,7 +163,7 @@ test('top-right role menu switches only assigned workspaces and remembers the ch
   assert.equal(h.p.data.currentRole, 'education')
   assert.equal(h.store.get('miniappWorkspace:41'), 'education')
   assert.equal(h.store.get('token'), 'original-token')
-  assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'))
+  assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
   assert.equal(h.p.data.quickActions.some(a => a.route === '/pages/admin-transactions/admin-transactions'), false)
   await h.p.applyLoginRole(); assert.equal(h.p.data.currentRole, 'education')
   h.p.onUnload()
@@ -159,12 +218,12 @@ test('each assigned role sees only its own workspace; education confirms tuition
     const routes = h.p.data.quickActions.map(a => a.route)
     if (['admin', 'education'].includes(role)) assert.equal(routes.includes('/pages/admin-course-price/admin-course-price'), false)
     if (role === 'education') {
-      assert.ok(routes.includes('/pages/admin-tuition/admin-tuition'))
+      assert.ok(routes.includes('/pages/admin-finance/admin-finance'))
       assert.equal(routes.includes('/pages/admin-referral/admin-referral'), false)
       assert.equal(routes.includes('/pages/admin-transactions/admin-transactions'), false)
     }
     if (role === 'teacher') assert.ok(routes.includes('/pages/teacher-students/teacher-students'))
-    assert.equal(routes.includes('/pages/admin-course-refunds/admin-course-refunds'), role === 'education')
+    assert.equal(routes.includes('/pages/admin-course-refunds/admin-course-refunds'), false)
     assert.equal(routes.includes('/pages/sign-review/sign-review'), ['admin', 'education'].includes(role))
     assert.equal(h.calls.some(o => o.url === '/miniapp/login'), false)
     h.p.onUnload()
@@ -318,7 +377,7 @@ test('parent hides account and payment shortcuts, rejects stale taps and retains
   h.state.roles = ['admin']; await h.p.applyLoginRole()
   assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-students/admin-students'))
   assert.equal(h.p.data.quickActions.some(a => a.route === '/pages/admin-transactions/admin-transactions'), false)
-  assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'))
+  assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
   h.p.onUnload()
 })
 
@@ -370,7 +429,7 @@ for (const assigned of [['admin', 'business_admin', 'education'], ['business_adm
     h.p.onLoad(); h.p._visible = true; await h.p.applyLoginRole()
     assert.deepEqual(Array.from(h.p.data.roles, r => r.key), ['admin', 'education'])
     assert.equal(h.p.data.currentRole, 'admin')
-    assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-tuition/admin-tuition'))
+    assert.ok(h.p.data.quickActions.some(a => a.route === '/pages/admin-finance/admin-finance'))
     h.p.onUnload()
   })
 }

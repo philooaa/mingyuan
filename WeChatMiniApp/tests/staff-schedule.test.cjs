@@ -289,3 +289,17 @@ test('class lesson hours follow time changes, keep manual values, reset and subm
 test('one-to-one schedule retains per-session hours in the staff editor payload',async()=>{
  const {p,requests}=setup();await p.load();p.add();Object.assign(p.data.form,{classMode:'2',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'一对一',termName:'春季',periodName:'周六',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学',startDate:'2028-01-01',endDate:'2028-01-01'});p.refreshLessonHours();assert.equal(p.data.form.lessonHours,2);p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.5'}});await p.save();const body=requests.find(r=>r.method==='POST').data;assert.equal(body.lessonHours,1.5);assert.equal(body.lessonHoursManual,true);assert.equal(Object.hasOwn(body,'requestedLessonCount'),false)
 })
+
+test('authorized staff can open classroom management even if schedule options fail',async()=>{
+  const {p,wx}=setup(['education'],request=>{
+    if(request.url==='/getInfo')return {roles:['education'],permissions:['system:classroom:list']}
+    if(request.url.endsWith('/options'))return Promise.reject(new Error('排课接口暂不可用'))
+  })
+  let route
+  wx.navigateTo=({url})=>{route=url}
+  await p.load()
+  assert.equal(p.data.ready,false)
+  assert.equal(p.data.canManageClassrooms,true)
+  p.openClassrooms()
+  assert.equal(route,'/pages/admin-classrooms/admin-classrooms')
+})

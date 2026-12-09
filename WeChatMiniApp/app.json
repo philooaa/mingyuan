@@ -15,6 +15,7 @@
     "pages/tuition-receipt/tuition-receipt",
     "pages/tuition-refund/tuition-refund",
     "pages/my-coupons/my-coupons",
+    "pages/admin-finance/admin-finance",
     "pages/admin-tuition/admin-tuition",
     "pages/admin-tuition-refunds/admin-tuition-refunds",
     "pages/admin-course-refunds/admin-course-refunds",
