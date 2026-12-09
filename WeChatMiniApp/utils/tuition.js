@@ -25,11 +25,12 @@ function bill(item) {
 }
 function refund(item) {
   const completed = item.refundStatus === 'SUCCESS'
+  const course = item.refundWorkflow === 'COURSE_OFFLINE_THREE_STAGE'
   const legacy = item.refundWorkflow === 'LEGACY' || (!item.refundWorkflow && !['WAIT_EDU', 'WAIT_ADMIN'].includes(item.refundStatus))
-  return { ...item, statusText: completed ? '已退款' : status(item.refundStatus), kindText: { PARTIAL: '费用调整', WITHDRAWAL: '退出此课程', SESSION: '单次请假' }[item.refundKind] || '历史退费',
+  return { ...item, statusText: completed ? '已退款' : status(item.refundStatus), kindText: course ? '课程退费：' + (item.courseName || '') : { PARTIAL: '费用调整', WITHDRAWAL: '退出此课程', SESSION: '单次请假' }[item.refundKind] || '历史退费',
     requestedText: '', approvedText: completed ? money(item.approvedAmount) : '', canCancel: false,
     workflowText: legacy ? '历史流程，请联系管理员核对处理；旧记录不会自动转入新流程。' : '',
-    progressText: legacy ? '' : item.refundStatus === 'WAIT_EDU' ? '教务核定实际退款金额后提交管理员。' : item.refundStatus === 'WAIT_ADMIN' ? '教务已阅，管理员登记线下实际退款后完成。' : completed ? '线下退款已登记完成。' : '' }
+    progressText: course ? (completed ? '退款记录已归档，已退出对应课程。' : '教务提交金额 → 管理员确认 → 教务实际退款并归档。') : legacy ? '' : item.refundStatus === 'WAIT_EDU' ? '教务核定实际退款金额后提交管理员。' : item.refundStatus === 'WAIT_ADMIN' ? '教务已阅，管理员登记线下实际退款后完成。' : completed ? '线下退款已登记完成。' : '' }
 }
 function receipt(item) { return { ...item, amountText: money(item.amount), statusText: status(item.receiptStatus), fileText: status(item.fileStatus), title: item.documentType === 'WAIVER' ? '费用减免确认单' : '课程收款收据', canDownload: item.receiptStatus === 'ISSUED' && item.fileStatus === 'READY' } }
 function coupon(item) { return { ...item, subjectText:couponDisplay.subjectText(item),summaryText:couponDisplay.summary(item), amountText: money(item.discountAmount), minSpendText: money(item.minSpendAmount), statusText: status(item.displayStatus || item.couponStatus), scopeText: couponDisplay.scopeText(item) } }

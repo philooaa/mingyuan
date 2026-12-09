@@ -31,8 +31,8 @@ class CourseVisibilityMysqlTest {
             return null;
         });
         j.execute("CREATE TABLE edu_tuition_payment(payment_id BIGINT PRIMARY KEY,enrollment_id BIGINT,finance_mode VARCHAR(20),payment_status VARCHAR(20),amount DECIMAL(10,2),paid_time DATETIME)");
-        j.execute("CREATE TABLE edu_tuition_refund(refund_id BIGINT PRIMARY KEY,payment_id BIGINT,approved_amount DECIMAL(10,2),refund_status VARCHAR(20),completed_time DATETIME)");
-        j.execute("INSERT INTO edu_tuition_payment VALUES(1,4,'REAL','SUCCESS',100,NOW())");j.execute("INSERT INTO edu_tuition_refund VALUES(1,1,10,'SUCCESS',NOW())");
+        // Shared attendance fixture includes refund facts used by makeup eligibility.
+        j.execute("INSERT INTO edu_tuition_payment VALUES(1,4,'REAL','SUCCESS',100,NOW())");j.execute("INSERT INTO edu_tuition_refund(refund_id,payment_id,approved_amount,refund_status,completed_time) VALUES(1,1,10,'SUCCESS',NOW())");
         AttendanceLessonRosterMysqlTest.principal(1,"admin");
     }
     @AfterAll void cleanup() throws Exception { f.cleanup(); }

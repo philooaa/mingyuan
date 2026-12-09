@@ -13,7 +13,7 @@ public final class PaidClassAdmission {
         return e+".del_flag='0' AND COALESCE("+e+".bill_type,'')<>'CART_ORDER'"
             +" AND COALESCE("+e+".enrollment_status,'') IN ('0','1','待确认','已确认','报名成功')"
             +" AND COALESCE("+e+".settlement_method,'C')<>'P'"
-            +" AND (CASE WHEN "+e+".bill_type='COURSE_ITEM' THEN "+bill+".pay_status ELSE "+e+".pay_status END) IN ('1','已支付')"
+            +" AND (CASE WHEN "+e+".bill_type='COURSE_ITEM' THEN "+bill+".pay_status ELSE "+e+".pay_status END) IN ('1','已支付','部分退款')"
             +" AND COALESCE(CASE WHEN "+e+".bill_type='COURSE_ITEM' THEN "+bill+".billing_status ELSE "+e+".billing_status END,'')<>'HISTORY_PENDING'"
             +" AND (COALESCE("+e+".bill_type,'')<>'COURSE_ITEM' OR ("+bill+".del_flag='0' AND COALESCE("+bill+".enrollment_status,'') IN ('0','1','待确认','已确认','报名成功')))";
     }
@@ -38,7 +38,7 @@ public final class PaidClassAdmission {
         var schedules=new LinkedHashSet<String>();schedules.add(String.valueOf(schedule));
         var transfers=new HashMap<String,Map<String,Object>>();
         if(rows.stream().anyMatch(r->"TRANSFER".equals(text(r.get("source")))&&r.get("guestId")!=null)) {
-            for(var g:db.rows("SELECT g.guest_id,origin.schedule_id,EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id AND m.source='OFFLINE' AND m.enrollment_id IS NULL AND m.payment_status='HISTORICAL' AND m.start_lesson<=origin.lesson_no AND (m.end_lesson IS NULL OR m.end_lesson>=origin.lesson_no)) historical_paid FROM edu_attendance_lesson_guest g JOIN edu_attendance_lesson origin ON origin.lesson_id=g.source_lesson_id JOIN edu_course_schedule origin_course ON origin_course.schedule_id=origin.schedule_id AND origin_course.del_flag='0' JOIN edu_attendance_lesson target ON target.lesson_id=g.lesson_id WHERE target.schedule_id=?",schedule)) {
+            for(var g:db.rows("SELECT g.guest_id,origin.schedule_id,EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id AND m.source='OFFLINE' AND m.enrollment_id IS NULL AND m.payment_status='HISTORICAL' AND m.start_lesson<=origin.lesson_no AND (m.end_lesson IS NULL OR m.end_lesson>=origin.lesson_no)) historical_paid,EXISTS(SELECT 1 FROM edu_attendance_makeup mp JOIN edu_class_sign_in leave_record ON leave_record.sign_in_id=mp.sign_in_id LEFT JOIN edu_enrollment leave_enrollment ON leave_enrollment.enrollment_id=leave_record.enrollment_id WHERE mp.guest_id=g.guest_id AND (mp.cancelled=1 OR ("+MakeupEligibility.closedSql("leave_record","leave_enrollment")+"))) closed_makeup FROM edu_attendance_lesson_guest g JOIN edu_attendance_lesson origin ON origin.lesson_id=g.source_lesson_id JOIN edu_course_schedule origin_course ON origin_course.schedule_id=origin.schedule_id AND origin_course.del_flag='0' JOIN edu_attendance_lesson target ON target.lesson_id=g.lesson_id WHERE target.schedule_id=?",schedule)) {
                 transfers.put(text(g.get("guestId")),g);schedules.add(text(g.get("scheduleId")));
             }
         }
@@ -56,7 +56,7 @@ public final class PaidClassAdmission {
             if("OFFLINE".equals(source)&&"HISTORICAL".equals(text(row.get("paymentStatus")))) {result.add(row);continue;}
             String schedule=text(row.get("scheduleId"));
             if("TRANSFER".equals(source)&&row.get("guestId")!=null) {
-                var origin=transfers.get(text(row.get("guestId")));if(origin==null)continue;
+                var origin=transfers.get(text(row.get("guestId")));if(origin==null||Boolean.TRUE.equals(origin.get("closedMakeup"))||origin.get("closedMakeup")!=null&&new java.math.BigDecimal(origin.get("closedMakeup").toString()).signum()>0)continue;
                 if("1".equals(text(origin.get("historicalPaid")))||Boolean.TRUE.equals(origin.get("historicalPaid"))) {result.add(row);continue;}
                 schedule=text(origin.get("scheduleId"));
             }

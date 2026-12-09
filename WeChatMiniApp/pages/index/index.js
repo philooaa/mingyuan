@@ -98,7 +98,7 @@ roleProfiles.education = {
 // 此次精简管理员首页；教务保留原有快捷入口。
 const classroomActionIndex = roleProfiles.education.actions.findIndex(a => a.title === '教室管理')
 roleProfiles.education.actions.splice(classroomActionIndex + 1, 0, { title:'教室分配', icon:'分', tone:'cyan', route:'/pages/admin-room-assign/admin-room-assign' })
-roleProfiles.education.actions.push({ title:'退费管理', icon:'退', tone:'orange', route:'/pages/admin-tuition-refunds/admin-tuition-refunds' })
+roleProfiles.education.actions.push({ title:'退费管理', icon:'退', tone:'orange', route:'/pages/admin-course-refunds/admin-course-refunds' })
 roleProfiles.education.actions.push({ title:'补录学员', icon:'班', tone:'green', route:'/pages/attendance-roster/attendance-roster' })
 
 roleProfiles.admin.actions.push({title:'小程序密码管理',icon:'密',tone:'blue',route:'/pages/admin-passwords/admin-passwords'})

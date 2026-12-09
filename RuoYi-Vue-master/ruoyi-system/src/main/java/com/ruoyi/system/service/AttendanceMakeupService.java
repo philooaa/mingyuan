@@ -46,7 +46,7 @@ public class AttendanceMakeupService {
         require(Objects.equals(text(owner.get("teacherId")),text(SecurityUtils.getUserId())),"原讲次教师已变更，请刷新后重试");
     }
     private Map<String,Object> source(long signIn) {
-        var row=db.one("SELECT r.*,e.student_id enrollment_student_id,e.parent_id enrollment_parent_id,e.schedule_id enrollment_schedule_id,e.del_flag enrollment_deleted,COALESCE(r.student_id,e.student_id) stable_student_id FROM edu_class_sign_in r LEFT JOIN edu_enrollment e ON e.enrollment_id=r.enrollment_id WHERE r.sign_in_id=?",signIn);
+        var row=db.one("SELECT r.*,CASE WHEN ("+MakeupEligibility.closedSql("r","e")+") THEN 1 ELSE 0 END makeup_closed,e.student_id enrollment_student_id,e.parent_id enrollment_parent_id,e.schedule_id enrollment_schedule_id,e.del_flag enrollment_deleted,COALESCE(r.student_id,e.student_id) stable_student_id FROM edu_class_sign_in r LEFT JOIN edu_enrollment e ON e.enrollment_id=r.enrollment_id WHERE r.sign_in_id=?",signIn);
         require("0".equals(text(row.get("delFlag")))&&"3".equals(text(row.get("signStatus")))&&finalReview(row),"只能安排已终审的请假记录");
         require(row.get("stableStudentId")!=null,"请先关联稳定学生档案");
         long student=id(row.get("stableStudentId"));
@@ -102,7 +102,7 @@ public class AttendanceMakeupService {
         return db.rows("SELECT p.plan_id,p.arrange_type,l.course_name,l.lesson_no,TIME_FORMAT(l.start_time,'%H:%i') start_time,TIME_FORMAT(l.end_time,'%H:%i') end_time,c.lesson_location location,DATE_FORMAT(l.class_date,'%Y-%m-%d') class_date,p.cancelled,p.remark,p.cancel_reason,p.create_time,COALESCE(NULLIF(u.nick_name,''),u.user_name) operator_name FROM edu_attendance_makeup p JOIN edu_attendance_lesson l ON l.lesson_id=p.target_lesson_id JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id AND c.del_flag='0' LEFT JOIN sys_user u ON u.user_id=p.operator_id WHERE p.sign_in_id=? ORDER BY p.plan_id DESC",signIn);
     }
     @Transactional public Map<String,Object> options(long signIn,Long schedule,String keyword) {
-        boolean canManage=authorized(signIn,false);require(text(keyword).length()<=100,"搜索词过长");var source=source(signIn);
+        boolean canManage=authorized(signIn,false);require(text(keyword).length()<=100,"搜索词过长");var source=source(signIn);canManage=canManage&&!MakeupEligibility.closed(source);
         long student=id(source.get("stableStudentId")),origin=id(source.get("sourceLessonId"));
         var courses=db.rows("SELECT c.schedule_id,c.course_class_name course_name,COALESCE(NULLIF(u.nick_name,''),u.user_name) teacher_name,c.course_year year,c.term_name,CONCAT(TIME_FORMAT(c.start_time,'%H:%i'),'-',TIME_FORMAT(c.end_time,'%H:%i')) time_slot FROM edu_course_schedule c LEFT JOIN sys_user u ON u.user_id=c.teacher_id WHERE c.del_flag='0' AND c.status='0' AND COALESCE(c.class_mode,'1')<>'2' AND NOT EXISTS(SELECT 1 FROM edu_attendance_makeup_session ms WHERE ms.schedule_id=c.schedule_id) AND (c.course_class_name LIKE ? OR u.nick_name LIKE ? OR u.user_name LIKE ?) ORDER BY c.course_year DESC,c.schedule_id DESC","%"+text(keyword).trim()+"%","%"+text(keyword).trim()+"%","%"+text(keyword).trim()+"%");
         var choices=new ArrayList<Map<String,Object>>();
@@ -175,7 +175,7 @@ public class AttendanceMakeupService {
         if(custom)validateCustom(input);
         // Match course-planning lock order: teacher first, then stable student, source and targets.
         db.one("SELECT user_id FROM sys_user WHERE user_id=? FOR UPDATE",SecurityUtils.getUserId());
-        require(text(input.remark()).length()<=500,"备注不能超过500字");var source=source(input.signInId());recheckOwner(input.signInId());
+        require(text(input.remark()).length()<=500,"备注不能超过500字");var source=source(input.signInId());require(!MakeupEligibility.closed(source),"该课程已退课、退款或移出名单，不再安排补课");recheckOwner(input.signInId());
         long student=id(source.get("stableStudentId")),origin=id(source.get("sourceLessonId"));
         var active=db.rows("SELECT * FROM edu_attendance_makeup WHERE sign_in_id=? AND cancelled=0 FOR UPDATE",input.signInId());
         if(!active.isEmpty()) {
