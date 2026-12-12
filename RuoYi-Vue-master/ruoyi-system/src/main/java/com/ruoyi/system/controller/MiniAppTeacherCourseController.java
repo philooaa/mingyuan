@@ -109,6 +109,19 @@ public class MiniAppTeacherCourseController extends BaseController
     @Log(title="完成一对一课程",businessType=BusinessType.UPDATE)
     public AjaxResult complete(@PathVariable Long id) { int count=singleService.complete(id); return AjaxResult.success(count == 0 ? "课程已完成" : "课程完成",count); }
 
+    // Supplemental members have no enrollment ID and must never be exposed as financial orders.
+    @GetMapping("/offline-students")
+    public AjaxResult offlineStudents(@RequestParam(required = false) Long scheduleId,
+            @RequestParam(defaultValue = "") String keyword, @RequestParam(required = false) Integer courseYear,
+            @RequestParam(defaultValue = "") String termName, @RequestParam(defaultValue = "") String gradeName,
+            @RequestParam(defaultValue = "") String campusName, @RequestParam(defaultValue = "") String courseStatus)
+    {
+        if (scheduleId != null) ownSchedule(scheduleId);
+        if (!List.of("", "0", "1").contains(courseStatus)) throw new ServiceException("课程状态无效");
+        return success(viewMapper.selectTeacherOfflineStudents(SecurityUtils.getUserId(), scheduleId, keyword.trim(),
+                courseYear, termName.trim(), gradeName.trim(), campusName.trim(), courseStatus));
+    }
+
     @GetMapping("/students")
     public TableDataInfo students(@RequestParam(required = false) Long scheduleId,
                                  @RequestParam(defaultValue = "") String keyword,

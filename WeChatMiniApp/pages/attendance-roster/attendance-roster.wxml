@@ -45,7 +45,7 @@
     <input wx:if="{{lessons[lessonIndex].classDate && lessons[lessonIndex].locked != 1 && lessons[lessonIndex].cancelled != 1}}"
       class="field" placeholder="输入学生姓名" maxlength="30" value="{{offlineName}}" bindinput="inputOfflineName" disabled="{{busy}}"/>
     <button class="primary" bindtap="addOffline" disabled="{{busy || !offlineName || !lessons[lessonIndex].classDate || lessons[lessonIndex].locked == 1 || lessons[lessonIndex].cancelled == 1}}">补录学员</button>
-    <view class="subtitle">补录仅保存学员资料；确认收费后才进入正式点名名单。</view>
+    <view class="subtitle">补录后从所选讲次起可签到，不生成报名订单。</view>
   </view>
   <view class="section-title" wx:if="{{lessons.length}}">课次名单（{{rows.length}} 人）</view>
   <view class="panel empty" wx:if="{{lessons.length && !rows.length && !busy}}">该课次暂无学员</view>

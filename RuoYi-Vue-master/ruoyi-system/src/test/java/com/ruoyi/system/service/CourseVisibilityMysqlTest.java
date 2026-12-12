@@ -36,6 +36,28 @@ class CourseVisibilityMysqlTest {
         AttendanceLessonRosterMysqlTest.principal(1,"admin");
     }
     @AfterAll void cleanup() throws Exception { f.cleanup(); }
+    @Test void offlineSignInsCountInWeeklyTotalsAndDetails() {
+        var j=f.db.jdbc();
+        var dashboard=new MiniAppTeachingDashboardController(f.db,new TeachingStatisticsService(f.db));
+        j.update("INSERT INTO edu_attendance_membership(schedule_id,student_id,start_lesson,source,payment_status,reason,operator_id) VALUES(2,3,1,'OFFLINE','UNKNOWN','线下补录',20)");
+        try {
+            for(LocalDate day:List.of(today,previous))
+                j.update("INSERT INTO edu_class_sign_in(schedule_id,class_date,student_id,student_name,source_type,review_stage,review_status,sign_status) VALUES(2,?,3,'线下学生','1','FINAL','1','1')",day);
+            assertEquals(2,((List<?>)dashboard.lessonDetails(2L,previous.toString()).get("data")).size());
+            var weeks=(List<?>)dashboard.weeklyHistory(0).get("data");
+            assertEquals("3",((Map<?,?>)weeks.get(0)).get("actualCount").toString());
+            var data=(Map<?,?>)dashboard.dashboard(today.toString()).get("data");
+            var lessons=(List<?>)data.get("lessons");
+            assertEquals(2,lessons.size());
+            for (Object entry:lessons) {
+                var lesson=(Map<?,?>)entry;
+                assertEquals("2".equals(lesson.get("scheduleId").toString())?"2":"1",lesson.get("actualCount").toString());
+            }
+        } finally {
+            j.update("DELETE FROM edu_class_sign_in WHERE student_id=3");
+            j.update("DELETE FROM edu_attendance_membership WHERE student_id=3");
+        }
+    }
     @SuppressWarnings("unchecked")
     @Test void allTeachingSummariesExcludeBothDeletionFlagsButKeepDisabledStoppedCoursesAndFinancialHistory() {
         var stats=new TeachingStatisticsService(f.db);var dashboard=new MiniAppTeachingDashboardController(f.db,stats);var home=new MiniAppAdminHomeStatsController(f.db);

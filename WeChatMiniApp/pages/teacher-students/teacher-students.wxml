@@ -31,13 +31,18 @@
   </block>
   <block wx:elif="{{mode === 'students' || mode === 'search'}}">
     <view class="card" wx:if="{{mode === 'students' && schedule}}"><view class="title">{{schedule.course}}</view><view>{{schedule.time}} · {{schedule.room}}</view><view class="muted">班次 {{scheduleId}}</view></view>
-    <view class="muted">{{mode === 'search' ? (classOnly ? '本人班课搜索结果' : '本人全部课程搜索结果') : '当前班次学员'}} · 共 {{total}} 条报名</view>
+    <view class="muted">{{mode === 'search' ? (classOnly ? '本人班课搜索结果' : '本人全部课程搜索结果') : '当前班次学员'}} · 共 {{total + offlineStudents.length}} 条学员记录</view>
+    <view class="card" wx:for="{{offlineStudents}}" wx:key="membershipId">
+      <view class="ui-row"><view class="title">{{item.studentName}}</view><text class="ui-pill ui-pill-muted">线下补录</text></view>
+      <view>{{item.courseClassName || '未命名课程'}} · 班次 {{item.scheduleId}}</view>
+      <view class="muted">家长账号手机号：{{item.parentPhone || '未提供'}}</view>
+    </view>
     <view class="card" wx:for="{{students}}" wx:key="enrollmentId" data-id="{{item.enrollmentId}}" bindtap="openStudent">
       <view class="ui-row"><view class="title">{{item.studentName}}</view><text class="ui-pill ui-pill-muted">{{item.paymentStatusText}} ›</text></view>
       <view>{{item.courseClassName || '未命名课程'}} · 班次 {{item.scheduleId}}</view>
       <view class="muted">报名联系电话：{{item.contactPhone || '未提供'}}</view><view class="muted">家长账号手机号：{{item.parentPhone || '未提供'}}</view>
     </view>
-    <view class="empty" wx:if="{{!loading && !error && !students.length}}">没有找到学员</view>
+    <view class="empty" wx:if="{{!loading && !error && !students.length && !offlineStudents.length}}">没有找到学员</view>
     <view class="empty" wx:if="{{students.length}}">{{students.length < total ? '上滑加载更多' : '已显示全部记录'}}</view>
   </block>
   <view class="empty" wx:if="{{loading}}">加载中…</view>

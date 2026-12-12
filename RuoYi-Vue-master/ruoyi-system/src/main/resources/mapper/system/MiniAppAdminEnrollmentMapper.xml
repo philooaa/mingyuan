@@ -41,6 +41,35 @@
         <if test="scheduleId != null">and s.schedule_id = #{scheduleId}</if>
         order by <include refid="gradeOrder"/>, s.grade_name, s.course_year desc, s.term_name, s.period_name, s.start_time, s.schedule_id
     </select>
+    <select id="selectTeacherOfflineStudents" resultType="java.util.HashMap">
+        select m.membership_id as membershipId, s.schedule_id as scheduleId, s.course_class_name as courseClassName,
+               st.student_name as studentName, u.phonenumber as parentPhone
+        from edu_attendance_membership m
+        join edu_course_schedule s on s.schedule_id=m.schedule_id and s.teacher_id=#{teacherId}
+        join edu_student st on st.student_id=m.student_id and st.del_flag='0'
+        left join sys_user u on u.user_id=st.parent_id and u.del_flag='0'
+        where s.del_flag='0' and coalesce(s.class_mode,'1')!='2'
+          and m.source='OFFLINE' and m.enrollment_id is null
+          and (m.end_lesson is null or (m.end_lesson>=m.start_lesson and not exists (
+              select 1 from edu_attendance_membership_history h where h.membership_id=m.membership_id
+              and h.action in ('REMOVE','WITHDRAWAL'))))
+          and not exists (
+              select 1 from edu_enrollment e
+              left join edu_student_lesson_account a on a.account_id=e.lesson_account_id and a.parent_id=e.parent_id
+              left join edu_enrollment bill on e.bill_type='COURSE_ITEM' and bill.enrollment_id=e.order_enrollment_id and bill.parent_id=e.parent_id
+              where e.schedule_id=s.schedule_id and coalesce(e.student_id,a.student_id)=m.student_id
+                <bind name="_paidClassAdmission" value="@com.ruoyi.system.service.PaidClassAdmission@paidCondition('e','bill')"/>
+                and ${_paidClassAdmission}
+          )
+        <if test="scheduleId != null">and s.schedule_id=#{scheduleId}</if>
+        <if test="keyword != ''">and (st.student_name like concat('%',#{keyword},'%') or u.phonenumber like concat('%',#{keyword},'%'))</if>
+        <if test="courseYear != null">and s.course_year=#{courseYear}</if>
+        <if test="termName != ''">and s.term_name=#{termName}</if>
+        <if test="gradeName != ''">and s.grade_name=#{gradeName}</if>
+        <if test="campusName != ''">and coalesce(nullif(trim(s.campus_name),''),(select trim(campus_name) from edu_classroom where classroom_id=s.classroom_id))=#{campusName}</if>
+        <if test="courseStatus != ''">and s.status=#{courseStatus}</if>
+        order by s.schedule_id desc,m.membership_id
+    </select>
     <select id="selectGrades" resultType="string">
         select grade_name from (
             select distinct s.grade_name, <include refid="gradeOrder"/> as grade_sort
