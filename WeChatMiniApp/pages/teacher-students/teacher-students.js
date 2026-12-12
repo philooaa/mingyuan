@@ -4,7 +4,7 @@ const ROOT = '/miniapp/teacher/course'
 const defaultFilters=()=>({courseYear:'',termName:'',gradeName:'',campusName:'',status:'0'})
 
 Page({
-  data: { classOnly: false, mode: 'courses', scheduleId: '', id: '', keyword: '', submittedKeyword: '', courses: [], students: [],
+  data: { classOnly: false, mode: 'courses', scheduleId: '', id: '', keyword: '', submittedKeyword: '', courses: [], students: [], offlineStudents: [],
     allCourses: [], filters: defaultFilters(), filterFields: [], schedule: null, enrollment: null, history: [], page: 1, total: 0, loading: false, error: '' },
   onLoad(options) {
     this._unloaded = false
@@ -26,7 +26,7 @@ Page({
   search() {
     const keyword = this.data.keyword.trim()
     this.setData({ mode: keyword ? 'search' : 'courses', scheduleId: '', id: '', submittedKeyword: keyword,
-      students: [], courses: [], enrollment: null, schedule: null, history: [], total: 0 })
+      students: [], offlineStudents: [], courses: [], enrollment: null, schedule: null, history: [], total: 0 })
     return this.load(true)
   },
   showCourses() { this.setData({ keyword: '' }); this.search() },
@@ -91,21 +91,24 @@ Page({
         const result = await request({ url: `${ROOT}/schedules`, timeout: 15000 })
         if (current()) this.setCourseOptions(result.data || [])
       } else {
-        const [result, course, courseOptions] = await Promise.all([
+        const filters = { ...(mode==='search'?this.searchFilters():{}), ...(scheduleId ? { scheduleId } : {}), keyword: submittedKeyword }
+        const [result, course, courseOptions, offline] = await Promise.all([
           request({ url: `${ROOT}/students`, timeout: 15000,
-            data: { ...(mode==='search'?this.searchFilters():{}), ...(scheduleId ? { scheduleId } : {}), keyword: submittedKeyword, pageNum: page, pageSize: 20 } }),
+            data: { ...filters, pageNum: page, pageSize: 20 } }),
           reset && scheduleId ? request({ url: `${ROOT}/schedule/${encodeURIComponent(scheduleId)}`, timeout: 15000 }) : Promise.resolve(null),
-          mode==='search' && !this._coursesLoaded ? request({url:`${ROOT}/schedules`,timeout:15000}) : Promise.resolve(null)
+          mode==='search' && !this._coursesLoaded ? request({url:`${ROOT}/schedules`,timeout:15000}) : Promise.resolve(null),
+          reset ? request({url:`${ROOT}/offline-students`,data:filters,timeout:15000}) : Promise.resolve(null)
         ])
         if (!current()) return
         if(courseOptions)this.setCourseOptions(courseOptions.data || [])
         const students = (result.rows || []).map(decorateEnrollment)
         this.setData({ students: reset ? students : this.data.students.concat(students), page, total: result.total || 0,
+          ...(reset ? { offlineStudents: offline.data || [] } : {}),
           ...(course ? { schedule: decorateSchedule(course.data) } : {}) })
       }
     } catch (error) {
       if (current()) {
-        this.setData({ error: error.message, ...(reset ? { courses: [], students: [], enrollment: null, total: 0 } : {}) })
+        this.setData({ error: error.message, ...(reset ? { courses: [], students: [], offlineStudents: [], enrollment: null, total: 0 } : {}) })
       }
     } finally { if (current()) this.setData({ loading: false }) }
   },

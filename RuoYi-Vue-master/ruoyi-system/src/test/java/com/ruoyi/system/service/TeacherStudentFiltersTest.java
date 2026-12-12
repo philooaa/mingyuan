@@ -15,6 +15,19 @@ class TeacherStudentFiltersTest {
         try(var in=EduEnrollmentMapper.class.getClassLoader().getResourceAsStream(path)) {new XMLMapperBuilder(in,c,path,c.getSqlFragments()).parse();}
         return c;
     }
+    @Test void offlineListIsScopedToTeacherAndExcludesPaidDuplicates() throws Exception {
+        var c=configuration();
+        String path="mapper/system/MiniAppAdminEnrollmentMapper.xml";
+        try(var in=EduEnrollmentMapper.class.getClassLoader().getResourceAsStream(path)){
+            new XMLMapperBuilder(in,c,path,c.getSqlFragments()).parse();
+        }
+        var bound=c.getMappedStatement("com.ruoyi.system.mapper.MiniAppAdminEnrollmentMapper.selectTeacherOfflineStudents")
+            .getBoundSql(Map.of("teacherId",10L,"scheduleId",5L,"gradeName","初一","campusName","万达",
+                "termName","秋季","courseStatus","0","keyword","管","courseYear",2026));
+        String sql=bound.getSql();
+        assertTrue(sql.contains("s.teacher_id=?") && sql.contains("s.schedule_id=?") && sql.contains("m.source='OFFLINE'"));
+        assertTrue(sql.contains("m.enrollment_id is null") && sql.contains("bill.pay_status") && sql.contains("s.grade_name=?"));
+    }
     @Test void combinedSearchFiltersStayInsideTheTeachersCourses() throws Exception {
         var q=new EduEnrollment();q.getParams().put("teacherUserId",466L);
         q.getParams().put("adminYear",2027);q.getParams().put("adminTerm","寒假");q.getParams().put("adminGrade","初一");

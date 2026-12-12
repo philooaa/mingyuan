@@ -14,7 +14,7 @@ class TeachingStatisticsMysqlTest {
     private TeachingStatisticsService.Filter filter(String stage, Long teacher, Integer lecture) {
         return new TeachingStatisticsService.Filter(2026,"秋季",stage,"数学",teacher,lecture);
     }
-    @Test void sharedScopeIncludesFormalOfflineButNotTrialAndPreservesLectureEligibilityAndStableIdentity() throws Exception {
+    @Test void offlineAttendanceCountsOnlyForConsumptionAndPreservesLectureEligibilityAndStableIdentity() throws Exception {
         Assumptions.assumeTrue(Boolean.getBoolean("teaching.stats.mysql"));
         String schema="codex_teaching_stats_test_"+UUID.randomUUID().toString().replace("-","");
         String password=System.getenv().getOrDefault("MYSQL_PWD","");
@@ -46,35 +46,37 @@ class TeachingStatisticsMysqlTest {
                 j.execute("INSERT INTO edu_schedule_adjustment VALUES(0,'秋季','周六','2026-10-02',NULL),(1,'秋季','周六','2026-10-02','2026-10-07')");
                 j.execute("INSERT INTO edu_class_sign_in(sign_in_id,schedule_id,enrollment_id,student_id,student_name,class_date,sign_status,review_stage,review_status) VALUES(1,1,1,1,'同名学生','2026-10-01','1','FINAL','1'),(2,1,3,1,'同名学生','2026-10-01','1','FINAL','1'),(3,1,2,2,'同名学生','2026-10-01','1','FINAL','1'),(4,1,NULL,4,'试听生','2026-10-01','4','FINAL','1'),(5,1,NULL,3,'线下生','2026-10-01','1','REVIEW','0'),(6,1,NULL,3,'线下生','2026-10-03','1','FINAL','1'),(7,2,6,1,'同名学生','2026-10-01','3','FINAL','1'),(8,4,8,8,'高中学生','2026-10-01','1',NULL,'1'),(9,1,1,1,'未来签到','2099-10-01','1','FINAL','1'),(10,1,1,1,'同名学生','2026-10-02','2','FINAL','1')");
 
-                // Four formal students in course 1 plus the same student in course 2. Same-name siblings remain distinct.
-                var all=service.report(filter("junior",10L,null));assertEquals(5,all.registered().size());assertEquals(new BigDecimal("1"),all.consumptionCount());
-                assertTrue(all.registered().stream().noneMatch(r->Set.of("试听生","已取消","已移出","已拒绝").contains(r.get("studentName"))));
-                assertEquals(4,service.report(filter("junior",null,1)).registered().size()); // 3 in frozen roster + 1 in second course
-                assertEquals(3,service.report(filter("junior",9007199254740993L,1)).registered().size());
+                // Three online students in course 1 plus the same student in course 2. Same-name siblings remain distinct.
+                var all=service.report(filter("junior",10L,null));assertEquals(4,all.registered().size());assertEquals(BigDecimal.ONE,all.consumptionCount());
+                assertTrue(all.registered().stream().noneMatch(r->Set.of("线下生","试听生","已取消","已移出","已拒绝").contains(r.get("studentName"))));
+                assertEquals(3,service.report(filter("junior",null,1)).registered().size()); // 2 in frozen roster + 1 in second course
+                assertEquals(2,service.report(filter("junior",9007199254740993L,1)).registered().size());
                 assertEquals(1,service.report(filter("junior",10L,1)).registered().size());
-                assertEquals(3,service.report(filter("junior",null,3)).registered().size()); // late entry is lecture 5
-                assertEquals(4,service.report(filter("junior",null,6)).registered().size());
-                var moved=service.report(filter("junior",10L,2));assertEquals(4,moved.registered().size());assertTrue(moved.registered().stream().anyMatch(r->"2026-10-07".equals(r.get("classDate"))));
+                assertEquals(2,service.report(filter("junior",null,3)).registered().size()); // late entry is lecture 5
+                assertEquals(3,service.report(filter("junior",null,6)).registered().size());
+                var moved=service.report(filter("junior",10L,2));assertEquals(3,moved.registered().size());assertTrue(moved.registered().stream().anyMatch(r->"2026-10-07".equals(r.get("classDate"))));
                 assertEquals(new BigDecimal("3"),service.report(filter("junior",9007199254740993L,1)).consumptionCount()); // trial attended still consumes; duplicate sign-in counts once
                 assertEquals(new BigDecimal("4"),service.report(filter("junior",null,null)).consumptionCount());
                 assertEquals(new BigDecimal("1.5"),service.report(filter("senior",null,null)).consumptionCount());
                 assertEquals(1,service.report(filter("primary",9007199254740993L,2)).registered().size());
                 assertEquals(0,service.report(new TeachingStatisticsService.Filter(2027,"秋季","","数学",null,null)).registered().size());
                 assertEquals(0,service.report(new TeachingStatisticsService.Filter(2027,"春季","junior","英语",10L,1)).consumed().size()); // empty course is valid
-                var details=service.details(filter("junior",null,null),"registered",1,2);assertEquals(5,details.get("total"));assertEquals(2,((List<?>)details.get("rows")).size());assertEquals(true,details.get("hasMore"));
+                var details=service.details(filter("junior",null,null),"registered",1,2);assertEquals(4,details.get("total"));assertEquals(2,((List<?>)details.get("rows")).size());assertEquals(true,details.get("hasMore"));
                 assertEquals(0,((List<?>)service.details(filter("junior",null,null),"registered",100,2).get("rows")).size());
                 var grouped=service.students(filter("junior",null,null),"registered",1,30);
-                assertEquals(4,grouped.get("total"));assertEquals(5,grouped.get("recordTotal"));assertEquals(new BigDecimal("5"),grouped.get("personCount"));
+                assertEquals(3,grouped.get("total"));assertEquals(4,grouped.get("recordTotal"));assertEquals(new BigDecimal("4"),grouped.get("personCount"));
                 assertEquals(2,((List<Map<String,Object>>)grouped.get("rows")).stream().filter(r->"同名学生".equals(r.get("studentName"))).count());
                 var studentOne=service.studentDetails(filter("junior",null,null),"registered","studentId:1",1,1);
                 assertEquals(2,studentOne.get("total"));assertEquals(true,studentOne.get("hasMore"));
                 assertEquals(1,service.studentDetails(filter("junior",null,3),"registered","studentId:1",1,30).get("total")); // selected lecture applies to popup too
                 var courseFilter=new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",null,null,1L);
-                assertEquals(4,service.courseStudents(courseFilter,1,30).get("registeredCount"));
+                assertEquals(3,service.courseStudents(courseFilter,1,30).get("registeredCount"));
                 assertEquals(new BigDecimal("4"),service.courseStudents(courseFilter,1,30).get("consumedCount"));
-                assertEquals(5,service.courseStudents(courseFilter,1,30).get("total")); // four formal students + one trial who attended
+                assertEquals(5,service.courseStudents(courseFilter,1,30).get("total")); // three registered students, one trial and one offline attendee
+                assertEquals(1,service.courseStudentLessons(courseFilter,"studentId:3",1,30).get("total"));
+                assertEquals(0,service.studentDetails(courseFilter,"registered","studentId:3",1,30).get("total"));
                 var courseRows=(List<Map<String,Object>>)service.courseStatistics(filter("junior",null,null),1,30).get("rows");
-                assertEquals(2,courseRows.size());assertEquals(5,courseRows.stream().mapToInt(r->((Number)r.get("registeredCount")).intValue()).sum());
+                assertEquals(2,courseRows.size());assertEquals(4,courseRows.stream().mapToInt(r->((Number)r.get("registeredCount")).intValue()).sum());
                 var lectures=service.courseStudentLessons(courseFilter,"studentId:1",1,30);
                 assertEquals(6,lectures.get("total"));assertEquals(new BigDecimal("1"),lectures.get("personCount"));
                 assertEquals(2,service.courseStudentLessons(courseFilter,"studentId:6",1,30).get("total")); // joins at lecture 5
@@ -96,21 +98,22 @@ class TeachingStatisticsMysqlTest {
                 assertEquals(1,service.report(new TeachingStatisticsService.Filter(2026,"寒假","primary","数学",null,2)).registered().size());
 
                 j.update("UPDATE edu_enrollment SET pay_status='未支付' WHERE enrollment_id IN (1,3)");
-                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                assertEquals(3,service.summary(filter("junior",null,null)).get("registeredCount"));
                 j.update("UPDATE edu_enrollment SET pay_status='已支付',billing_status='HISTORY_PENDING' WHERE enrollment_id IN (1,3)");
-                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                assertEquals(3,service.summary(filter("junior",null,null)).get("registeredCount"));
                 j.update("UPDATE edu_enrollment SET billing_status='OPEN' WHERE enrollment_id IN (1,3)");
                 j.update("UPDATE edu_attendance_membership SET payment_status='UNKNOWN' WHERE membership_id=1");
                 assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
                 j.update("UPDATE edu_attendance_membership SET payment_status='HISTORICAL' WHERE membership_id=1");
-                assertEquals(5,service.summary(filter("junior",null,null)).get("registeredCount"));
+                assertEquals(4,service.summary(filter("junior",null,null)).get("registeredCount"));
+                assertEquals(new BigDecimal("4"),service.summary(filter("junior",null,null)).get("consumedCount"));
 
                 // Disabling/closing recruitment keeps history; deletion excludes every navigation level.
                 j.update("UPDATE edu_course_schedule SET status='1' WHERE schedule_id=1");
                 j.update("UPDATE edu_course_schedule SET recruit_status='1' WHERE schedule_id=2");
                 var history=service.courseStatistics(filter("junior",null,null),1,30);
-                assertEquals(5,history.get("registeredCount"));assertEquals(new BigDecimal("4"),history.get("consumedCount"));assertEquals(2,history.get("total"));
-                assertEquals(4,service.courseStudents(courseFilter,1,30).get("registeredCount"));
+                assertEquals(4,history.get("registeredCount"));assertEquals(new BigDecimal("4"),history.get("consumedCount"));assertEquals(2,history.get("total"));
+                assertEquals(3,service.courseStudents(courseFilter,1,30).get("registeredCount"));
                 assertEquals(new BigDecimal("4"),service.courseStudents(courseFilter,1,30).get("consumedCount"));
                 assertEquals(1,service.courseStudentLessons(lectureThree,"studentId:1",1,30).get("total"));
                 j.update("UPDATE edu_course_schedule SET del_flag='2' WHERE schedule_id=1");

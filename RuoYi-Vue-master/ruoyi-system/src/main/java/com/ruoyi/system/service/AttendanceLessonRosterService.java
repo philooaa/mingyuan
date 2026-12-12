@@ -208,11 +208,12 @@ public class AttendanceLessonRosterService {
             var enrollments = PaidClassAdmission.enrollmentsForStudent(db,schedule,student);
             require(enrollments.size()<=1,"该学员有多条有效报名，请先核对");
             if (enrollments.isEmpty()) {
-                require(!db.rows("SELECT membership_id FROM edu_attendance_membership WHERE schedule_id=? AND student_id=? "
-                        + "AND source='OFFLINE' AND payment_status='HISTORICAL' FOR UPDATE",schedule,student).isEmpty(),
-                        "该学员尚无本课的确认缴费或已核实线下名单");
+                var offline = db.rows("SELECT payment_status FROM edu_attendance_membership WHERE schedule_id=? AND student_id=? "
+                        + "AND source='OFFLINE' AND enrollment_id IS NULL AND start_lesson<=? AND (end_lesson IS NULL OR end_lesson>=?) FOR UPDATE",
+                        schedule,student,lesson.get("lessonNo"),lesson.get("lessonNo"));
+                require(!offline.isEmpty(),"该学员尚无本课的确认缴费或本讲有效线下名单");
                 row.put("source","OFFLINE");
-                row.put("paymentStatus","HISTORICAL");
+                row.put("paymentStatus",offline.get(0).get("paymentStatus"));
             } else {
                 row.put("enrollmentId",enrollments.get(0).get("enrollmentId"));
                 row.put("source","ENROLLED");

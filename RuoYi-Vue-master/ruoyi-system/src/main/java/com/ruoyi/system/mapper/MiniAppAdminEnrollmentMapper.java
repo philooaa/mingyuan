@@ -9,6 +9,9 @@ public interface MiniAppAdminEnrollmentMapper
 {
     List<Map<String, Object>> selectTeacherSchedules(@Param("teacherId") Long teacherId, @Param("scheduleId") Long scheduleId);
     List<Map<String, Object>> selectTeacherHistory(@Param("enrollmentId") Long enrollmentId, @Param("teacherId") Long teacherId);
+    List<Map<String, Object>> selectTeacherOfflineStudents(@Param("teacherId") Long teacherId, @Param("scheduleId") Long scheduleId,
+        @Param("keyword") String keyword, @Param("courseYear") Integer courseYear, @Param("termName") String termName,
+        @Param("gradeName") String gradeName, @Param("campusName") String campusName, @Param("courseStatus") String courseStatus);
     List<String> selectGrades();
     List<Map<String, Object>> selectSchedules(@Param("gradeName") String gradeName, @Param("subjectName") String subjectName, @Param("classMode") String classMode, @Param("courseYear") Long courseYear, @Param("termName") String termName, @Param("periodName") String periodName, @Param("teacherKeyword") String teacherKeyword);
     List<Map<String, Object>> selectFilterOptions();
