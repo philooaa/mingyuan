@@ -9,6 +9,7 @@
 .hero-number { color: #24599a; font-size: 56rpx; font-weight: 600; line-height: 1.15; }
 .hero-count-label { color: #7890ae; font-size: 21rpx; white-space: nowrap; }
 .todo-filters { position: relative; margin-top: 24rpx; padding: 26rpx 24rpx 24rpx; background: #fff; border: 1rpx solid #e9eef5; border-radius: 24rpx; }
+.todo-filters + .todo-card { margin-top: 20rpx; }
 .filter-title { color: #2d4564; font-size: 27rpx; font-weight: 600; }
 .todo-filters .attendance-filter-buttons { gap: 14rpx; margin: 22rpx 0 0; padding: 0; border-radius: 0; }
 .todo-filters .attendance-filter-buttons picker { flex: 1 1 42%; }
@@ -47,10 +48,6 @@
 .empty-title { color: #607896; font-size: 28rpx; }
 .empty-description { margin-top: 12rpx; color: #9aa9bb; font-size: 23rpx; }
 
-.course-query-button { margin: 20rpx 0 0; min-height: 80rpx; line-height: 80rpx; border-radius: 14rpx; background: #2157ca; color: #fff; font-size: 28rpx; font-weight: 600; }
-.course-query-button::after { border: 0; }
-.course-query-pressed { background: #1946a7; }
-.course-query-button[disabled] { background: #e8edf5; color: #71829a; }
 
 .selected-course { padding: 22rpx 26rpx 24rpx; border: 1rpx solid #dce8f8; border-radius: 22rpx; background: linear-gradient(130deg, #eaf2ff, #f8fbff); }
 .course-back-button { display: block; width: fit-content; margin: 0 0 12rpx; padding: 0; background: transparent; color: #315e93; font-size: 24rpx; font-weight: 500; line-height: 52rpx; }

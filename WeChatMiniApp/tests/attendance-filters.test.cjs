@@ -21,7 +21,7 @@ test('attendance filters combine exact date subject grade and teacher without ch
 test('todo filters show matching counts and keep navigation on the filtered lesson',async()=>{
  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');let definition;const navigations=[]
  const wx={getStorageSync:()=> 'session',navigateTo:o=>navigations.push(o.url)}
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>definition=p,wx,require:id=>id.endsWith('/attendance-filters')?filters:id.endsWith('/access')?{selected:()=> 'education'}:{request:async()=>({data:{items:rows.map((row,i)=>({...row,lessonNo:i+1}))}}),todoRoute:item=>item.scheduleId}})
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>definition=p,wx,require:id=>id.endsWith('/attendance-filters')?{...filters,currentTerms:()=>filters.currentTerms(new Date('2026-11-06T00:00:00Z'))}:id.endsWith('/access')?{selected:()=> 'education'}:{request:async()=>({data:{items:rows.map((row,i)=>({...row,lessonNo:i+1}))}}),todoRoute:item=>item.scheduleId}})
  const p={...definition,data:structuredClone(definition.data),setData(v){Object.assign(this.data,v)}};await p.onShow();assert.equal(p.data.count,3)
  p.onAttendanceFilter({currentTarget:{dataset:{field:'lessonNo'}},detail:{value:p.data.filterOptions.lessonNo.indexOf('3')}})
  assert.equal(p.data.count,1);p.open({currentTarget:{dataset:{index:0}}});assert.deepEqual(navigations,['3'])
@@ -43,4 +43,24 @@ test('lecture filter uses active display numbers without changing stored identit
  assert.equal(filters.matches(rows[0],{lessonNo:'3'},false,true),true)
  assert.equal(filters.matches(rows[0],{lessonNo:'4'},false,true),false)
  assert.equal(rows[0].lessonNo,4)
+})
+
+test('current attendance terms follow the China time boundary and retain January and February overlaps', () => {
+  const names = value => filters.currentTerms(new Date(value)).map(term => term.name)
+  assert.deepEqual(names('2026-06-13T15:59:59Z'), ['春季'])
+  assert.deepEqual(names('2026-06-13T16:00:00Z'), ['暑假'])
+  assert.deepEqual(names('2026-08-31T16:00:00Z'), ['秋季'])
+  assert.deepEqual(names('2027-01-10T00:00:00Z'), ['秋季', '寒假'])
+  assert.deepEqual(names('2027-02-10T00:00:00Z'), ['春季', '寒假'])
+  assert.deepEqual(names('2027-03-01T00:00:00Z'), ['春季'])
+})
+
+test('current attendance includes cross-year classes and date-based makeup and one-to-one lessons', () => {
+  const terms = filters.currentTerms(new Date('2027-01-15T00:00:00Z'))
+  assert.equal(filters.matchesCurrentTerm({ termName: '秋季', year: 2026 }, ['2027-01-10'], terms), true)
+  assert.equal(filters.matchesCurrentTerm({ termName: '寒假', year: 2026 }, ['2027-01-25'], terms), true)
+  assert.equal(filters.matchesCurrentTerm({ termName: '寒假', year: 2026 }, ['2026-01-25'], terms), false)
+  assert.equal(filters.matchesCurrentTerm({ termName: '一对一2027-01-10', classMode: '2' }, ['2027-01-10'], terms), true)
+  assert.equal(filters.matchesCurrentTerm({ termName: '暑假', periodName: '补课' }, ['2027-01-21'], terms), true)
+  assert.equal(filters.matchesCurrentTerm({ termName: '春季', year: 2027 }, ['2027-02-25'], terms), false)
 })

@@ -1,9 +1,29 @@
+<template name="attendanceQuarters">
+  <view class="attendance-quarter">
+    <view class="attendance-quarter-heading">
+      <text class="attendance-quarter-title">季度</text>
+      <text wx:if="{{currentQuarterLabel}}" class="attendance-quarter-current">当季 · {{currentQuarterLabel}}</text>
+    </view>
+    <view class="attendance-quarter-options">
+      <button wx:for="{{quarters}}" wx:for-item="option" wx:key="*this"
+        class="attendance-quarter-button {{quarter === option ? 'selected' : ''}}"
+        data-quarter="{{option}}" bindtap="onQuarterFilter" aria-pressed="{{quarter === option}}"
+        aria-label="{{option === '全部' ? '全部季度' : option === '当季' ? '当前季度' : option}}">
+        <text class="attendance-quarter-label">{{option}}</text>
+      </button>
+    </view>
+  </view>
+</template>
+
 <template name="attendanceFilters">
+  <view class="staff-attendance-filter">
+  <template is="attendanceQuarters" data="{{quarters:quarters,quarter:quarter,currentQuarterLabel:currentQuarterLabel}}"/>
   <view class="attendance-filter-buttons">
     <picker wx:if="{{showDate}}" mode="date" value="{{filterDate}}" bindchange="onDateFilter"><view class="attendance-filter-button {{filterDate?'chosen':''}}">{{filterDate || '全部日期'}} ▾</view></picker>
     <picker range="{{filterOptions.subjectName}}" value="{{filterIndexes.subjectName}}" data-field="subjectName" bindchange="onAttendanceFilter"><view class="attendance-filter-button {{attendanceFilters.subjectName?'chosen':''}}">{{attendanceFilters.subjectName || '全部学科'}} ▾</view></picker>
     <picker range="{{filterOptions.gradeName}}" value="{{filterIndexes.gradeName}}" data-field="gradeName" bindchange="onAttendanceFilter"><view class="attendance-filter-button {{attendanceFilters.gradeName?'chosen':''}}">{{attendanceFilters.gradeName || '全部年级'}} ▾</view></picker>
     <picker range="{{filterOptions.teacherName}}" value="{{filterIndexes.teacherName}}" data-field="teacherName" bindchange="onAttendanceFilter"><view class="attendance-filter-button {{attendanceFilters.teacherName?'chosen':''}}">{{attendanceFilters.teacherName || '全部老师'}} ▾</view></picker>
     <button class="attendance-filter-reset" size="mini" bindtap="resetAttendanceFilters">重置筛选</button>
+  </view>
   </view>
 </template>

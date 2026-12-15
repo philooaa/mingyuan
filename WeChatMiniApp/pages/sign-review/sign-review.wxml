@@ -8,8 +8,7 @@
   <view class="attendance-modes"><view class="attendance-mode {{mode==='overview'?'active':''}}" data-mode="overview" bindtap="chooseMode">出勤总览</view><view class="attendance-mode {{mode==='review'?'active':''}}" data-mode="review" bindtap="chooseMode">出勤复核</view></view>
   <block wx:if="{{mode==='overview'}}">
     <view class="overview-filters">
-      <template is="attendanceFilters" data="{{filterOptions:filterOptions,filterIndexes:filterIndexes,attendanceFilters:attendanceFilters,showDate:false}}"/>
-      <view class="course-filter-hint">筛选条件可不选，支持模糊搜索</view>
+      <template is="attendanceFilters" data="{{filterOptions:filterOptions,filterIndexes:filterIndexes,attendanceFilters:attendanceFilters,quarters:quarters,quarter:quarter,currentQuarterLabel:currentQuarterLabel,showDate:false}}"/>
       <view class="course-search"><input value="{{courseKeyword}}" maxlength="100" placeholder="课程名 / 老师姓名" bindinput="courseInput" bindconfirm="loadCourses"/><button class="overview-query" bindtap="loadCourses" loading="{{overviewLoading}}" disabled="{{overviewLoading}}">查询</button></view>
       <view wx:if="{{courseId}}" class="selected-overview-course">{{courses[courseIndex].label}}</view>
       <view class="range-filters"><picker mode="date" value="{{from}}" data-field="from" bindchange="changeRange"><view>{{from || '开始日期'}}</view></picker><text>至</text><picker mode="date" value="{{to}}" data-field="to" bindchange="changeRange"><view>{{to || '结束日期'}}</view></picker><view class="range-reset" bindtap="resetRange">全部日期</view></view>
@@ -46,7 +45,7 @@
     </block>
   </block>
   <block wx:if="{{mode==='review'}}">
-  <template is="attendanceFilters" data="{{filterOptions:filterOptions,filterIndexes:filterIndexes,attendanceFilters:attendanceFilters,filterDate:filterDate,showDate:true}}"/>
+  <template is="attendanceFilters" data="{{filterOptions:filterOptions,filterIndexes:filterIndexes,attendanceFilters:attendanceFilters,quarters:quarters,quarter:quarter,currentQuarterLabel:currentQuarterLabel,filterDate:filterDate,showDate:true}}"/>
 
   <view class="review-status-switch">
     <button wx:for="{{filters}}" wx:key="*this" class="review-status-button {{filterIndex === index ? 'is-selected' : ''}}" data-index="{{index}}" bindtap="changeFilter" hover-class="review-status-pressed" aria-label="{{item}}" aria-pressed="{{filterIndex === index}}">
