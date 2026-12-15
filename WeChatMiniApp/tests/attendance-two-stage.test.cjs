@@ -242,3 +242,23 @@ test('teacher cards show consecutive active lecture numbers while navigation ret
  const wxml=fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.wxml'),'utf8')
  assert.match(wxml,/item.displayLessonNo/)
 })
+
+test('returning to the selected lesson replaces the roster after a transfer', async () => {
+ let page
+ const request=async ({url,data}) => {
+  assert.equal(url,'/miniapp/staff/attendance/roster')
+  assert.equal(data.scheduleId,'9')
+  assert.equal(data.lessonId,'52')
+  return {data:[{studentId:'102'}]}
+ }
+ const wx={getStorageSync:()=> 'token'}
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-roster/attendance-roster.js'),'utf8'),{
+  Page:value=>page=value,require:()=>({request,base:'/miniapp/staff/attendance'}),wx
+ })
+ const p={...page,data:structuredClone(page.data),_token:'token',setData(values){Object.assign(this.data,values)}}
+ p.data.form.scheduleId='9'
+ p.data.lessons=[{lessonId:'52',classDate:'2026-12-07'}]
+ p.data.rows=[{studentId:'101'},{studentId:'102'}]
+ await p.onShow()
+ assert.deepEqual(p.data.rows,[{studentId:'102'}])
+})

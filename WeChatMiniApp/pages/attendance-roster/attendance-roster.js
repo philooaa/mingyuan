@@ -9,7 +9,10 @@ Page({
   if(this._token!==undefined&&this._token!==token)this.setData({bindingStudent:null,busy:false})
   this._active=true
   this._token=token
-  if(!this.data.bindingStudent)return this.loadCourses()
+  if(!this.data.bindingStudent){
+   if(this.data.form.scheduleId&&this.data.lessons.length)return this.run(()=>this.roster())
+   return this.loadCourses()
+  }
  },
  onHide(){this._active=false},
  onUnload(){this._active=false;this._unloaded=true},
@@ -51,8 +54,22 @@ Page({
  async course(index){const c=this.data.courses[index];this.setData({courseIndex:index,lessons:[],rows:[],lessonIndex:0,form:{...this.data.form,scheduleId:c?String(c.scheduleId):''}});if(!c)return;const r=await request({url:base+'/lessons',data:{scheduleId:c.scheduleId}});if(!this.current())return;this.setData({lessons:(r.data||[]).filter(l=>!Number(l.cancelled)&&l.classDate)
     .sort((a,b)=>a.classDate.localeCompare(b.classDate))
     .map((l,i)=>({...l,membershipNo:l.membershipNo||l.lessonNo,lessonNo:l.displayLessonNo||i+1,label:`第${l.displayLessonNo||i+1}讲 · ${l.classDate}${Number(l.locked)?'（已锁定）':''}`}))});await this.roster()},
- pickCourse(e){this.run(()=>this.course(Number(e.detail.value)))},pickLesson(e){this.setData({lessonIndex:Number(e.detail.value)});this.run(()=>this.roster())},
- async roster(allowHidden=false,token=this._token){const l=this.data.lessons[this.data.lessonIndex];if(!l)return;const r=await request({url:base+'/roster',data:{scheduleId:this.data.form.scheduleId,lessonId:l.lessonId}});if(this.current(allowHidden,token))this.setData({rows:r.data||[]})},
+ pickCourse(e){this.run(()=>this.course(Number(e.detail.value)))},
+ pickLesson(e){
+  if(this.data.busy)return
+  this.setData({lessonIndex:Number(e.detail.value),rows:[]})
+  this.run(()=>this.roster())
+ },
+ async roster(allowHidden=false,token=this._token){
+  const lesson=this.data.lessons[this.data.lessonIndex]
+  if(!lesson)return
+  const scheduleId=this.data.form.scheduleId
+  const result=await request({url:base+'/roster',data:{scheduleId,lessonId:lesson.lessonId}})
+  if(this.current(allowHidden,token)&&this.data.form.scheduleId===scheduleId
+    &&this.data.lessons[this.data.lessonIndex]?.lessonId===lesson.lessonId){
+   this.setData({rows:result.data||[]})
+  }
+ },
  input(e){const f=e.currentTarget.dataset.field;if(f==='keyword')this.setData({keyword:e.detail.value});else this.setData({form:{...this.data.form,[f]:e.detail.value}})},
  search(){return this.run(async()=>{const r=await request({url:base+'/students',data:{keyword:this.data.keyword}});if(this.current())this.setData({students:(r.data||[]).map(s=>({...s,label:`${s.studentName} · 档案${s.studentId} · ${s.contactPhone||''}`})),studentIndex:-1,form:{...this.data.form,studentId:''}})})},
  pickStudent(e){const i=Number(e.detail.value),s=this.data.students[i];if(s)this.setData({studentIndex:i,form:{...this.data.form,studentId:String(s.studentId)}})},
