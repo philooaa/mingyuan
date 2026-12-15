@@ -334,6 +334,13 @@ public class AttendanceLessonRosterMysqlTest {
         assertEquals("TRANSFER",transferred.get("source"));assertNotNull(transferred.get("originText"));
         principal(1,"admin");assertTrue(tx(()->service.roster(1,originId)).stream().noneMatch(row->"2".equals(row.get("studentId"))));
         assertTrue(tx(()->service.roster(1,id(choices.get(1),"lessonId"))).stream().anyMatch(row->"2".equals(row.get("studentId"))));
+        // A historical frozen list can still contain the transferred student.
+        db.jdbc().update("UPDATE edu_attendance_lesson SET locked=1,roster_snapshot=? WHERE lesson_id=?",
+                "[{\"studentId\":\"2\",\"studentName\":\"转出学员\",\"source\":\"OFFLINE\"}]",originId);
+        assertTrue(tx(()->service.roster(1,originId)).isEmpty());
+        assertTrue(db.one("SELECT roster_snapshot FROM edu_attendance_lesson WHERE lesson_id=?",originId)
+                .get("rosterSnapshot").toString().contains("转出学员"));
+        db.jdbc().update("UPDATE edu_attendance_lesson SET locked=0,roster_snapshot=NULL WHERE lesson_id=?",originId);
         assertEquals(1,tx(()->service.guestOutgoing(1,originDate)).size());principal(teacher,"teacher");
         assertThrows(ServiceException.class,()->tx(()->service.addGuest(transfer)));
         tx(()->{service.removeGuest(3,targetDate,transferId);return null;});

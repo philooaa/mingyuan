@@ -149,7 +149,24 @@ public class AttendanceLessonRosterService {
     }
     private List<Map<String,Object>> rosterFor(Map<String,Object> lesson) {
         if(lesson.get("rosterSnapshot")!=null) {
-            return admitted(lesson,frozenRoster(lesson),false);
+            var rows = frozenRoster(lesson);
+            // Older sheets can contain a student transferred before the sheet was frozen.
+            // Keep actual historical sign-ins and leave records used for makeup.
+            var moved = new HashSet<String>();
+            for (var row : db.rows("""
+                    SELECT g.student_id FROM edu_attendance_lesson_guest g
+                    WHERE g.source_lesson_id=? AND g.source='TRANSFER'
+                      AND NOT EXISTS (SELECT 1 FROM edu_attendance_makeup p WHERE p.guest_id=g.guest_id)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM edu_class_sign_in r
+                          WHERE r.schedule_id=? AND r.class_date=? AND r.del_flag='0'
+                            AND r.student_id=g.student_id
+                      )
+                    """, lesson.get("lessonId"), lesson.get("scheduleId"), lesson.get("classDate"))) {
+                moved.add(text(row.get("studentId")));
+            }
+            return admitted(lesson, rows.stream()
+                    .filter(row -> !moved.contains(text(row.get("studentId")))).toList(), false);
         }
         long schedule=id(lesson.get("scheduleId"));int no=membershipSlot(lesson);
         // Legacy registrations without an explicit range retain their original eligibility.
