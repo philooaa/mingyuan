@@ -17,3 +17,5 @@ page { background: #f3f6fb; color: #1c2e49; }
 .state { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 32rpx 16rpx; text-align: center; color: #798496; }
 .error { color: #ad4b42; }
 .retry { margin: 24rpx auto 0; width: 180rpx; font-size: 28rpx; }
+
+.page .entry{position:relative}.number-badge{position:absolute;right:12rpx;top:10rpx;min-width:32rpx;height:36rpx;line-height:36rpx;padding:0 10rpx;border-radius:22rpx;background:#e84c43;color:#fff;font-size:23rpx;font-weight:600;text-align:center}.pending-error{font-size:24rpx;color:#ad4b42;padding:12rpx 6rpx 24rpx}

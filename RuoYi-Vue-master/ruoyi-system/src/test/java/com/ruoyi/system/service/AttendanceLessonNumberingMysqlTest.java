@@ -41,7 +41,7 @@ class AttendanceLessonNumberingMysqlTest {
         for (int i=0; i<active.size(); i++) assertEquals(i+1, number(active.get(i),"displayLessonNo"));
         assertEquals(4, number(active.get(2),"lessonNo"));
         assertEquals(19, number(active.get(16),"lessonNo"));
-        assertNull(lessons.get(2).get("displayLessonNo"));
+        assertEquals(2,lessons.stream().filter(l->l.get("displayLessonNo")==null).count());
         var persisted = f.db.rows("SELECT lesson_id,lesson_no,original_date FROM edu_attendance_lesson WHERE schedule_id=1 ORDER BY lesson_no");
         for (int i=0; i<persisted.size(); i++) {
             assertEquals(original.get(i).get("lessonId"), persisted.get(i).get("lessonId"));

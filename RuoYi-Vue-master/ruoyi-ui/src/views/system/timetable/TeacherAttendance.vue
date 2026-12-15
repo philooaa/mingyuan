@@ -27,7 +27,7 @@
       <el-table v-if="courseId" v-loading="loading" :data="filtered" max-height="460" empty-text="暂无符合条件的课次">
         <el-table-column label="课程" prop="courseName" min-width="185"><template slot-scope="{ row }">{{ row.courseName }}<div v-if="$courseDisplay(row)" class="course-meta-line">{{ $courseDisplay(row) }}</div></template></el-table-column>
         <el-table-column label="年级" prop="gradeName" width="90"/>
-        <el-table-column label="讲次" prop="lessonNo" width="70"/>
+        <el-table-column label="讲次" prop="displayLessonNo" width="70"/>
         <el-table-column label="上课日期" prop="classDate" width="115"/>
         <el-table-column label="上课时间" width="125">
           <template slot-scope="{ row }">{{ [row.startTime,row.endTime].filter(Boolean).join('–') }}</template>

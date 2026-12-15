@@ -19,6 +19,9 @@ public interface IEduTeacherSalaryRecordService
     /** 按月预览（实时统计，不入库）：含已结算状态标记 */
     public List<EduTeacherSalaryRecord> previewMonth(String salaryMonth);
 
+    /** 当月逐讲课时费及已复核签到人次，只读核对。 */
+    public java.util.Map<String,Object> lessonDetails(long teacherId,String salaryMonth,java.math.BigDecimal attendancePrice);
+
     /** 生成/重算月度结算（已确认的月份锁定），返回生成条数 */
     public int generateMonth(String salaryMonth);
 

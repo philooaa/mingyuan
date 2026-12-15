@@ -12,7 +12,7 @@
       <div class="dim-readonly">
         <span class="dim-label">归属：</span>
         <el-tag size="small">{{ $courseDisplay(form) || '—' }}</el-tag>
-        <span class="dim-tip">学期跟随课表筛选条件；上课模式及星期或期次可在下方修改</span>
+        <span class="dim-tip">学期跟随课表筛选条件；班课请选择排课规则和期次</span>
       </div>
 
       <schedule-rule-picker :form="form" />
@@ -24,15 +24,7 @@
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item label="上课模式" prop="classPattern">
-            <el-select v-model="form.classPattern" @change="onClassPatternChange" :disabled="form.classMode === '2'" placeholder="请选择上课模式" style="width:100%">
-              <el-option label="自定义日期规则" value="CUSTOM_DATES" /><el-option label="每周一次" value="WEEKLY" />
-              <el-option label="连上无假期（每天上课）" value="DAILY" />
-              <el-option label="上5天休1天" value="DAILY_5_1" />
-              <el-option label="上6天休1天" value="DAILY_6_1" />
-              <el-option label="上5天休2天" value="DAILY_5_2" />
-              <el-option label="上4天休1天" value="DAILY_4_1" />
-              <el-option label="其他（暂不排课）" value="OTHER" />
-            </el-select>
+            <span>{{ form.classMode === '2' ? '按预约日期' : '自定义日期规则' }}</span>
           </el-form-item>
         </el-col>
         <el-col :span="12" v-if="form.classMode !== '2'">
@@ -235,6 +227,13 @@ export default {
     'form.endTime'() { this.syncLessonHours() },
     'form.startDate'() { this.syncSingleDay() },
     'form.classMode'(mode) {
+      if (mode === '1' && this.form.classPattern !== 'CUSTOM_DATES') {
+        this.form.classPattern = 'CUSTOM_DATES'
+        this.$set(this.form, 'clearScheduleRule', false)
+        this.$set(this.form, 'customDates', [])
+        this.$set(this.form, 'scheduleRuleId', null)
+        this.form.startDate = this.form.endDate = null
+      }
       this.syncSingleDay(); this.syncLessonHours()
       if (mode === '2' && !this.timeSlotOptions.includes(this.form.timeSlot)) {
         this.form.timeSlot = ''; this.form.startTime = null; this.form.endTime = null
@@ -253,12 +252,6 @@ export default {
     manualLessonHours() { this.$set(this.form, 'lessonHoursManual', true) },
     resetLessonHours() { this.$set(this.form, 'lessonHoursManual', false); this.syncLessonHours() },
 
-    onClassPatternChange() {
-      this.$set(this.form, "applyScheduleRule", false)
-      this.$set(this.form, "clearScheduleRule", this.form.classPattern !== "CUSTOM_DATES")
-      if (!this.formPeriodOptions.some(item => item.value === this.form.periodName)) this.form.periodName = ''
-      this.$nextTick(() => this.$refs.form && this.$refs.form.clearValidate('periodName'))
-    },
     syncSingleDay() {
       if (this.form.classMode !== '2') return
       this.$set(this.form, 'applyScheduleRule', false)
@@ -288,7 +281,7 @@ export default {
         timeSlot: '',
         gradeName: '', subjectName: '', teacherName: '', teacherId: null, classType: '', classMode: this.dims.isTeacher && !this.dims.isAdmin ? '2' : '1', status: '0',
         startTime: '', endTime: '', lessonHours: null, lessonHoursManual: false,
-        startDate: null, endDate: null, classPattern: 'DAILY_5_1', unitPrice: null, requestedLessonCount: null,
+        startDate: null, endDate: null, classPattern: 'CUSTOM_DATES', unitPrice: null, requestedLessonCount: null,
         recruitStatus: '0',
         enrolledCount: 0,
         courseClassName: '',
@@ -320,7 +313,7 @@ export default {
       }
       this.form.mode = (this.preset && this.preset.mode) || 'add'
       if (this.form.mode === 'add') {
-        this.form.classPattern = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].includes(this.form.periodName) ? 'WEEKLY' : 'DAILY_5_1'
+        this.form.classPattern = this.form.classMode === '2' ? 'WEEKLY' : 'CUSTOM_DATES'
       }
       this.syncClassroomMeta()
       if (this.form.mode === 'edit' && this.form.scheduleId) {
@@ -336,7 +329,7 @@ export default {
       try {
         const res = await getTimetableSchedule(id)
         Object.assign(this.form, res.data || {})
-        if (!this.form.classPattern) this.form.classPattern = isWeekday(this.form.periodName) ? 'WEEKLY' : 'DAILY_5_1'
+        if (this.form.classMode !== '2') this.form.classPattern = 'CUSTOM_DATES'
         this.syncClassroomMeta()
       } catch (e) { this.detailError = true } finally { this.detailLoading = false }
     },
@@ -345,6 +338,7 @@ export default {
       this.autoCourseName()
     },
     async submit() {
+      if (this.form.ruleSelectionFailed) { this.$message.error('规则读取失败，请重新选择或应用'); return }
       if (this.form.ruleSelectionLoading) { this.$message.warning('请等待排课规则读取完成'); return }
       if (this.submitting || this.detailLoading || this.detailError) return
       const valid = await new Promise(res => this.$refs.form.validate(ok => res(ok)))
@@ -352,7 +346,7 @@ export default {
       this.autoFillClassName()
       this.submitting = true
       try {
-        if (this.form.classPattern === 'CUSTOM_DATES' && !(this.form.customDates || []).length) { this.$message.error('请选择排课规则'); return }
+        if (this.form.classPattern === 'CUSTOM_DATES' && !this.form.scheduleRuleId) { this.$message.error('请选择排课规则'); return }
         const payload = { ...this.form }
         // 后端只认 classroomId，去掉 classroomName/campusName 这两个前端辅助字段
         delete payload.classroomName

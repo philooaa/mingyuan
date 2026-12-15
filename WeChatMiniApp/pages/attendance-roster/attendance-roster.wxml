@@ -12,7 +12,7 @@
       <view class="student-name">{{item.studentName}}</view>
       <view wx:for="{{item.courses}}" wx:for-item="course" wx:key="scheduleId" class="pending-course">
         <view>{{course.courseName}}</view>
-        <view class="course-meta-line" wx:if="{{courseMeta.label(course)}}">{{courseMeta.label(course)}}</view><view class="subtitle">{{course.teacherName}} · 第{{course.startLesson}}讲起</view>
+        <view class="course-meta-line" wx:if="{{courseMeta.label(course)}}">{{courseMeta.label(course)}}</view><view class="subtitle">{{course.teacherName}} · {{course.displayStartLesson ? '第' + course.displayStartLesson + '讲起' : '暂无有效讲次'}}</view>
         <view class="subtitle" wx:if="{{course.startTime && course.endTime}}">{{course.startTime}}–{{course.endTime}}</view>
       </view>
       <view class="student-actions">
@@ -45,13 +45,13 @@
     <input wx:if="{{lessons[lessonIndex].classDate && lessons[lessonIndex].locked != 1 && lessons[lessonIndex].cancelled != 1}}"
       class="field" placeholder="输入学生姓名" maxlength="30" value="{{offlineName}}" bindinput="inputOfflineName" disabled="{{busy}}"/>
     <button class="primary" bindtap="addOffline" disabled="{{busy || !offlineName || !lessons[lessonIndex].classDate || lessons[lessonIndex].locked == 1 || lessons[lessonIndex].cancelled == 1}}">补录学员</button>
-    <view class="subtitle">补录仅保存学员资料；确认收费后才进入正式点名名单。</view>
+    <view class="subtitle">补录后从所选讲次起可签到，不生成报名订单。</view>
   </view>
   <view class="section-title" wx:if="{{lessons.length}}">课次名单（{{rows.length}} 人）</view>
   <view class="panel empty" wx:if="{{lessons.length && !rows.length && !busy}}">该课次暂无学员</view>
   <view class="panel student" wx:for="{{rows}}" wx:key="studentId">
     <view class="student-name">{{item.studentName}} <text class="pending" wx:if="{{item.paymentStatus === 'UNKNOWN' && !item.parentId}}">待绑定</text></view>
-    <view class="subtitle">档案 {{item.studentId}} · 第 {{item.startLesson || 1}} 至 {{item.endLesson || '末'}} 讲</view>
+    <view class="subtitle">档案 {{item.studentId}} · {{item.displayStartLesson ? '第 ' + item.displayStartLesson + ' 至 ' + (item.displayEndLesson || '末') + ' 讲' : '暂无有效讲次'}}</view>
     <view class="student-actions">
       <button wx:if="{{item.membershipId && item.source === 'OFFLINE' && !item.parentId}}" class="secondary" size="mini"
         data-index="{{index}}" bindtap="bindParent" disabled="{{busy}}">绑定家长</button>

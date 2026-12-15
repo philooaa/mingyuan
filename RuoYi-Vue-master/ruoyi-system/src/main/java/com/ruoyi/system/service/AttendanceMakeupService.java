@@ -65,13 +65,13 @@ public class AttendanceMakeupService {
                 &&Objects.equals(text(locked.get("studentId")),text(row.get("studentId")))&&Objects.equals(text(locked.get("enrollmentId")),text(row.get("enrollmentId")))
                 &&Objects.equals(text(locked.get("classDate")),text(row.get("classDate")))&&Objects.equals(text(locked.get("scheduleId")),text(row.get("scheduleId"))),"原请假记录已变更，请刷新后重试");
         rosters.makeupLessons(id(row.get("scheduleId")));
-        var lessons=db.rows("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? AND class_date=? FOR UPDATE",row.get("scheduleId"),row.get("classDate"));
+        var lessons=db.rows("SELECT l.*,"+LessonOrder.sql("l")+" display_lesson_no FROM edu_attendance_lesson l WHERE schedule_id=? AND class_date=? FOR UPDATE",row.get("scheduleId"),row.get("classDate"));
         require(lessons.size()==1,"原请假讲次不明确，请先核对排课");
         var lesson=lessons.get(0);
         var identities=db.rows("SELECT r.sign_in_id FROM edu_class_sign_in r LEFT JOIN edu_enrollment e ON e.enrollment_id=r.enrollment_id WHERE r.schedule_id=? AND r.class_date=? AND r.del_flag='0' AND (COALESCE(r.student_id,e.student_id)=? OR (? IS NOT NULL AND r.enrollment_id=?)) FOR UPDATE",row.get("scheduleId"),row.get("classDate"),student,row.get("enrollmentId"),row.get("enrollmentId"));
         require(identities.size()==1,"原请假签到身份重复，请先核对");
         require(!"3".equals(text(row.get("sourceType")))||db.rows("SELECT plan_id FROM edu_attendance_makeup WHERE target_lesson_id=? AND student_id=? LIMIT 1",lesson.get("lessonId"),student).isEmpty(),"补课产生的请假须从原请假记录重新安排");
-        row.put("sourceLessonId",lesson.get("lessonId"));row.put("lessonNo",lesson.get("lessonNo"));
+        row.put("sourceLessonId",lesson.get("lessonId"));row.put("lessonNo",lesson.get("displayLessonNo"));
         row.put("studentName",profile.get("studentName"));row.put("courseName",lesson.get("courseName"));
         return row;
     }
@@ -103,7 +103,7 @@ public class AttendanceMakeupService {
         return reservationConflict(target.get("classDate"),target.get("startTime"),target.get("endTime"),null,student);
     }
     private List<Map<String,Object>> history(long signIn) {
-        return db.rows("SELECT p.plan_id,p.arrange_type,l.course_name,l.lesson_no,TIME_FORMAT(l.start_time,'%H:%i') start_time,TIME_FORMAT(l.end_time,'%H:%i') end_time,c.lesson_location location,DATE_FORMAT(l.class_date,'%Y-%m-%d') class_date,p.cancelled,p.remark,p.cancel_reason,p.create_time,COALESCE(NULLIF(u.nick_name,''),u.user_name) operator_name FROM edu_attendance_makeup p JOIN edu_attendance_lesson l ON l.lesson_id=p.target_lesson_id JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id AND c.del_flag='0' LEFT JOIN sys_user u ON u.user_id=p.operator_id WHERE p.sign_in_id=? ORDER BY p.plan_id DESC",signIn);
+        return db.rows("SELECT p.plan_id,p.arrange_type,l.course_name,"+LessonOrder.sql("l")+" lesson_no,TIME_FORMAT(l.start_time,'%H:%i') start_time,TIME_FORMAT(l.end_time,'%H:%i') end_time,c.lesson_location location,DATE_FORMAT(l.class_date,'%Y-%m-%d') class_date,p.cancelled,p.remark,p.cancel_reason,p.create_time,COALESCE(NULLIF(u.nick_name,''),u.user_name) operator_name FROM edu_attendance_makeup p JOIN edu_attendance_lesson l ON l.lesson_id=p.target_lesson_id JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id AND c.del_flag='0' LEFT JOIN sys_user u ON u.user_id=p.operator_id WHERE p.sign_in_id=? ORDER BY p.plan_id DESC",signIn);
     }
     @Transactional public Map<String,Object> options(long signIn,Long schedule,String keyword) {
         boolean canManage=authorized(signIn,false);require(text(keyword).length()<=100,"搜索词过长");var source=source(signIn);canManage=canManage&&!MakeupEligibility.closed(source);
@@ -114,7 +114,8 @@ public class AttendanceMakeupService {
             syncStudentCourses(student);
             for(var l:rosters.makeupLessons(schedule))if(futureEditable(l)&&id(l.get("lessonId"))!=origin&&!contains(l,student)&&!overlap(l,student,origin)) {
                 var choice=new LinkedHashMap<String,Object>();for(String field:List.of("lessonId","lessonNo","classDate","startTime","endTime"))choice.put(field,l.get(field));
-                choice.put("label","第"+l.get("lessonNo")+"讲 · "+l.get("classDate")+" "+l.get("startTime")+"-"+l.get("endTime"));choices.add(choice);
+                choice.put("lessonNo",l.get("displayLessonNo"));
+                choice.put("label","第"+choice.get("lessonNo")+"讲 · "+l.get("classDate")+" "+l.get("startTime")+"-"+l.get("endTime"));choices.add(choice);
             }
         }
         var brief=new LinkedHashMap<String,Object>();for(String f:List.of("studentName","courseName","lessonNo","classDate"))brief.put(f,source.get(f));

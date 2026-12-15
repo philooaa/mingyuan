@@ -8,7 +8,7 @@ Page({
   data: { loading: false, ready: false, manageSingle: false, canManageClassrooms: false, error: '', list: [], total: 0, keyword: '', pageNum: 1, pageSize: 20,
     formOpen: false, saving: false, recognizing: false, formError: '', form: {}, campusOptions: [], teachers: [], fields: [], periods: [], classTypes: [], timeSlots: [], singleTimeSlots: [],
     modes: [{label:'班课',value:'1'},{label:'一对一',value:'2'}],
-    patterns:[{label:'每周一次',value:'WEEKLY'},{label:'连上无假期',value:'DAILY'},{label:'上5休1',value:'DAILY_5_1'},{label:'上6休1',value:'DAILY_6_1'},{label:'上5休2',value:'DAILY_5_2'},{label:'上4休1',value:'DAILY_4_1'},{label:'其他（暂不排课）',value:'OTHER'},{label:'自定义日期规则',value:'CUSTOM_DATES'}],
+    patterns:[{label:'按预约日期',value:'WEEKLY'},{label:'自定义日期规则',value:'CUSTOM_DATES'}],
     ruleChoices:[], ruleChoiceIndex:0, selectedRuleId:'', rulesLoading:false, ruleLoading:false, rulesError:'', ruleError:'', customDateText:'',
     patternIndex:0, priceOptions:['220','250','280','手动填写'], priceChoice:'',
     recruitOptions:[{label:'开放报名',value:'0'},{label:'停止招生',value:'1'},{label:'已满',value:'2'}], statusOptions:[{label:'正常',value:'0'},{label:'停用',value:'1'}] },
@@ -83,8 +83,9 @@ Page({
     this._formVersion=(this._formVersion || 0)+1
     this.resetRuleSelection()
     this.setSlotOptions('1')
-    this.setData({priceChoice:'',form:{campusName:'',courseYear:String(new Date().getFullYear()),courseClassName:'',scheduleCode:'',termName:'',periodName:'',timeSlot:'',startTime:'',endTime:'',lessonHours:'',lessonHoursManual:false,gradeName:'',subjectName:'',teacherId:'',teacherLabel:'',classType:'',classMode:'1',classPattern:'WEEKLY',startDate:'',endDate:'',unitPrice:'',enrollLimit:'',recruitStatus:'0',status:'0',remark:''},patternIndex:0,formOpen:true,formError:''})
+    this.setData({priceChoice:'',form:{campusName:'',courseYear:String(new Date().getFullYear()),courseClassName:'',scheduleCode:'',termName:'',periodName:'',timeSlot:'',startTime:'',endTime:'',lessonHours:'',lessonHoursManual:false,gradeName:'',subjectName:'',teacherId:'',teacherLabel:'',classType:'',classMode:'1',classPattern:'CUSTOM_DATES',customDates:[],scheduleRuleId:null,startDate:'',endDate:'',unitPrice:'',enrollLimit:'',recruitStatus:'0',status:'0',remark:''},patternIndex:1,formOpen:true,formError:''})
     this.setPeriodOptions()
+    return this.loadRules()
   },
   async edit(e) {
     if(!this.current() || !this.data.ready || this.data.saving)return
@@ -94,7 +95,7 @@ Page({
       const res=await request({url:root+'/'+id})
       if(!this.current() || version!==this._version || formVersion!==this._formVersion)return
       const f=res.data || {}
-      if(!f.classPattern)f.classPattern=/^周[一二三四五六日]$/.test(f.periodName || '')?'WEEKLY':'DAILY_5_1'
+      if (f.classMode!=='2') f.classPattern='CUSTOM_DATES'
       const teacher=this.data.teachers.find(t=>t.value===String(f.teacherId))
       this._automaticCourseName=null
       this.resetRuleSelection()
@@ -103,7 +104,7 @@ Page({
       this.refreshLessonHours()
       this.setPeriodOptions()
       if(f.classPattern==='CUSTOM_DATES') {
-        this.setData({selectedRuleId:String(f.scheduleRuleId || ''),customDateText:(f.customDates || []).join('、')})
+        this.setData({selectedRuleId:String(f.scheduleRuleId || ''),customDateText:(f.effectiveDates || f.customDates || []).join('、')})
         await this.loadRules()
       }
     } catch(e) { if(this.current() && version===this._version)wx.showToast({title:e.message || '课程加载失败',icon:'none'}) }
@@ -190,9 +191,9 @@ Page({
       const result=await request({url:rulesRoot+'/'+id})
       if(!valid())return
       const rule=result.data || {},dates=[...new Set(rule.dates || [])].sort()
-      if(String(rule.ruleId)!==id || rule.status!=='0' || !rule.version || !dates.length || dates.length>3661 || dates.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d)))throw new Error('规则已停用或日期配置无效，请重新选择')
-      const change={'form.scheduleRuleId':rule.ruleId,'form.scheduleRuleName':rule.ruleName,'form.scheduleRuleVersion':rule.version,'form.customDates':dates,'form.startDate':dates[0],'form.endDate':dates[dates.length-1],'form.applyScheduleRule':true,'form.clearScheduleRule':false,customDateText:dates.join('、')}
-      if(!this.data.form.scheduleId && !String(this.data.form.requestedLessonCount || '').trim())change['form.requestedLessonCount']=String(dates.length)
+      if(String(rule.ruleId)!==id || rule.status!=='0' || !rule.version || (!dates.length && rule.ruleName!=='暂无排课') || dates.length>3661 || dates.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d)))throw new Error('规则已停用或日期配置无效，请重新选择')
+      const change={'form.scheduleRuleId':rule.ruleId,'form.scheduleRuleName':rule.ruleName,'form.scheduleRuleVersion':rule.version,'form.customDates':dates,'form.effectiveDates':dates,'form.startDate':dates[0] || '','form.endDate':dates[dates.length-1] || '','form.applyScheduleRule':true,'form.clearScheduleRule':false,customDateText:dates.join('、')}
+      if(dates.length && !this.data.form.scheduleId && !String(this.data.form.requestedLessonCount || '').trim())change['form.requestedLessonCount']=String(dates.length)
       this.setData(change)
     } catch(e) {if(valid())this.setData({ruleError:e.message || '应用规则失败，请重试'})}
     finally {if(valid())this.setData({ruleLoading:false})}
@@ -272,7 +273,7 @@ Page({
     const key=e.currentTarget.dataset.key, f=this.data.fields.find(f=>f.key===key)
     const options=f?f.options:({classType:this.data.classTypes,classMode:this.data.modes,classPattern:this.data.patterns,recruitStatus:this.data.recruitOptions,status:this.data.statusOptions})[key]
     const row=options && options[Number(e.detail.value)];if(!row)return
-    if(key==='classPattern' && (this.data.form.classMode==='2' || row.value===this.data.form.classPattern))return
+    if(key==='classPattern' || (key==='classMode' && row.value===this.data.form.classMode))return
     const change={['form.'+key]:row.value}
     if(key==='classMode') {
       this.setSlotOptions(row.value)
@@ -281,12 +282,9 @@ Page({
         change['form.timeSlot']='';change['form.startTime']='';change['form.endTime']=''
       }
     }
-    if(key==='classPattern') {
-      change.patternIndex=Number(e.detail.value)
+    if(key==='classMode' && row.value==='1') {
       this.resetRuleSelection()
-      Object.assign(change,{'form.applyScheduleRule':false,'form.clearScheduleRule':row.value!=='CUSTOM_DATES'})
-      if(row.value==='CUSTOM_DATES' || this.data.form.classPattern==='CUSTOM_DATES')Object.assign(change,{'form.scheduleRuleId':null,'form.scheduleRuleName':'','form.scheduleRuleVersion':null,'form.customDates':[]})
-      if(row.value==='CUSTOM_DATES')Object.assign(change,{'form.startDate':'','form.endDate':''})
+      Object.assign(change,{'form.classPattern':'CUSTOM_DATES',patternIndex:1,'form.clearScheduleRule':false,'form.startDate':'','form.endDate':'','form.effectiveDates':[]})
     }
     if(key==='classMode' && row.value==='2' && this.data.form.classPattern==='CUSTOM_DATES') {
       this.resetRuleSelection()
@@ -302,7 +300,7 @@ Page({
     if(key==='classPattern' || key==='classMode')this.setPeriodOptions(true)
     if(key==='classMode' && row.value==='2' && this.data.form.startDate)this.date({currentTarget:{dataset:{key:'startDate'}},detail:{value:this.data.form.startDate}})
     if(['gradeName','subjectName','classType'].includes(key))this.autoCourseName()
-    if(key==='classPattern' && row.value==='CUSTOM_DATES')return this.loadRules()
+    if(key==='classMode' && row.value==='1')return this.loadRules()
   },
   date(e) {
     if(!this.current() || this.data.saving || this.data.form.classPattern==='CUSTOM_DATES')return
@@ -317,7 +315,7 @@ Page({
     if(f.classPattern==='CUSTOM_DATES') {
       if(this.data.ruleLoading){this.setData({formError:'正在读取排课规则，请稍候'});return}
       if(this.data.ruleError){this.setData({formError:'排课规则未成功应用，请重新选择或重试'});return}
-      if(!f.customDates || !f.customDates.length || (!f.scheduleId && !f.applyScheduleRule)){this.setData({formError:'请选择并应用排课规则'});return}
+      if((!f.customDates?.length && !(f.scheduleRuleId && f.scheduleRuleName==='暂无排课')) || (!f.scheduleId && !f.applyScheduleRule)){this.setData({formError:'请选择并应用排课规则'});return}
     }
     if (!f.scheduleId && (!/^\d+(\.\d{1,2})?$/.test(String(f.unitPrice).trim()) || Number(f.unitPrice) <= 0)) { this.setData({formError:'课时单价须大于0且最多保留两位小数'}); return }
     if(f.classPattern==='WEEKLY' && !/^周[一二三四五六日]$/.test(f.periodName || '')){this.setData({formError:f.classMode==='2'?'请选择一对一上课日期':'请选择上课星期'});return}

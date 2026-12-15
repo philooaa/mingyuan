@@ -21,6 +21,10 @@ public class EduCourseSchedule extends BaseEntity
     private String scheduleRuleName;
     private Long scheduleRuleVersion;
     private String customDatesJson;
+    private java.util.List<String> effectiveDates;
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    public java.util.List<String> getEffectiveDates() { return effectiveDates; }
+    public void setEffectiveDates(java.util.List<String> dates) { effectiveDates=dates; }
     private Boolean applyScheduleRule;
     private Boolean clearScheduleRule;
     public Boolean getClearScheduleRule() { return clearScheduleRule; }
@@ -113,7 +117,7 @@ public class EduCourseSchedule extends BaseEntity
     private Date endDate;
 
     /** 上课模式（WEEKLY每周 / DAILY连上无假期 / DAILY_5_1上5休1 / DAILY_6_1上6休1 / DAILY_5_2上5休2 / DAILY_4_1上4休1 / OTHER其他暂不排课） */
-    @Excel(name = "上课模式", readConverterExp = "WEEKLY=每周一次,DAILY=连上无假期,DAILY_5_1=上5天休1天,DAILY_6_1=上6天休1天,DAILY_5_2=上5天休2天,DAILY_4_1=上4天休1天,OTHER=其他（暂不排课）")
+    @Excel(name = "上课模式", readConverterExp = "CUSTOM_DATES=自定义日期规则,WEEKLY=每周一次,DAILY=连上无假期,DAILY_5_1=上5天休1天,DAILY_6_1=上6天休1天,DAILY_5_2=上5天休2天,DAILY_4_1=上4天休1天,OTHER=其他（暂不排课）")
     private String classPattern;
 
     /** 年级 */

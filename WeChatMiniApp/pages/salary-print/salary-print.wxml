@@ -1,0 +1,15 @@
+<view class="page">
+  <view class="title">工资单打印</view>
+  <view class="salary-types"><view class="salary-type {{scope === 'teachers' ? 'active' : ''}}" data-scope="teachers" bindtap="scopeChange">教师工资</view><view class="salary-type {{scope === 'staff' ? 'active' : ''}}" data-scope="staff" bindtap="scopeChange">综合岗工资</view></view>
+  <picker mode="date" fields="month" start="2000-01" end="2100-12" value="{{month}}" bindchange="monthChange" disabled="{{printing}}"><view class="month">工资月份 <text>{{month}} ▾</text></view></picker>
+  <view class="formula">{{scope === 'teachers' ? '底薪 ＋ 班课人次提成 ＋ 班课课时费 ＋ 一对一课时费' : '底薪 ＋ 当月提成金额'}}</view>
+  <view class="note">{{scope === 'teachers' ? '教师工资单' : '综合岗工资单'}} · 勾选人员生成横向工资单</view>
+  <view wx:if="{{loading}}" class="state">加载中…</view>
+  <view wx:elif="{{error}}" class="state" bindtap="load">{{error}} · 点击重试</view>
+  <view wx:elif="{{!rows.length}}" class="state">该月暂无人员工资</view>
+  <block wx:else>
+    <view class="toolbar"><text bindtap="selectAll">{{allSelected ? '取消全选' : '全选'}}</text><text>已选 {{selected.length}} / {{rows.length}} 人</text></view>
+    <checkbox-group bindchange="choose"><label class="person" wx:for="{{rows}}" wx:key="id"><checkbox value="{{item.id}}" checked="{{item.checked}}" disabled="{{printing}}" color="#2068d9"/><view class="identity"><view>{{item.name}}</view><view class="note">{{item.role}} · {{item.status}}</view></view><text>{{item.totalText}} 元</text></label></checkbox-group>
+  </block>
+  <view class="footer"><view class="note">生成 PDF 后可通过预览菜单转发、保存或打印。</view><button type="primary" bindtap="print" loading="{{printing}}" disabled="{{printing || loading || !!error || !selected.length}}">{{printing ? '正在生成工资单' : '生成打印工资单'}}</button></view>
+</view>

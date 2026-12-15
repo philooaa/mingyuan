@@ -4,6 +4,7 @@ const devSession = require('../../utils/dev-session')
 const courseState = require('../../utils/teacher-course-state')
 const childContext = require('../../utils/child-context')
 const access = require('../../utils/access')
+const financePending = require('../../utils/finance-pending')
 
 // 日循环模式的一轮天数与上课天数，与后端 ScheduleCalendar 及 utils/course-calendar.js 保持一致
 const DAILY_CYCLES = { DAILY: [1, 1], DAILY_5_1: [6, 5], DAILY_6_1: [7, 6], DAILY_5_2: [7, 5], DAILY_4_1: [5, 4] }
@@ -68,7 +69,7 @@ const roleProfiles = {
       { title: '学生档案', icon: '档', tone: 'green', route: '/pages/admin-students/admin-students' },
       { title: '教学数据看板', icon: '数', tone: 'blue', route: '/pages/admin-dashboard/admin-dashboard' },
       { key:'referral', title: '优惠券管理', icon: '券', tone: 'violet', route: '/pages/admin-referral/admin-referral' },
-      { title: '教师管理', icon: '师', tone: 'indigo', route: '/pages/admin-teachers/admin-teachers' },
+      { title: '人员管理', icon: '人', tone: 'indigo', route: '/pages/admin-personnel/admin-personnel' },
       { key:'tuitionFinance', title: '财务', icon: '财', tone: 'gold', route: '/pages/admin-finance/admin-finance' },
       { title: '薪资核算', icon: '薪', tone: 'red' },
       { title: '运营分析', icon: '析', tone: 'violet' },
@@ -366,9 +367,10 @@ Page({
     if (financeAllowed && ['admin', 'education'].includes(role)) actions.push({ key:'tuitionFinance', title: '财务', icon: '财', tone: 'gold', route: '/pages/admin-finance/admin-finance' })
     this.setData({ quickActions: access.actions(actions, role) })
     this.loadSignReviewPending()
-    if(role==='admin') {
-      this.loadFinancePending();this.loadReferralPending();this.loadAdminHomeStats()
-      this._accountTimer=setInterval(()=>{this.loadFinancePending();this.loadReferralPending();this.loadAdminHomeStats()},30000)
+    if(['admin','education'].includes(role)) {
+      this.loadFinancePending()
+      if(role==='admin'){this.loadReferralPending();this.loadAdminHomeStats()}
+      this._accountTimer=setInterval(()=>{this.loadFinancePending();if(role==='admin'){this.loadReferralPending();this.loadAdminHomeStats()}},30000)
     }
     if(this._visible && ['education','admin','business_admin'].includes(role)){
       this._signReviewTimer=setInterval(()=>this.loadSignReviewPending(),30000)
@@ -550,15 +552,15 @@ Page({
   },
   async loadFinancePending() {
     const role=this.data.currentRole,token=wx.getStorageSync('token')
-    if(role!=='admin' || getRoleFromStorage()!==role || !access.can('system:tuition:confirm') || !this.data.quickActions.some(a=>a.key==='tuitionFinance') || this._financeBusy || !this._visible || this._unloaded || !token)return
+    if(!['admin','education'].includes(role) || getRoleFromStorage()!==role || !(access.can('system:tuition:list')||access.can('system:tuitionRefund:list')) || !this.data.quickActions.some(a=>a.key==='tuitionFinance') || this._financeBusy || !this._visible || this._unloaded || !token)return
     const v=this._financeVersion=(this._financeVersion||0)+1
     const current=()=>!this._unloaded && this._visible && v===this._financeVersion && this.data.currentRole===role && getRoleFromStorage()===role && wx.getStorageSync('token')===token
     this._financeBusy=true
     try {
-      const r=await request({url:'/system/tuition/pending-count',timeout:15000})
-      if(current())this.setData({financePendingError:'',quickActions:this.data.quickActions.map(a=>a.key==='tuitionFinance'?{...a,badgeText:courseState.badgeText(Number(r.data))}:a)})
+      const r=await request({url:'/miniapp/finance/pending-count',data:{role},timeout:15000})
+      if(current()){const counts=financePending.badges(r.data);this.setData({financePendingError:'',quickActions:this.data.quickActions.map(a=>a.key==='tuitionFinance'?{...a,badgeText:counts.total}:a)})}
     } catch(e) {
-      if(current())this.setData({financePendingError:'待确认收款数量暂时无法加载',quickActions:this.data.quickActions.map(a=>a.key==='tuitionFinance'?{...a,badgeText:''}:a)})
+      if(current())this.setData({financePendingError:'财务待办数量暂时无法加载',quickActions:this.data.quickActions.map(a=>a.key==='tuitionFinance'?{...a,badgeText:''}:a)})
     } finally {if(v===this._financeVersion)this._financeBusy=false}
   },
   async loadAccountPending() {

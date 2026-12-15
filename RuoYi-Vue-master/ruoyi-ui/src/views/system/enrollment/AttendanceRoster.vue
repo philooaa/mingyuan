@@ -12,7 +12,7 @@
           <template slot-scope="{ row }">
             <div v-for="(course,index) in row.courses" :key="index">
               {{ [course.courseName,$courseDisplay(course),course.teacherName].filter(Boolean).join(' · ') }}
-              <div class="pending-detail">{{ [course.startTime,course.endTime].filter(Boolean).join('–') }} · 第{{ course.startLesson }}讲起</div>
+              <div class="pending-detail">{{ [course.startTime,course.endTime].filter(Boolean).join('–') }} · {{ course.displayStartLesson ? '第' + course.displayStartLesson + '讲起' : '暂无有效讲次' }}</div>
             </div>
           </template>
         </el-table-column>
@@ -60,8 +60,8 @@
       <el-table :data="rows">
         <el-table-column label="学生" prop="studentName"/>
         <el-table-column label="档案编号" prop="studentId"/>
-        <el-table-column label="开始讲次" prop="startLesson"/>
-        <el-table-column label="结束讲次" prop="endLesson"/>
+        <el-table-column label="开始讲次" prop="displayStartLesson"/>
+        <el-table-column label="结束讲次" prop="displayEndLesson"/>
         <el-table-column label="操作" min-width="150">
           <template slot-scope="{ row }">
             <el-button v-if="row.membershipId && row.source === 'OFFLINE' && !row.parentId"
@@ -76,8 +76,8 @@
       <el-collapse><el-collapse-item title="关联已有学生档案" name="existing"><el-form label-width="110px" style="margin-top:20px">
         <el-form-item label="关联学生档案"><el-select v-model="form.studentId" filterable remote :remote-method="search" placeholder="输入姓名或手机搜索"><el-option v-for="s in students" :key="s.studentId" :value="String(s.studentId)" :label="`${s.studentName} · 档案${s.studentId} · ${s.contactPhone||''}`"/></el-select></el-form-item>
         <el-form-item label="关联报名编号"><el-input v-model="form.enrollmentId" placeholder="正常报名必填"/></el-form-item>
-        <el-form-item label="开始讲次"><el-select v-model="form.startLesson"><el-option v-for="l in lessons" :key="l.lessonId" :value="Number(l.lessonNo)" :label="`第${l.lessonNo}讲 · ${l.classDate}`"/></el-select></el-form-item>
-        <el-form-item label="结束讲次"><el-select v-model="form.endLesson" clearable placeholder="可空，到季度结束"><el-option v-for="l in lessons" :key="l.lessonId" :value="Number(l.lessonNo)" :label="`第${l.lessonNo}讲 · ${l.classDate}`"/></el-select></el-form-item>
+        <el-form-item label="开始讲次"><el-select v-model="form.startLesson"><el-option v-for="l in lessons" :key="l.lessonId" :value="Number(l.membershipNo)" :label="`第${l.lessonNo}讲 · ${l.classDate}`"/></el-select></el-form-item>
+        <el-form-item label="结束讲次"><el-select v-model="form.endLesson" clearable placeholder="可空，到季度结束"><el-option v-for="l in lessons" :key="l.lessonId" :value="Number(l.membershipNo)" :label="`第${l.lessonNo}讲 · ${l.classDate}`"/></el-select></el-form-item>
         <el-form-item label="名单来源"><el-select v-model="form.source"><el-option label="正常报名" value="ENROLLED"/><el-option label="线下/历史插班" value="OFFLINE"/><el-option label="试听" value="TRIAL"/><el-option label="临时调课" value="TRANSFER"/></el-select></el-form-item>
         <el-form-item label="收费状态"><el-select v-model="form.paymentStatus"><el-option label="未收费" value="UNPAID"/><el-option label="历史收费已核对" value="HISTORICAL"/><el-option label="沿用报名记录" value="ENROLLMENT"/></el-select></el-form-item>
         <el-form-item label="调整原因"><el-input v-model="form.reason" maxlength="500"/></el-form-item>
@@ -126,8 +126,8 @@ export default {
       if(!this.removalRow)return []
       const lastLocked=this.lessons.reduce((last,lesson)=>Number(lesson.locked)?Math.max(last,Number(lesson.lessonNo)):last,0)
       return this.lessons.filter(lesson=>lesson.classDate && !Number(lesson.cancelled)
-        && Number(lesson.lessonNo)>lastLocked && Number(lesson.lessonNo)>=Number(this.removalRow.startLesson||1)
-        && (this.removalRow.endLesson==null||Number(lesson.lessonNo)<=Number(this.removalRow.endLesson)))
+        && Number(lesson.lessonNo)>lastLocked && Number(lesson.membershipNo)>=Number(this.removalRow.startLesson||1)
+        && (this.removalRow.endLesson==null||Number(lesson.membershipNo)<=Number(this.removalRow.endLesson)))
     },
     terms(){return [...new Set(this.courses.map(this.courseTerm).filter(Boolean))]},
     courseFilters(){
@@ -182,7 +182,12 @@ export default {
     current(){return (this.visible||this.pendingVisible)&&this._token===getToken()},
     async run(fn){if(this.busy)return;this.busy=true;this.error='';try{await fn()}catch(e){if(this.current())this.error=e.message||'操作失败'}finally{this.busy=false}},
     open(){this.visible=true;this._token=getToken();this.rows=[];this.lessons=[];this.form.scheduleId='';this.run(async()=>{const r=await rosterCourses();if(this.current())this.courses=r.data||[]})},
-    changeCourse(){this.run(async()=>{this.rows=[];this.lessons=[];this.lessonId=null;const r=await rosterLessons(this.form.scheduleId);if(!this.current())return;this.lessons=r.data||[];this.lessonId=this.lessons[0]?.lessonId;await this.fetchRows()})},
+    changeCourse(){this.run(async()=>{this.rows=[];this.lessons=[];this.lessonId=null;const r=await rosterLessons(this.form.scheduleId);if(!this.current())return;this.lessons=(r.data||[]).filter(l=>!Number(l.cancelled)&&l.classDate)
+        .sort((a,b)=>a.classDate.localeCompare(b.classDate))
+        .map((l,i)=>({...l,lessonNo:l.displayLessonNo||i+1,membershipNo:l.membershipNo||l.lessonNo}))
+      this.form.startLesson=this.lessons[0]?.membershipNo||null
+      this.form.endLesson=null
+      this.lessonId=this.lessons[0]?.lessonId;await this.fetchRows()})},
     async fetchRows(){if(!this.lessonId)return;const r=await rosterList(this.form.scheduleId,this.lessonId);if(this.current())this.rows=r.data||[]},loadRows(){this.run(()=>this.fetchRows())},
     async search(keyword){const sequence=this._search=(this._search||0)+1;try{const r=await rosterStudents(keyword);if(this.current()&&sequence===this._search)this.students=r.data||[]}catch(e){if(this.current())this.error=e.message}},
     async promptInput(message,title,options){
@@ -197,17 +202,17 @@ export default {
     addOffline(){
       if(!this.canAddOffline)return
       const {scheduleId}=this.form
-      const {lessonNo,classDate}=this.selectedLesson
+      const {lessonNo,classDate,membershipNo}=this.selectedLesson
       return this.run(async()=>{
-        const studentName=await this.promptInput(`记录第${lessonNo}讲（${classDate}）起的学员资料，确认收费后才能进入点名名单。请输入学生姓名。`,'补录学员',{
+        const studentName=await this.promptInput(`记录第${lessonNo}讲（${classDate}）起的点名名单，不生成报名订单。请输入学生姓名。`,'补录学员',{
           inputValidator:value=>typeof value==='string'&&value.trim().length>0&&value.trim().length<=30,
           inputErrorMessage:'请输入30字以内的学生姓名'
         })
         if(studentName===null||!this.current())return
-        await rosterAddOffline({scheduleId,studentName,startLesson:Number(lessonNo)})
+        await rosterAddOffline({scheduleId,studentName,startLesson:Number(membershipNo)})
         if(this.current()){
           await this.fetchRows()
-          if(this.current())this.$modal.msgSuccess('已补录资料，确认收费后进入名单')
+          if(this.current())this.$modal.msgSuccess('已补录学员并加入点名名单')
         }
       })
     },
@@ -273,7 +278,7 @@ export default {
       if(!this.removalLesson||!this.removalReason)return
       return this.run(async()=>{
         await rosterRemove(this.removalRow,{
-          scheduleId:this.form.scheduleId,effectiveLesson:this.removalLesson,reason:this.removalReason
+          scheduleId:this.form.scheduleId,effectiveLesson:this.removalLessons.find(l=>Number(l.lessonNo)===Number(this.removalLesson)).membershipNo,reason:this.removalReason
         })
         if(this.current()){
           this.removalVisible=false

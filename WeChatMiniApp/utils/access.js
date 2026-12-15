@@ -30,6 +30,9 @@ const routePermissions = {
   '/pages/admin-course-refunds/admin-course-refunds': 'system:tuitionRefund:list',
   '/pages/admin-course-price/admin-course-price': 'system:coursePrice:list',
   '/pages/admin-referral/admin-referral': 'system:coupon:list',
+  '/pages/admin-personnel/admin-personnel': 'system:salaryConfig:list',
+  '/pages/salary-print/salary-print': 'system:salaryRecord:list',
+  '/pages/admin-staff/admin-staff': ['system:salaryConfig:list', 'system:salaryRecord:list'],
   '/pages/admin-teachers/admin-teachers': 'system:salaryConfig:list',
   '/pages/material-upload/material-upload': 'system:material:list'
 }

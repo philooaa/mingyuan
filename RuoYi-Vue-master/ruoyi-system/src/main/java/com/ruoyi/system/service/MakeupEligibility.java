@@ -15,7 +15,7 @@ public final class MakeupEligibility {
             +"OR EXISTS(SELECT 1 FROM edu_attendance_membership makeup_member WHERE makeup_member.schedule_id="+sign+".schedule_id AND makeup_member.student_id=COALESCE("+sign+".student_id,"+enrollment+".student_id) AND makeup_member.end_lesson IS NOT NULL "
             +"AND ((SELECT h.action FROM edu_attendance_membership_history h WHERE h.membership_id=makeup_member.membership_id ORDER BY h.history_id DESC LIMIT 1)='WITHDRAWAL' "
             +"OR ((SELECT h.action FROM edu_attendance_membership_history h WHERE h.membership_id=makeup_member.membership_id ORDER BY h.history_id DESC LIMIT 1)='REMOVE' "
-            +"AND EXISTS(SELECT 1 FROM edu_attendance_lesson after_range WHERE after_range.schedule_id=makeup_member.schedule_id AND after_range.lesson_no>makeup_member.end_lesson AND COALESCE(after_range.class_date,after_range.original_date)<=CURRENT_DATE()))))";
+            +"AND EXISTS(SELECT 1 FROM edu_attendance_lesson after_range WHERE after_range.schedule_id=makeup_member.schedule_id AND after_range.class_date<=CURRENT_DATE() AND "+LessonOrder.slotSql("after_range")+">makeup_member.end_lesson))))";
     }
     public static boolean closed(Map<String,Object> row){Object value=row.get("makeupClosed");return Boolean.TRUE.equals(value)||value!=null&&new java.math.BigDecimal(value.toString()).signum()>0;}
 

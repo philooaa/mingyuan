@@ -248,7 +248,7 @@
             </el-form-item>
           </el-col>
           <el-col :span="24"><schedule-rule-picker :form="form" /></el-col>
-          <el-col :span="24"><el-form-item label="上课模式"><el-select v-model="form.classPattern" @change="onClassPatternChange" :disabled="form.classMode === '2'"><el-option label="自定义日期规则" value="CUSTOM_DATES" /><el-option label="每周一次（周一至周日）" value="WEEKLY" /><el-option label="连上无假期（每天上课）" value="DAILY" /><el-option label="上5天休1天" value="DAILY_5_1" /><el-option label="上6天休1天" value="DAILY_6_1" /><el-option label="上5天休2天" value="DAILY_5_2" /><el-option label="上4天休1天" value="DAILY_4_1" /><el-option label="其他（暂不排课）" value="OTHER" /></el-select></el-form-item></el-col>
+          <el-col :span="24"><el-form-item label="上课模式"><span>{{ form.classMode === '2' ? '按预约日期' : '自定义日期规则' }}</span></el-form-item></el-col>
           <el-col :span="24" v-if="form.classMode !== '2'">
             <el-form-item :label="form.classPattern === 'WEEKLY' ? '上课星期' : '期次'" prop="periodName">
               <el-select v-model="form.periodName" filterable :placeholder="form.classPattern === 'WEEKLY' ? '请选择上课星期' : '请选择期次'" style="width:100%"><el-option v-for="item in formPeriodOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
@@ -486,6 +486,13 @@ export default {
     'form.endTime'() { this.syncLessonHours() },
     'form.startDate'() { this.syncSingleDay() },
     'form.classMode'(mode) {
+      if (mode === '1' && this.form.classPattern !== 'CUSTOM_DATES') {
+        this.form.classPattern = 'CUSTOM_DATES'
+        this.$set(this.form, 'clearScheduleRule', false)
+        this.$set(this.form, 'customDates', [])
+        this.$set(this.form, 'scheduleRuleId', null)
+        this.form.startDate = this.form.endDate = null
+      }
       this.syncSingleDay(); this.syncLessonHours()
       if (mode === '2' && !(this.dims.singleTimeSlots || []).some(s => s.value === this.form.timeSlot)) {
         this.form.timeSlot = ''; this.form.startTime = null; this.form.endTime = null
@@ -509,12 +516,6 @@ export default {
       const editor=this.$refs.lessonCounts
       if (!editor) { this.$modal.msgError('计费课次数编辑器尚未加载，请刷新页面后重试'); return }
       await editor.openLessonCount(this.form)
-    },
-    onClassPatternChange() {
-      this.$set(this.form, "applyScheduleRule", false)
-      this.$set(this.form, "clearScheduleRule", this.form.classPattern !== "CUSTOM_DATES")
-      if (!this.formPeriodOptions.some(item => item.value === this.form.periodName)) this.form.periodName = null
-      this.$nextTick(() => this.$refs.form && this.$refs.form.clearValidate('periodName'))
     },
     syncSingleDay() {
       if (this.form.classMode !== '2') return
@@ -568,7 +569,7 @@ export default {
         lessonHours: null, lessonHoursManual: false,
         startTime: null,
         endTime: null,
-        startDate: null, endDate: null, classPattern: 'WEEKLY',
+        startDate: null, endDate: null, classPattern: 'CUSTOM_DATES',
         gradeName: null,
         subjectName: null,
         teacherName: null,
@@ -623,7 +624,7 @@ export default {
       getSchedule(scheduleId).then(response => {
         if (response.data.classMode === '2' && this.dims.isAdmin) { this.openSingle(response.data, 'courses'); return }
         this.form = response.data
-        if (!this.form.classPattern) this.form.classPattern = isWeekday(this.form.periodName) ? 'WEEKLY' : 'DAILY_5_1'
+        if (this.form.classMode !== '2') this.form.classPattern = 'CUSTOM_DATES'
         this.priceChoice = this.form.unitPrice == null ? null : [220,250,280].includes(Number(this.form.unitPrice)) ? Number(this.form.unitPrice) : 'custom'
         this.form.courseYear = this.form.courseYear == null ? null : String(this.form.courseYear)
         this.open = true
@@ -632,8 +633,9 @@ export default {
     },
     /** 提交按钮 */
     submitForm() {
+      if (this.form.ruleSelectionFailed) { this.$message.error('规则读取失败，请重新选择或应用'); return }
       if (this.form.ruleSelectionLoading) { this.$message.warning('请等待排课规则读取完成'); return }
-      if (this.form.classPattern === 'CUSTOM_DATES' && !(this.form.customDates || []).length) { this.$modal.msgError('请选择排课规则'); return }
+      if (this.form.classPattern === 'CUSTOM_DATES' && !this.form.scheduleRuleId) { this.$modal.msgError('请选择排课规则'); return }
       if (this.submitting) return
       this.$refs.form.validate(async valid => {
         if (!valid || this.submitting) return

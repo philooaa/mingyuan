@@ -14,6 +14,25 @@ public class StudentArchiveService {
     private final ShopRepository db;
     public StudentArchiveService(ShopRepository db) { this.db=db; }
 
+    /** A parent binding or a sign-in alone must not turn a supplemental roster entry into an archive. */
+    public static String visibleProfileSql() {
+        return """
+            st.del_flag='0' AND (
+                EXISTS (SELECT 1 FROM edu_enrollment e
+                    LEFT JOIN edu_student_lesson_account a ON a.account_id=e.lesson_account_id AND a.parent_id=e.parent_id
+                    JOIN edu_course_schedule c ON c.schedule_id=e.schedule_id AND c.del_flag='0'
+                    WHERE COALESCE(e.student_id,a.student_id)=st.student_id AND e.del_flag='0'
+                      AND NOT (COALESCE(e.billing_status,'')='CLOSED' AND COALESCE(e.billing_close_reason,'')
+                          IN ('删除未缴费订单','核价后72小时未支付，系统自动取消')))
+                OR (NOT EXISTS (SELECT 1 FROM edu_attendance_membership m WHERE m.student_id=st.student_id
+                        AND m.source='OFFLINE' AND m.enrollment_id IS NULL)
+                    AND (st.parent_id IS NOT NULL
+                        OR EXISTS (SELECT 1 FROM edu_attendance_membership m WHERE m.student_id=st.student_id)
+                        OR EXISTS (SELECT 1 FROM edu_class_sign_in r WHERE r.student_id=st.student_id AND r.del_flag='0')))
+            )
+            """;
+    }
+
     public static String deletableSql(String student,String parent) {
         String id=student+".student_id";
         return "(COALESCE(TRIM("+parent+".phonenumber),'')=''"

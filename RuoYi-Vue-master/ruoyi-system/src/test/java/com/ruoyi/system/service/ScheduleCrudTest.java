@@ -305,7 +305,7 @@ public class ScheduleCrudTest {
         assertEquals(List.of("2026-12-26","2027-01-02"),captured.getCustomDates());
         assertEquals(12,captured.getRequestedLessonCount());
     }
-    @Test void miniappCanExplicitlyReplaceOrClearDateRuleThroughSharedChecks() throws Exception {
+    @Test void miniappCanReplaceButCannotRevertClassToRecurrence() throws Exception {
         current.setClassMode("1");
         var input=new EduCourseSchedule();input.setScheduleId(10L);input.setApplyScheduleRule(true);input.setScheduleRuleId(7L);input.setScheduleRuleVersion(1L);
         assertEquals(200,miniapp().edit(input,true).get("code"));
@@ -313,7 +313,7 @@ public class ScheduleCrudTest {
         assertEquals("2027-01-02",ScheduleCalendar.date(captured.getEndDate()).toString());
         current.setClassPattern("CUSTOM_DATES");current.setCustomDatesJson("[\"2026-12-26\"]");
         var clear=new EduCourseSchedule();clear.setScheduleId(10L);clear.setClearScheduleRule(true);clear.setClassPattern("WEEKLY");
-        assertEquals(200,miniapp().edit(clear,true).get("code"));assertEquals("WEEKLY",captured.getClassPattern());
+        assertThrows(ServiceException.class,()->miniapp().edit(clear,true));
     }
     @Test void miniappRuleWritesRejectStaleDisabledEmptyOrConflictingRules() throws Exception {
         var controller=miniapp();var input=customCourse();input.setClassroomId(null);input.setRequestedLessonCount(3);
@@ -402,9 +402,11 @@ public class ScheduleCrudTest {
         List<Map<String,Object>> conflicts = List.of(); List<String> locks = new ArrayList<>();
         FakeDb() { super(new DriverManagerDataSource()); }
         @Override public List<Map<String,Object>> rows(String sql,Object... args) {
+            if (sql.contains("FROM edu_attendance_lesson l WHERE schedule_id=")) return materializedLesson ? List.of(Map.of("lessonId",1,"originalDate","2026-12-25","classDate","2026-12-25","locked",1)) : List.of();
+            if (sql.contains("FROM edu_class_leave_request")) return List.of();
             if (sql.contains("FROM edu_attendance_makeup_session")) return makeupSession || Objects.equals(makeupScheduleId,args[0]) ? List.of(Map.of("scheduleId",10)) : List.of();
             if (sql.contains("SELECT lesson_id FROM edu_attendance_lesson")) return materializedLesson && !sql.contains("locked=1") ? List.of(Map.of("lessonId",1)) : List.of();
-            if (sql.contains("FROM edu_schedule_rule WHERE")) return ruleEnabled?List.of(Map.of("ruleName","测试规则","version",1L)):List.of();
+            if (sql.contains("FROM edu_schedule_rule WHERE")) return ruleEnabled?List.of(Map.of("ruleId","7","ruleName","测试规则","version",1L)):List.of();
             if (sql.contains("FROM edu_schedule_rule_date")) return ruleDates.stream().map(d->Map.<String,Object>of("classDate",d)).toList();
             if (sql.contains("SELECT DISTINCT campus_name")) return "万达".equals(args[0]) ? List.of(Map.of("campusName","万达")) : List.of();
             if (sql.contains("SELECT u.nick_name")) return teacherEnabled?List.of(Map.of("nickName","Teacher A","userName","teacher21")):List.of();
@@ -427,7 +429,9 @@ public class ScheduleCrudTest {
             if(sql.contains("FOR UPDATE")) { locks.add("teacher:"+args[0]); return Map.of("userId",args[0]); }
             throw new AssertionError(sql);
         }
+        @Override public long insert(String table,Map<String,Object> values){assertEquals("edu_schedule_rule",table);return 8;}
         @Override public JdbcTemplate jdbc() { return new JdbcTemplate() {
+            @Override public <T> int[][] batchUpdate(String sql,Collection<T> rows,int batchSize,org.springframework.jdbc.core.ParameterizedPreparedStatementSetter<T> setter) {return new int[0][];}
             @Override public int update(String sql,Object... args) { return 1; }
             @Override @SuppressWarnings("unchecked") public <T> T queryForObject(String sql,Class<T> type,Object... args) {
                 long value = sql.startsWith("SELECT (SELECT COUNT") ? attendance : sql.contains("`edu_homework`") ? references : 0;

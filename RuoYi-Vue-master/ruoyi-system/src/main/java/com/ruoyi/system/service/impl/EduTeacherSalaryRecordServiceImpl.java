@@ -225,23 +225,11 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
             int times = "2".equals(String.valueOf(s.get("classMode"))) ? Math.toIntExact(attended) : 1;
             if (times <= 0) continue;
             EduTeacherSalaryConfig cfg = configMap.get(teacherId);
-            double defHours = cfg != null && cfg.getClassHoursPerSession() != null
-                    ? cfg.getClassHoursPerSession().doubleValue() : 2.0;
-            double sessionHours = sessionHours(s.get("startTime"), s.get("endTime"), defHours);
-            if((Boolean.TRUE.equals(s.get("lessonHoursManual")) || "1".equals(String.valueOf(s.get("lessonHoursManual")))) && s.get("lessonHours")!=null)
-                sessionHours=com.ruoyi.system.service.CourseLessonHours.valid(new BigDecimal(s.get("lessonHours").toString())).doubleValue();
+            double sessionHours = com.ruoyi.system.service.SalaryLessonBreakdown.hours(s,cfg);
             String classMode = s.get("classMode") == null ? "1" : String.valueOf(s.get("classMode"));
             String stage = String.valueOf(s.get("stage"));
 
-            int idx;
-            if ("2".equals(classMode))
-            {
-                idx = "junior".equals(stage) ? JUNIOR_1ON1 : ("senior".equals(stage) ? SENIOR_1ON1 : PRIMARY_1ON1);
-            }
-            else
-            {
-                idx = "特价课".equals(String.valueOf(s.get("classType")).trim()) ? SPECIAL_CLASS : ("primary".equals(stage) ? PRIMARY_CLASS : JH_CLASS);
-            }
+            int idx = com.ruoyi.system.service.SalaryLessonBreakdown.category(s);
             involved.add(teacherId);
             hoursMap.computeIfAbsent(teacherId, k -> new double[6]);
             countMap.computeIfAbsent(teacherId, k -> new long[6]);
@@ -334,6 +322,15 @@ public class EduTeacherSalaryRecordServiceImpl implements IEduTeacherSalaryRecor
         }
         result.sort((a, b) -> a.getTeacherId().compareTo(b.getTeacherId()));
         return result;
+    }
+
+    @Override
+    public Map<String,Object> lessonDetails(long teacherId,String salaryMonth,BigDecimal attendancePrice) {
+        checkMonth(salaryMonth);
+        return com.ruoyi.system.service.SalaryLessonBreakdown.calculate(teacherId,salaryMonth,
+                configMapper.selectConfigByTeacherId(teacherId),attendancePrice,
+                com.ruoyi.system.service.PlannedClassSalary.sessions(salaryMonth,recordMapper.selectPlannedClassSchedules(),
+                        recordMapper.selectSalaryAdjustments(),recordMapper.selectSalaryLessons()),recordMapper.selectMonthlySessions(salaryMonth));
     }
 
     /**

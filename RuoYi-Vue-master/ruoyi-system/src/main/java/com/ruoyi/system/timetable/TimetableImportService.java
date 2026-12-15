@@ -49,6 +49,16 @@ public class TimetableImportService
 {
     @Autowired private IEduClassroomService classroomService;
     @Autowired private IEduCourseScheduleService scheduleService;
+    @Autowired private com.ruoyi.system.shop.ShopRepository ruleDb;
+    @org.springframework.beans.factory.annotation.Value("${schedule.rules.custom-enabled:false}")
+    private boolean customRulesEnabled;
+
+    private void convertIncomplete(EduCourseSchedule course, String username) {
+        if (!customRulesEnabled) throw new ServiceException("请先启用自定义排课规则");
+        if (Boolean.TRUE.equals(course.getApplyScheduleRule()))
+            com.ruoyi.system.service.ScheduleRuleCatalog.apply(ruleDb,course);
+        else new com.ruoyi.system.service.ScheduleRuleCatalog(ruleDb,username).convert(course);
+    }
     @Autowired private EduCourseScheduleMapper courseScheduleMapper;
     @Autowired private com.ruoyi.system.service.CoursePriceService coursePrices;
     @Autowired private ISysDictDataService dictDataService;
@@ -354,6 +364,7 @@ public class TimetableImportService
             if (StringUtils.isEmpty(term)) term = PH_TERM;
             String period = str(row.get("periodName"));
             String key = rangeKey(term, period);
+            row.put("datePlanKey",key);
             String termLabel = term, periodLabel = period;
             grouped.computeIfAbsent(key, k -> {
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -640,6 +651,7 @@ public class TimetableImportService
     // 确认落库（整体事务：任一条失败则全部回滚）
     // =================================================================
     /** 兼容旧调用：不指定递推模式，全部按学期默认 */
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> confirm(List<Map<String, Object>> rows, boolean updateSupport, String username,
                                        Map<String, LocalDate[]> ranges)
     {
@@ -716,7 +728,13 @@ public class TimetableImportService
             LocalDate[] range = rangeOf(ranges, s.getTermName(), s.getPeriodName());
             String datePattern = range == null ? null
                     : patternOf(patterns, s.getTermName(), s.getPeriodName());
-            if (datePattern != null)
+            if (r.get("scheduleRuleId") != null) {
+                s.setScheduleRuleId(toLong(r.get("scheduleRuleId")));
+                s.setScheduleRuleVersion(toLong(r.get("scheduleRuleVersion")));
+                s.setApplyScheduleRule(true);
+                dated++;
+            }
+            else if (datePattern != null)
             {
                 s.setStartDate(java.sql.Date.valueOf(range[0]));
                 s.setEndDate(java.sql.Date.valueOf(range[1]));
@@ -766,7 +784,11 @@ public class TimetableImportService
                     if(Boolean.TRUE.equals(exist.getLessonHoursManual())) {s.setLessonHours(exist.getLessonHours());s.setLessonHoursManual(true);}
                     com.ruoyi.system.service.CourseLessonHours.normalize(s);
                     s.setUpdateTime(DateUtils.getNowDate());
+                    // Incomplete rows cannot safely replace courses with existing references.
+                    if (!scheduleService.isDeletable(s.getScheduleId())) throw new ServiceException("已有业务记录，请在排课管理中修改：" + s.getCourseClassName());
+                    convertIncomplete(s,username);
                     courseScheduleMapper.updateEduCourseSchedule(s);
+                    com.ruoyi.system.service.ScheduleRuleCatalog.save(ruleDb,s);
                     coursePrices.syncSchedulePricing(s.getScheduleId());
                 }
                 updated++;
@@ -786,7 +808,9 @@ public class TimetableImportService
                 {
                     com.ruoyi.system.service.CourseLessonHours.normalize(s);
                     s.setCreateTime(DateUtils.getNowDate());
+                    convertIncomplete(s,username);
                     courseScheduleMapper.insertEduCourseSchedule(s);
+                    com.ruoyi.system.service.ScheduleRuleCatalog.save(ruleDb,s);
                     coursePrices.syncSchedulePricing(s.getScheduleId());
                 }
                 inserted++;

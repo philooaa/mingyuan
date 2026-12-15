@@ -44,7 +44,7 @@ Page({
     const courseId=this.data.courseId
     const items=teacher
       ? all.filter(item => courseId && String(item.scheduleId) === courseId)
-        .sort((a, b) => (a.lessonNo || Infinity) - (b.lessonNo || Infinity))
+        .sort((a,b) => String(a.classDate || '').localeCompare(String(b.classDate || '')) || (a.displayLessonNo || a.lessonNo) - (b.displayLessonNo || b.lessonNo))
         .map(teacherLesson)
       : all.filter(item=>filters.matches(item,selected,false,true))
     this.setData({...filters.state(teacher ? this._courses||[] : all,selected,teacher,true),

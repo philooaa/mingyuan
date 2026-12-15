@@ -60,6 +60,7 @@ class ScheduleAdjustmentMysqlTest {
     }
     @BeforeEach void reset() {
         fixture.db.jdbc().update("DELETE FROM edu_schedule_adjustment");
+        fixture.db.jdbc().update("DELETE FROM edu_attendance_lesson WHERE schedule_id=10");
         fixture.db.jdbc().update("DELETE FROM edu_class_sign_in");
         fixture.db.jdbc().update("DELETE FROM edu_course_schedule WHERE schedule_id>=10");
         fixture.db.jdbc().update("INSERT INTO edu_course_schedule(schedule_id,schedule_code,classroom_id,teacher_id,term_name,period_name,time_slot,grade_name,subject_name,course_class_name,class_mode,class_pattern,start_date,end_date,start_time,end_time,status,del_flag) "
@@ -99,6 +100,16 @@ class ScheduleAdjustmentMysqlTest {
         assertEquals(1, tx(() -> service.batchAdjust(batch("CANCEL"))));
         assertEquals(0L, fixture.db.jdbc().queryForObject("SELECT schedule_id FROM edu_schedule_adjustment", Long.class));
         assertEquals(Set.of(LocalDate.parse("2026-09-05"), LocalDate.parse("2026-09-12"), LocalDate.parse("2026-09-26")), dates());
+    }
+    @Test void stopsAndRestoresRenumberReportsImmediatelyWithoutOpeningAttendance() {
+        fixture.db.jdbc().update("INSERT INTO edu_attendance_lesson(schedule_id,lesson_no,original_date,class_date,locked,roster_snapshot) VALUES(10,4,'2026-09-26','2026-09-26',1,'[]')");
+        String query="SELECT "+com.ruoyi.system.service.LessonOrder.sql("l")+" FROM edu_attendance_lesson l WHERE schedule_id=10 AND locked=1";
+        assertEquals(1,tx(()->service.batchAdjust(batch("CANCEL"))));
+        assertEquals(3,fixture.db.jdbc().queryForObject(query,Integer.class));
+        Long id=fixture.db.jdbc().queryForObject("SELECT adjustment_id FROM edu_schedule_adjustment",Long.class);
+        assertEquals(1,tx(()->service.deleteEduScheduleAdjustmentByIds(new Long[]{id})));
+        assertEquals(4,fixture.db.jdbc().queryForObject(query,Integer.class));
+        assertEquals("[]",fixture.db.jdbc().queryForObject("SELECT roster_snapshot FROM edu_attendance_lesson WHERE schedule_id=10 AND lesson_no=4",String.class));
     }
     @Test void filteredBatchCancellationAlsoIgnoresOtherDates() {
         var b = batch("CANCEL");b.setGradeName("初一");assertEquals(1, tx(() -> service.batchAdjust(b)));

@@ -12,7 +12,7 @@
     <view class="course-meta-line" wx:if="{{courseMeta.label(item)}}">{{courseMeta.label(item)}}</view><view>{{item.timeSlot}}</view>
     <view class="muted">每课次：{{item.lessonHours == null ? '待配置' : item.lessonHours + ' 小时'}}</view>
     <view class="muted">{{item.startDate || '日期待排'}}{{item.endDate ? ' 至 ' + item.endDate : ''}}</view>
-    <view class="muted" wx:if="{{item.classPattern === 'CUSTOM_DATES'}}">排课规则：{{item.scheduleRuleName || '自定义日期'}} · {{item.customDates.length}} 次计划课</view>
+    <view class="muted" wx:if="{{item.classPattern === 'CUSTOM_DATES'}}">排课规则：{{item.scheduleRuleName || '自定义日期'}}</view>
     <view class="muted">{{item.classMode === '2' ? '一对一' : '班课'}} · {{item.status === '1' ? '已停用' : '正常'}} · {{item.recruitStatus === '0' ? '开放报名' : '停止招生'}}</view>
     <view class="actions"><button size="mini" wx:if="{{manageSingle && item.classMode === '2'}}" data-teacher="{{item.teacherId}}" bindtap="openSingle" disabled="{{!ready || loading || saving}}">一对一管理</button><button size="mini" data-id="{{item.scheduleId}}" bindtap="edit" disabled="{{!ready || loading || saving}}">修改排课</button><button size="mini" data-id="{{item.scheduleId}}" bindtap="remove" disabled="{{!ready || loading || saving}}">删除课程</button></view>
   </view>
@@ -32,7 +32,7 @@
         <block wx:for="{{fields}}" wx:key="key" wx:for-item="field">
           <block wx:if="{{field.key === 'periodName'}}">
             <view class="label">上课模式</view>
-            <picker range="{{patterns}}" range-key="label" value="{{patternIndex}}" data-key="classPattern" bindchange="choose" disabled="{{saving || form.classMode === '2'}}"><view class="field">{{patterns[patternIndex].label || '每周一次'}} ▾</view></picker>
+            <view class="field">{{form.classMode === '2' ? '按预约日期' : '自定义日期规则'}}</view>
             <view class="muted" wx:if="{{form.classMode === '2'}}">上课星期由一对一上课日期自动确定</view>
             <view wx:if="{{form.classPattern === 'CUSTOM_DATES'}}" class="rule-panel">
               <view class="label">排课规则 *</view>
@@ -42,11 +42,11 @@
               <view class="muted" wx:if="{{!rulesLoading && !rulesError && ruleChoices.length === 1}}">暂无启用规则，请在网页端维护并启用后刷新。</view>
               <view class="muted" wx:if="{{ruleLoading}}">正在读取上课日期…</view>
               <view class="error" wx:if="{{ruleError}}">{{ruleError}}</view>
-              <block wx:if="{{form.customDates.length}}">
-                <view class="label">{{form.scheduleRuleName || '已保存的日期规则'}} · {{form.customDates.length}} 次计划课</view>
+              <block wx:if="{{customDateText}}">
+                <view class="label">{{form.scheduleRuleName || '已保存的日期规则'}} · {{form.effectiveDates ? form.effectiveDates.length : form.customDates.length}} 次计划课</view>
                 <scroll-view scroll-y class="rule-dates"><view class="muted">{{customDateText}}</view></scroll-view>
               </block>
-              <view class="muted">起止日期和实际课次由规则自动确定，计费课次数可独立填写。规则在网页维护，已保存课程不会随规则修改自动改变。</view>
+              <view class="muted">已有出勤的讲次和日期须保持不变，计费课次数可独立填写。规则在网页维护，已保存课程不会随规则修改自动改变。</view>
             </view>
           </block>
           <block wx:if="{{field.key !== 'periodName' || form.classMode !== '2'}}">

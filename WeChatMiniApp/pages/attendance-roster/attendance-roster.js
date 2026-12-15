@@ -48,14 +48,18 @@ Page({
   this.filterCourses()
  },
  toggleExisting(){this.setData({showExisting:!this.data.showExisting})},
- async course(index){const c=this.data.courses[index];this.setData({courseIndex:index,lessons:[],rows:[],lessonIndex:0,form:{...this.data.form,scheduleId:c?String(c.scheduleId):''}});if(!c)return;const r=await request({url:base+'/lessons',data:{scheduleId:c.scheduleId}});if(!this.current())return;this.setData({lessons:(r.data||[]).map(l=>({...l,label:`第${l.lessonNo}讲 · ${l.classDate}${l.locked?'（已锁定）':''}`}))});await this.roster()},
+ async course(index){const c=this.data.courses[index];this.setData({courseIndex:index,lessons:[],rows:[],lessonIndex:0,form:{...this.data.form,scheduleId:c?String(c.scheduleId):''}});if(!c)return;const r=await request({url:base+'/lessons',data:{scheduleId:c.scheduleId}});if(!this.current())return;this.setData({lessons:(r.data||[]).filter(l=>!Number(l.cancelled)&&l.classDate)
+    .sort((a,b)=>a.classDate.localeCompare(b.classDate))
+    .map((l,i)=>({...l,membershipNo:l.membershipNo||l.lessonNo,lessonNo:l.displayLessonNo||i+1,label:`第${l.displayLessonNo||i+1}讲 · ${l.classDate}${Number(l.locked)?'（已锁定）':''}`}))});await this.roster()},
  pickCourse(e){this.run(()=>this.course(Number(e.detail.value)))},pickLesson(e){this.setData({lessonIndex:Number(e.detail.value)});this.run(()=>this.roster())},
  async roster(allowHidden=false,token=this._token){const l=this.data.lessons[this.data.lessonIndex];if(!l)return;const r=await request({url:base+'/roster',data:{scheduleId:this.data.form.scheduleId,lessonId:l.lessonId}});if(this.current(allowHidden,token))this.setData({rows:r.data||[]})},
  input(e){const f=e.currentTarget.dataset.field;if(f==='keyword')this.setData({keyword:e.detail.value});else this.setData({form:{...this.data.form,[f]:e.detail.value}})},
  search(){return this.run(async()=>{const r=await request({url:base+'/students',data:{keyword:this.data.keyword}});if(this.current())this.setData({students:(r.data||[]).map(s=>({...s,label:`${s.studentName} · 档案${s.studentId} · ${s.contactPhone||''}`})),studentIndex:-1,form:{...this.data.form,studentId:''}})})},
  pickStudent(e){const i=Number(e.detail.value),s=this.data.students[i];if(s)this.setData({studentIndex:i,form:{...this.data.form,studentId:String(s.studentId)}})},
  pickSource(e){const i=Number(e.detail.value);this.setData({sourceIndex:i,form:{...this.data.form,source:['OFFLINE','ENROLLED','TRIAL','TRANSFER'][i]}})},pickPayment(e){const i=Number(e.detail.value);this.setData({paymentIndex:i,form:{...this.data.form,paymentStatus:['UNPAID','HISTORICAL','ENROLLMENT'][i]}})},
- add(){return this.run(async()=>{const body=range(this.data.form);const lessons=this.data.lessons;if(!lessons.some(l=>Number(l.lessonNo)===body.startLesson)||body.endLesson!==null&&!lessons.some(l=>Number(l.lessonNo)===body.endLesson))throw new Error('起止讲次须在本季度课次内');await request({url:base+'/roster',method:'POST',data:body});if(this.current()){await this.roster();wx.showToast({title:'已保存名单范围'})}})},
+ add(){return this.run(async()=>{const body=range(this.data.form);const lessons=this.data.lessons;if(!lessons.some(l=>Number(l.lessonNo)===body.startLesson)||body.endLesson!==null&&!lessons.some(l=>Number(l.lessonNo)===body.endLesson))throw new Error('起止讲次须在本季度课次内');body.startLesson=lessons.find(l=>Number(l.lessonNo)===body.startLesson).membershipNo
+  if(body.endLesson!==null)body.endLesson=lessons.find(l=>Number(l.lessonNo)===body.endLesson).membershipNo
+  await request({url:base+'/roster',method:'POST',data:body});if(this.current()){await this.roster();wx.showToast({title:'已保存名单范围'})}})},
  inputOfflineName(e){this.setData({offlineName:e.detail.value})},
  addOffline(){
   const lesson=this.data.lessons[this.data.lessonIndex]
@@ -63,12 +67,12 @@ Page({
   if(!studentName||!lesson||!lesson.classDate||Number(lesson.locked)||Number(lesson.cancelled)||this.data.busy)return
   return this.run(async()=>{
    await request({url:base+'/roster/offline',method:'POST',data:{
-    scheduleId:this.data.form.scheduleId,startLesson:Number(lesson.lessonNo),studentName
+    scheduleId:this.data.form.scheduleId,startLesson:Number(lesson.membershipNo || lesson.lessonNo),studentName
    }})
    if(!this.current())return
    this.setData({offlineName:''})
    await this.roster()
-   if(this.current())wx.showToast({title:'资料已补录，待确认收费',icon:'none'})
+   if(this.current())wx.showToast({title:'已加入点名名单',icon:'none'})
   })
  },
  togglePending(){
@@ -146,5 +150,5 @@ Page({
    })
   }})
  },
- remove(e){const row=this.data.rows[e.currentTarget.dataset.index];if(!row||this.data.busy)return;wx.showModal({title:'从第几讲起移出？',editable:true,placeholderText:'输入生效讲次，历史点名保留',success:r=>{if(!r.confirm||!this.current())return;const n=Number(r.content);if(!Number.isInteger(n)||n<1){this.setData({error:'请输入有效讲次'});return}this.run(async()=>{await request({url:base+'/roster/'+(row.membershipId?row.membershipId:'enrollment/'+row.enrollmentId),method:'PUT',data:{scheduleId:this.data.form.scheduleId,effectiveLesson:n,reason:this.data.form.reason}});if(this.current())await this.roster()})}})}
+ remove(e){const row=this.data.rows[e.currentTarget.dataset.index];if(!row||this.data.busy)return;wx.showModal({title:'从第几讲起移出？',editable:true,placeholderText:'输入生效讲次，历史点名保留',success:r=>{if(!r.confirm||!this.current())return;const n=Number(r.content);const lesson=this.data.lessons.find(l=>Number(l.lessonNo)===n);if(!lesson||!Number.isInteger(n)||n<1){this.setData({error:'请输入有效讲次'});return}this.run(async()=>{await request({url:base+'/roster/'+(row.membershipId?row.membershipId:'enrollment/'+row.enrollmentId),method:'PUT',data:{scheduleId:this.data.form.scheduleId,effectiveLesson:lesson.membershipNo || lesson.lessonNo,reason:this.data.form.reason}});if(this.current())await this.roster()})}})}
 })

@@ -2,10 +2,19 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const source=fs.readFileSync('WeChatMiniApp/pages/admin-dashboard/admin-dashboard.js','utf8')
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 function detail(overrides={}){return {missing:false,record:{teacherId:'17',teacherName:'测试教师',salaryMonth:'2026-11',recordId:'9007199254740997',baseSalary:'1000.00',lessonAmount:'200.00',primaryClassAmount:'200.00',primaryClassHours:'2.0',primaryClassCount:1,commissionAmount:'5.00',classAttendanceCount:5,classAttendanceUnitPrice:'2.35',classAttendanceCommission:'11.75',totalAmount:'1236.75',confirmStatus:'1',...overrides},attendance:{automaticCount:8,count:5,manual:true},otherAdjustment:'20.00',periodAmount:'618.38'}}
-function setup(send){let def;const calls=[],toasts=[],access={selected:()=> 'admin',has:()=>true,can:()=>true};const wx={showToast:o=>toasts.push(o.title),showModal:o=>o.success({confirm:true,content:'1500'})};vm.runInNewContext(source,{Page:p=>def=p,wx,require:id=>id.includes('request')?{request:async o=>{calls.push(o);return send?send(o):{data:detail()}}}:access});const p={...def,data:structuredClone(def.data)};p.setData=o=>Object.assign(p.data,o);p.setData({section:'salaries',beginDate:'2026-11-01',endDate:'2026-11-15',entries:[{teacherId:'17',salaryMonth:'2026-11'}]});return {p,calls,toasts,access,wx}}
-test('salary card opens composition without amount modal and retains record price, period and long IDs',async()=>{
+function setup(send){let def;const calls=[],toasts=[],access={selected:()=> 'admin',has:()=>true,can:()=>true};const wx={showToast:o=>toasts.push(o.title),showModal:o=>o.success({confirm:true,content:'1500'})};vm.runInNewContext(source,{Page:p=>def=p,wx,require:id=>id.includes('request')?{request:async o=>{calls.push(o);return send?send(o):{data:detail()}}}:id.includes('salary-components')?require('../utils/salary-components'):access});const p={...def,data:structuredClone(def.data)};p.setData=o=>Object.assign(p.data,o);p.setData({section:'salaries',beginDate:'2026-11-01',endDate:'2026-11-15',entries:[{teacherId:'17',salaryMonth:'2026-11'}]});return {p,calls,toasts,access,wx}}
+
+test('employee wages classify teacher and staff wages and retain the teacher month screen',async()=>{
+ const {p,calls,wx,access}=setup(o=>({data:[]}));const navigate=[];wx.navigateTo=o=>navigate.push(o.url);
+ await p.openSection({currentTarget:{dataset:{section:'employee-salaries'}}});assert.equal(p.data.section,'employee-salaries');assert.equal(calls.length,0);
+ await p.openSection({currentTarget:{dataset:{section:'staff-salaries'}}});assert.equal(navigate[0],'/pages/admin-staff/admin-staff?mode=salary');
+ await p.openSection({currentTarget:{dataset:{section:'salaries'}}});assert.equal(p.data.section,'salaries');assert.ok(calls.some(c=>c.url.endsWith('/salaries')));
+ p.goBack();assert.equal(p.data.section,'employee-salaries');p.goBack();assert.equal(p.data.section,'home');
+ access.can=()=>false;p.openSection({currentTarget:{dataset:{section:'employee-salaries'}}});assert.equal(p.data.section,'home');
+});
+test('salary card opens a full calendar month and retains saved composition and long IDs',async()=>{
  const {p,calls,wx}=setup();wx.showModal=()=>assert.fail('amount prompt must not open');await p.editEntry({currentTarget:{dataset:{index:0}}});
- assert.equal(calls[0].url,'/miniapp/admin/finance-period/salary-detail/17?salaryMonth=2026-11&beginDate=2026-11-01&endDate=2026-11-15')
+ assert.equal(calls[0].url,'/miniapp/admin/finance-period/salary-detail/17?salaryMonth=2026-11&beginDate=2026-11-01&endDate=2026-11-30')
  assert.equal(p.data.salaryOpen,true);assert.equal(p.data.salaryDetail.breakdown[0].amount,'200.00');assert.equal(p.data.salaryDetail.baseAmount,'1000.00');assert.equal(p.data.salaryDetail.otherAmount,'20.00');assert.equal(p.data.salaryDetail.periodAmount,'618.38');assert.equal(p.data.salaryDetail.attendanceUnitPrice,'2.35');assert.equal(p.data.salaryAttendanceInput,'5')
 })
 test('count and automatic reset update this teacher/month with a snapshot and refresh financial totals',async()=>{
@@ -35,3 +44,31 @@ test('a switched login discards pending salary replies and cannot submit old tea
  const wait=deferred(),{p,wx,calls}=setup(()=>wait.promise);let token='first';wx.getStorageSync=()=>token;
  const loading=p.openSalary(p.data.entries[0]);token='second';wait.resolve({data:detail()});await loading;assert.equal(p.data.salaryDetail,null);await p.saveSalaryAttendance();assert.equal(calls.filter(c=>c.method==='PUT').length,0)
 })
+
+test('salary month selector requests whole leap-year months without changing the finance date range',async()=>{
+ const {p,calls}=setup(()=>({data:[]}));await p.loadEntries('salaries');
+ assert.equal(calls[0].data.endDate,'2026-11-30');assert.equal(p.data.salaryMonth,'2026-11');
+ await p.salaryMonthChange({detail:{value:'2028-02'}});
+ assert.equal(calls.at(-1).data.beginDate,'2028-02-01');assert.equal(calls.at(-1).data.endDate,'2028-02-29');
+ assert.equal(p.data.beginDate,'2026-11-01');assert.equal(p.data.endDate,'2026-11-15');
+ p.goBack();assert.equal(p.data.section,'employee-salaries');
+});
+
+test('all three salary components open their own details and return to composition before closing',async()=>{
+ const full={...detail(),lessonDetails:{weeks:[],automaticAttendanceCount:0,automaticAttendanceCommission:'0.00',classLessonAmount:'0.00',oneToOneLessonAmount:'0.00'}};
+ const {p}=setup(()=>({data:full}));await p.openSalary(p.data.entries[0]);
+ for(const type of ['attendance','classes','singles']){
+  p.openSalaryComponent({currentTarget:{dataset:{component:type}}});
+  assert.equal(p.data.salaryComponent,type);assert.equal(p.data.salaryComponentDetail.error,'');
+  assert.equal(p.data.salaryScrollTarget,'salary-component-start');assert.deepEqual(Array.from(p.data.salaryComponentDetail.groups),[]);
+  p.goBack();assert.equal(p.data.salaryComponent,'');assert.equal(p.data.salaryOpen,true);
+ }
+ p.goBack();assert.equal(p.data.salaryOpen,false);assert.equal(p.data.salaryComponentDetail,null);
+});
+
+test('component links cannot use an expired login or salary list permission',async()=>{
+ const {p,access,wx}=setup();await p.openSalary(p.data.entries[0]);
+ access.can=permission=>permission!=='system:salaryRecord:list';p.openSalaryComponent({currentTarget:{dataset:{component:'classes'}}});
+ assert.equal(p.data.salaryComponent,'');access.can=()=>true;wx.getStorageSync=()=> 'new-login';
+ p.openSalaryComponent({currentTarget:{dataset:{component:'attendance'}}});assert.equal(p.data.salaryComponent,'');
+});

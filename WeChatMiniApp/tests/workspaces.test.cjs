@@ -35,6 +35,21 @@ function harness(name, roles = ['parent'], permissions = ['*:*:*'], custom) {
 }
 const click = role => ({ currentTarget: { dataset: { role } } })
 
+test('personnel entry groups teachers and education staff and checks salary permissions', async () => {
+  const home = harness('index', ['admin'])
+  home.p.onLoad(); await home.p.applyLoginRole()
+  assert.ok(home.p.data.quickActions.some(a => a.title === '人员管理' && a.route === '/pages/admin-personnel/admin-personnel'))
+  assert.equal(home.p.data.quickActions.some(a => a.title === '教师管理'), false); home.p.onUnload()
+  const menu = harness('admin-personnel', ['admin']); await menu.p.onShow()
+  assert.deepEqual(Array.from(menu.p.data.entries, e => e.title), ['教师管理', '综合岗管理'])
+  menu.p.open({ currentTarget: { dataset: { route: '/pages/admin-staff/admin-staff' } } })
+  assert.equal(menu.navigations[0], '/pages/admin-staff/admin-staff')
+  for (const role of ['parent', 'teacher', 'education']) {
+    const denied = harness('admin-personnel', [role]); await denied.p.onShow()
+    assert.ok(denied.p.data.error); assert.equal(denied.p.data.entries.length, 0)
+  }
+})
+
 test('administrator and education finance menu opens collection and course refunds separately', async () => {
   for (const role of ['admin', 'education', 'business_admin']) {
     const home = harness('index', [role])
@@ -398,9 +413,9 @@ test('every logged-in workspace hides native home without exposing guest browsin
   assert.ok(!markup.includes('browseCourses')); assert.ok(!markup.includes('>浏览课程</button>'))
 })
 
-test('administrator homepage moves the badge from accounts to pending collection confirmations', async () => {
+test('finance homepage badges count the current workspace and clear completed tasks', async () => {
   let count=4
-  const h=harness('index',['admin','education'],['*:*:*'],o=>o.url==='/system/tuition/pending-count'?{data:count}:undefined)
+  const h=harness('index',['admin','education'],['*:*:*'],o=>o.url==='/miniapp/finance/pending-count'?{data:{tuition:count,refund:0,total:count}}:undefined)
   h.p.onLoad();h.p._visible=true;await h.p.applyLoginRole();await Promise.resolve()
   assert.equal(h.p.data.quickActions.some(a=>a.key==='personalAccount'),false)
   assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'4')
@@ -410,17 +425,41 @@ test('administrator homepage moves the badge from accounts to pending collection
   count=120;await h.p.loadFinancePending()
   assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'99+')
   await h.p.switchRole(click('education'))
-  assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,undefined)
+  assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'99+')
   h.p.onUnload()
 })
 test('collection confirmation badge ignores a response after leaving the administrator workspace', async () => {
   const finishes=[];let delayed=false
-  const h=harness('index',['admin','education'],['*:*:*'],o=>o.url==='/system/tuition/pending-count'?(delayed?new Promise(resolve=>{finishes.push(resolve)}):{data:1}):undefined)
+  const h=harness('index',['admin','education'],['*:*:*'],o=>o.url==='/miniapp/finance/pending-count'?(delayed&&o.data.role==='admin'?new Promise(resolve=>{finishes.push(resolve)}):{data:{tuition:1,refund:0,total:1}}):undefined)
   h.p.onLoad();h.p._visible=true;await h.p.applyLoginRole();await Promise.resolve()
   delayed=true;const pending=h.p.loadFinancePending()
-  await h.p.switchRole(click('education'));finishes.forEach(finish=>finish({data:8}));await pending
-  assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,undefined)
+  await h.p.switchRole(click('education'));finishes.forEach(finish=>finish({data:{tuition:8,refund:0,total:8}}));await pending
+  assert.equal(h.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'1')
   h.p.onUnload()
+})
+
+test('finance total and both submenu badges use the same role-specific counts and refresh after work completes',async()=>{
+  for(const role of ['education','admin','business_admin']) {
+    let counts={tuition:3,refund:2,total:5}
+    const custom=o=>o.url==='/miniapp/finance/pending-count'?{data:counts}:undefined
+    const home=harness('index',[role],['*:*:*'],custom);home.p.onLoad();home.p._visible=true;await home.p.applyLoginRole();await Promise.resolve()
+    assert.equal(home.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'5')
+    const menu=harness('admin-finance',[role],['*:*:*'],custom);await menu.p.onShow()
+    assert.deepEqual(Array.from(menu.p.data.entries,item=>item.badgeText),['3','2'])
+    assert.equal(menu.calls.find(o=>o.url==='/miniapp/finance/pending-count').data.role,role==='education'?'education':'admin')
+    counts={tuition:0,refund:0,total:0};await menu.p.loadPending();await home.p.loadFinancePending()
+    assert.deepEqual(Array.from(menu.p.data.entries,item=>item.badgeText),['','']);assert.equal(home.p.data.quickActions.find(a=>a.key==='tuitionFinance').badgeText,'')
+    menu.p.onUnload();home.p.onUnload()
+  }
+})
+test('finance submenu ignores late counts after leaving and provides retry on failures without blocking entry',async()=>{
+  let finish,delay=false,fail=false
+  const h=harness('admin-finance',['education'],['*:*:*'],o=>{
+    if(o.url==='/miniapp/finance/pending-count')return fail?Promise.reject(new Error('offline')):delay?new Promise(resolve=>finish=resolve):{data:{tuition:120,refund:1,total:121}}
+  });await h.p.onShow();assert.equal(h.p.data.entries[0].badgeText,'99+')
+  fail=true;await h.p.loadPending();assert.ok(h.p.data.pendingError);assert.equal(h.p.data.entries.length,2)
+  fail=false;delay=true;const pending=h.p.loadPending();h.p.onHide();finish({data:{tuition:8,refund:0,total:8}});await pending
+  assert.equal(h.p.data.entries[0].badgeText,'');h.p.onUnload()
 })
 
 for (const assigned of [['admin', 'business_admin', 'education'], ['business_admin', 'education']]) {

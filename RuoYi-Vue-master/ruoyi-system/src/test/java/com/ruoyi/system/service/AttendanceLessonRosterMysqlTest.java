@@ -108,7 +108,10 @@ public class AttendanceLessonRosterMysqlTest {
 
         assertEquals(financeBefore,db.rows("SELECT * FROM edu_enrollment ORDER BY enrollment_id"));
         var adjustment=new LinkedHashMap<String,Object>();adjustment.put("schedule_id",course);adjustment.put("original_date",date.toString());adjustment.put("adjusted_date",date.plusDays(10).toString());adjustment.put("reason","调课身份测试");db.insert("edu_schedule_adjustment",adjustment);
-        var moved=tx(()->service.lessons(course));assertEquals(first,id(moved.get(0),"lessonId"));assertEquals(date.plusDays(10).toString(),moved.get(0).get("classDate"));
+        var moved=tx(()->service.lessons(course));var last=moved.get(moved.size()-1);
+        assertEquals(first,id(last,"lessonId"));assertEquals(date.plusDays(10).toString(),last.get("classDate"));
+        assertEquals(moved.size(),id(last,"displayLessonNo"));assertEquals(1,id(moved.get(0),"displayLessonNo"));
+        assertEquals(snapshot,tx(()->service.roster(course,third)));
         principal(teacher,"teacher");
         assertTrue((Boolean)tx(()->service.teacherLesson(course,first)).get("upcoming"));
         assertThrows(ServiceException.class,()->tx(()->{
@@ -121,7 +124,13 @@ public class AttendanceLessonRosterMysqlTest {
         }),"实际开课前不能提交");
         principal(1,"admin");
         db.jdbc().update("UPDATE edu_course_schedule SET teacher_id=?,start_date=? WHERE schedule_id=?",otherTeacher,date.plusDays(1).toString(),course);
-        var locked=tx(()->service.lessons(course)).stream().filter(r->id(r,"lessonId")==third).findFirst().orElseThrow();assertEquals(String.valueOf(teacher),locked.get("teacherId"));assertEquals(3,((Number)locked.get("lessonNo")).intValue());assertEquals(snapshot,tx(()->service.roster(course,third)));
+        var locked=tx(()->service.lessons(course)).stream().filter(r->id(r,"lessonId")==third).findFirst().orElseThrow();assertEquals(String.valueOf(teacher),locked.get("teacherId"));assertEquals(3,((Number)locked.get("lessonNo")).intValue());
+        assertEquals(2,id(locked,"displayLessonNo"));
+        assertEquals(storedSnapshot,db.one("SELECT roster_snapshot FROM edu_attendance_lesson WHERE lesson_id=?",third).get("rosterSnapshot"));
+        var projected=tx(()->service.roster(course,third));
+        assertEquals(2,id(projected.get(1),"displayStartLesson"));
+        projected.forEach(row->row.remove("displayStartLesson"));snapshot.forEach(row->row.remove("displayStartLesson"));
+        assertEquals(snapshot,projected);
         principal(teacher,"teacher");var returned=submitBody(date.plusDays(2).toString());tx(()->{service.validateSubmission(returned);return null;});assertEquals(2,tx(()->service.teacherRoster(course,date.plusDays(2).toString())).size());
         assertEquals(String.valueOf(teacher),tx(()->service.teacherLesson(course,third)).get("teacherId"));
         var ownHistoricalCourses=(List<Map<String,Object>>)tx(()->service.todos("teacher",true)).get("courses");
@@ -138,8 +147,9 @@ public class AttendanceLessonRosterMysqlTest {
         var canonical=new MiniAppSignSubmitBody();canonical.setScheduleId(course);canonical.setClassDate(date.plusDays(4).toString());
         var linked=new MiniAppSignSubmitBody.Detail();linked.setEnrollmentId(sibling);linked.setStudentName("伪造姓名");linked.setSourceType("3");
         var temp=new MiniAppSignSubmitBody.Detail();temp.setStudentId(offline);temp.setStudentName("伪造姓名");temp.setSourceType("2");canonical.setDetails(List.of(linked,temp));
-        assertThrows(ServiceException.class,()->tx(()->{service.validateSubmission(canonical);return null;}));
-        assertTrue(tx(()->service.teacherRoster(course,date.plusDays(4).toString())).stream().noneMatch(row->"3".equals(row.get("studentId"))));
+        temp.setSignStatus("1");
+        tx(()->{service.validateSubmission(canonical);return null;});
+        assertTrue(tx(()->service.teacherRoster(course,date.plusDays(4).toString())).stream().anyMatch(row->"3".equals(row.get("studentId"))));
         db.jdbc().update("UPDATE edu_attendance_membership SET payment_status='HISTORICAL' WHERE membership_id=?",unpaid);
         tx(()->{service.validateSubmission(canonical);return null;});assertEquals("同名孩子",linked.getStudentName());assertEquals("线下学生",temp.getStudentName());assertEquals("1",temp.getSourceType());
         var dup=new MiniAppSignSubmitBody.Detail();dup.setStudentId(linked.getStudentId());canonical.setDetails(List.of(linked,temp,dup));assertThrows(ServiceException.class,()->tx(()->{service.validateSubmission(canonical);return null;}));
@@ -200,8 +210,7 @@ public class AttendanceLessonRosterMysqlTest {
         long studentId = tx(() -> service.addOfflineStudent(offlineDraft)).get("studentId");
         assertThrows(ServiceException.class, () -> tx(() -> service.addOfflineStudent(offlineDraft)));
         assertTrue(tx(() -> service.roster(3, offlineFirst)).stream().noneMatch(row -> id(row,"studentId")==studentId));
-        assertTrue(tx(() -> service.roster(3, offlineThird)).stream().noneMatch(row -> id(row,"studentId")==studentId));
-        db.jdbc().update("UPDATE edu_attendance_membership SET payment_status='HISTORICAL' WHERE student_id=?",studentId);
+        assertEquals("UNKNOWN", db.one("SELECT payment_status FROM edu_attendance_membership WHERE student_id=?",studentId).get("paymentStatus"));
         assertTrue(tx(() -> service.roster(3, offlineThird)).stream().anyMatch(row -> id(row,"studentId")==studentId));
         assertNull(db.one("SELECT parent_id FROM edu_student WHERE student_id=?",studentId).get("parentId"));
         db.jdbc().execute("ALTER TABLE edu_course_schedule ADD COLUMN teacher_name VARCHAR(64)");
@@ -211,6 +220,16 @@ public class AttendanceLessonRosterMysqlTest {
         LessonCreditMysqlTest.inject(signs, "rosterService", service);
         String firstDate = offlineLessons.get(0).get("classDate").toString();
         String thirdDate = offlineLessons.get(2).get("classDate").toString();
+        principal(teacher,"teacher");
+        var offlineBody = new MiniAppSignSubmitBody();
+        offlineBody.setScheduleId(3L);offlineBody.setClassDate(thirdDate);
+        var offlineRow = new MiniAppSignSubmitBody.Detail();offlineRow.setStudentId(studentId);offlineRow.setSignStatus("1");
+        offlineBody.setDetails(List.of(offlineRow));
+        tx(() -> {service.validateSubmission(offlineBody);return null;});
+        assertEquals("仅姓名学生",offlineRow.getStudentName());
+        assertNull(offlineRow.getEnrollmentId());
+        assertEquals("1",offlineRow.getSourceType());
+        principal(20,"education");
         var beforeEntry = tx(() -> signs.attendanceOverview(3L, firstDate, firstDate));
         assertEquals(List.of(), beforeEntry.get("rows"));
         var overview = tx(() -> signs.attendanceOverview(3L, thirdDate, thirdDate));

@@ -4,6 +4,8 @@ const path = require('node:path')
 const fs = require('node:fs')
 const root = path.resolve(__dirname, '..')
 let definition, calls, storage
+let timerPages=[]
+test.afterEach(()=>{for(const p of timerPages)p.onUnload();timerPages=[]})
 const app = { globalData: { baseUrl: 'http://127.0.0.1:8080' } }
 global.getApp = () => app
 global.Page = value => { definition = value }
@@ -18,6 +20,7 @@ function page(name) {
   assert.ok(fs.existsSync(file), `${name} is implemented`)
   delete require.cache[require.resolve(file)]; require(file)
   const p = { ...definition, data: structuredClone(definition.data), setData(values) { for (const [key, value] of Object.entries(values)) { const parts = key.split('.'); let obj = this.data; while (parts.length > 1) obj = obj[parts.shift()]; obj[parts[0]] = value } } }
+  if(['index','admin-finance'].includes(name))timerPages.push(p)
   return p
 }
 const bill = { enrollmentId: '9007199254740995', billingStatus: 'OPEN', financeMode: 'MOCK', mockAllowed: true, originalAmount: '1000.00', discountAmount: '100.00', payableAmount: '900.00', receivedAmount: '0.00', refundedAmount: '0.00', netAmount: '0.00', dueAmount: '900.00', refundableAmount: '0.00', financialVersion: 2, payments: [], refunds: [], receipts: [], coupons: [] }

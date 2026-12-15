@@ -32,7 +32,8 @@ public class MiniAppAdminEnrollmentController extends BaseController
     public AjaxResult studentProfiles() {
         return success(db.rows("SELECT st.student_id,st.parent_id,st.student_name,st.student_phone,u.phonenumber parent_phone,"
                 +StudentArchiveService.deletableSql("st","u")+" can_delete,"
-                +"(SELECT GROUP_CONCAT(a.account_id ORDER BY a.account_id) FROM edu_student_lesson_account a WHERE a.student_id=st.student_id AND a.parent_id=st.parent_id) account_ids FROM edu_student st LEFT JOIN sys_user u ON u.user_id=st.parent_id WHERE st.del_flag='0' AND (st.parent_id IS NOT NULL OR EXISTS(SELECT 1 FROM edu_enrollment e WHERE e.student_id=st.student_id AND e.del_flag='0' AND NOT(e.billing_status='CLOSED' AND COALESCE(e.billing_close_reason,'') IN ('删除未缴费订单','核价后72小时未支付，系统自动取消'))) OR EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.student_id=st.student_id) OR EXISTS(SELECT 1 FROM edu_class_sign_in r WHERE r.student_id=st.student_id AND r.del_flag='0')) ORDER BY st.student_id"));
+                +"(SELECT GROUP_CONCAT(a.account_id ORDER BY a.account_id) FROM edu_student_lesson_account a WHERE a.student_id=st.student_id AND a.parent_id=st.parent_id) account_ids FROM edu_student st LEFT JOIN sys_user u ON u.user_id=st.parent_id WHERE "
+                +StudentArchiveService.visibleProfileSql()+" ORDER BY st.student_id"));
     }
 
     @DeleteMapping("/student-profiles/{studentId}")

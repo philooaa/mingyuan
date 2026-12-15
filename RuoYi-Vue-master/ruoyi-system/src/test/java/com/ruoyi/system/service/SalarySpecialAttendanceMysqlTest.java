@@ -40,7 +40,7 @@ class SalarySpecialAttendanceMysqlTest {
                 jdbc.execute("CREATE TABLE sys_user_role(user_id BIGINT,role_id BIGINT)");
                 jdbc.execute("CREATE TABLE edu_teacher_profile(user_id BIGINT,teacher_subject VARCHAR(30))");
                 jdbc.execute("CREATE TABLE edu_course_schedule(schedule_id BIGINT PRIMARY KEY,teacher_id BIGINT,class_mode CHAR(1),class_type VARCHAR(30),grade_name VARCHAR(30),start_time TIME,end_time TIME,del_flag CHAR(1),status CHAR(1) DEFAULT '0',course_class_name VARCHAR(100),term_name VARCHAR(20),period_name VARCHAR(20),start_date DATE,end_date DATE,class_pattern VARCHAR(32),custom_dates TEXT)");
-                jdbc.execute("CREATE TABLE edu_attendance_lesson(schedule_id BIGINT,class_date DATE,teacher_id BIGINT,start_time TIME,end_time TIME,locked TINYINT,original_date DATE,cancelled TINYINT DEFAULT 0)");
+                jdbc.execute("CREATE TABLE edu_attendance_lesson(lesson_id BIGINT,lesson_no INT,schedule_id BIGINT,class_date DATE,teacher_id BIGINT,start_time TIME,end_time TIME,locked TINYINT,original_date DATE,cancelled TINYINT DEFAULT 0)");
                 jdbc.execute("CREATE TABLE edu_schedule_adjustment(schedule_id BIGINT,term_name VARCHAR(20),period_name VARCHAR(20),original_date DATE,adjusted_date DATE)");
                 jdbc.execute("CREATE TABLE edu_attendance_makeup_session(schedule_id BIGINT PRIMARY KEY)");
                 jdbc.execute("CREATE TABLE edu_class_sign_in(sign_in_id BIGINT PRIMARY KEY,schedule_id BIGINT,class_date DATE,student_name VARCHAR(30),sign_status CHAR(1),review_status CHAR(1),del_flag CHAR(1))");
