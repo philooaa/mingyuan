@@ -3,7 +3,7 @@ const s = require('../../utils/sign-review')
 const attendanceFilters = require('../../utils/attendance-filters')
 const overview = require('../../utils/attendance-overview')
 Page({
-  data: { ...attendanceFilters.state(), attendanceFilters: {}, mode:'overview',courseKeyword:'',courses:[],courseOptions:[{label:'请选择课程',scheduleId:''}],courseIndex:-1,courseId:'',overviewLoading:false,overviewError:'',overviewReady:false,dates:[],students:[],shownStudents:[],studentKeyword:'',courseStats:{},coursePendingStats:{},plannedExpectedCount:0,dateColumns:[],summaryPendingStats:{},occurrenceCount:0,from:'',to:'',summaryOpen:false,summaryLoading:false,summaryError:'',summaryScope:'course',summaryStudent:null,summaryStats:{},summaryRows:[],summaryTotal:0,summaryPage:1, loading: false, list: [], showEmpty: false, error: '', filterDate: '', filterIndex: 0, filters: ['待确认', '已确认', '全部课次'], pendingCount: 0, confirmedCount: 0 },
+  data: { ...attendanceFilters.state(), attendanceFilters: {}, quarters:attendanceFilters.quarters, quarter:'当季', mode:'overview',courseKeyword:'',courses:[],courseOptions:[{label:'请选择课程',scheduleId:''}],courseIndex:-1,courseId:'',overviewLoading:false,overviewError:'',overviewReady:false,dates:[],students:[],shownStudents:[],studentKeyword:'',courseStats:{},coursePendingStats:{},plannedExpectedCount:0,dateColumns:[],summaryPendingStats:{},occurrenceCount:0,from:'',to:'',summaryOpen:false,summaryLoading:false,summaryError:'',summaryScope:'course',summaryStudent:null,summaryStats:{},summaryRows:[],summaryTotal:0,summaryPage:1, loading: false, list: [], showEmpty: false, error: '', filterDate: '', filterIndex: 0, filters: ['待确认', '已确认', '全部课次'], pendingCount: 0, confirmedCount: 0 },
   onShow() { this._active = true; this._visit = (this._visit || 0) + 1; this._token = wx.getStorageSync('token'); this._visible=true; if(this._owner!==this._token){this._owner=this._token;this._rows=[];this.setData({courseId:'',courses:[],students:[],shownStudents:[],dates:[],overviewReady:false,summaryOpen:false,summaryStudent:null,summaryRows:[],list:[]})} const list=this.loadList(); if(this.data.mode==='overview')this.loadCourses(); return list },
   onHide() { this._active=false; this._visit++; this._visible=false; this._version=(this._version||0)+1;this._overviewVersion=(this._overviewVersion||0)+1;this._courseVersion=(this._courseVersion||0)+1;this._summaryVersion=(this._summaryVersion||0)+1;this.setData({summaryOpen:false,summaryLoading:false}) },
   onUnload() { this.onHide(); this._unloaded=true },
@@ -23,13 +23,25 @@ Page({
     }catch(e){if(this.currentOwner(token)&&version===this._courseVersion)this.setData({overviewLoading:false,courses:[],courseIndex:-1,courseId:'',overviewError:e.message||'课程加载失败，请重试'})}
   },
   async applyCourseFilters(){
-      const courses=(this._courses||[]).filter(row=>attendanceFilters.matches(row,this.data.attendanceFilters))
+      const rows = this._courses || []
+      const terms = attendanceFilters.currentTerms()
+      const courses = rows.filter(row => attendanceFilters.matches(row, this.data.attendanceFilters) &&
+        attendanceFilters.matchesQuarter(row, [], this.data.quarter, terms))
       this._overviewVersion=(this._overviewVersion||0)+1
       this.closeSummary()
-      this.setData({...attendanceFilters.state(this._courses||[],this.data.attendanceFilters),courses,courseOptions:[{label:'请选择课程',scheduleId:''},...courses],courseIndex:-1,courseId:'',overviewLoading:false,overviewError:'',overviewReady:false,studentKeyword:'',students:[],shownStudents:[],dates:[],dateColumns:[],courseStats:{},coursePendingStats:{},plannedExpectedCount:0,occurrenceCount:0})
+      this.setData({...attendanceFilters.state(rows,this.data.attendanceFilters),currentQuarterLabel:terms.map(term => term.name).join(' / '),courses,courseOptions:[{label:'请选择课程',scheduleId:''},...courses],courseIndex:-1,courseId:'',overviewLoading:false,overviewError:'',overviewReady:false,studentKeyword:'',students:[],shownStudents:[],dates:[],dateColumns:[],courseStats:{},coursePendingStats:{},plannedExpectedCount:0,occurrenceCount:0})
   },
-  onAttendanceFilter(e){this.setData({attendanceFilters:attendanceFilters.change(this.data,e)});return this.data.mode==='overview'?this.applyCourseFilters():this.applyFilter()},
-  resetAttendanceFilters(){this.setData({attendanceFilters:{},courseKeyword:'',filterDate:'',from:'',to:''});return this.data.mode==='overview'?this.loadCourses():this.loadList()},
+  onQuarterFilter(e) {
+    const quarter = e.currentTarget.dataset.quarter
+    if (!attendanceFilters.quarters.includes(quarter) || quarter === this.data.quarter) return
+    this.setData({ quarter })
+    return this.data.mode === 'overview' ? this.applyCourseFilters() : this.applyFilter()
+  },
+  onAttendanceFilter(e) {
+    this.setData({ attendanceFilters: attendanceFilters.change(this.data, e) })
+    return this.data.mode === 'overview' ? this.applyCourseFilters() : this.applyFilter()
+  },
+  resetAttendanceFilters(){this.setData({attendanceFilters:{},quarter:'当季',courseKeyword:'',filterDate:'',from:'',to:''});return this.data.mode==='overview'?this.loadCourses():this.loadList()},
   chooseOverviewCourse(e){return this.pickCourse({detail:{value:Number(e.currentTarget.dataset.index)+1}})},
   pickCourse(e){const index=Number(e.detail.value)-1,course=this.data.courses[index];if(!course)return this.applyCourseFilters();this.setData({courseIndex:index,courseId:String(course.scheduleId),studentKeyword:''});return this.loadOverview()},
   changeRange(e){const field=e.currentTarget.dataset.field;if(!['from','to'].includes(field))return;this.setData({[field]:e.detail.value});return this.loadCourses()},
@@ -65,8 +77,11 @@ Page({
   resetFilter() { this.setData({ filterDate: '' }); return this.loadList() },
   changeFilter(e) { this.setData({ filterIndex: Number(e.currentTarget.dataset.index) }); this.applyFilter() },
   applyFilter() {
-    const rows=this._rows||[], all=rows.filter(row=>attendanceFilters.matches(row,{...this.data.attendanceFilters,filterDate:this.data.filterDate})), list = all.filter(r => this.data.filterIndex === 2 || (this.data.filterIndex === 1 ? r.reviewStatus === '1' : r.reviewStatus !== '1'))
-    this.setData({ ...(this.data.mode==='review'?attendanceFilters.state(rows,this.data.attendanceFilters):{}), list, showEmpty: !list.length, pendingCount: all.filter(r => r.reviewStatus !== '1').length, confirmedCount: all.filter(r => r.reviewStatus === '1').length })
+    const rows = this._rows || [], terms = attendanceFilters.currentTerms()
+    const all = rows.filter(row => attendanceFilters.matches(row, { ...this.data.attendanceFilters, filterDate: this.data.filterDate }) &&
+      attendanceFilters.matchesQuarter(row, row.dateText ? [row.dateText] : [], this.data.quarter, terms))
+    const list = all.filter(r => this.data.filterIndex === 2 || (this.data.filterIndex === 1 ? r.reviewStatus === '1' : r.reviewStatus !== '1'))
+    this.setData({ ...(this.data.mode==='review'?{...attendanceFilters.state(rows,this.data.attendanceFilters),currentQuarterLabel:terms.map(term => term.name).join(' / ')}:{}), list, showEmpty: !list.length, pendingCount: all.filter(r => r.reviewStatus !== '1').length, confirmedCount: all.filter(r => r.reviewStatus === '1').length })
   },
   async loadList() {
     const visit = this._visit, sequence = this._sequence = (this._sequence || 0) + 1

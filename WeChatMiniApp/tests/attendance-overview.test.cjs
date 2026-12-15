@@ -1,12 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 const root=path.join(__dirname,'..'),plain=x=>JSON.parse(JSON.stringify(x)),visual=require('../utils/attendance-overview')
+const filters = require('../utils/attendance-filters')
+const fixedFilters = { ...filters, currentTerms: () => filters.currentTerms(new Date('2030-10-20T00:00:00Z')) }
 const course={scheduleId:'10',courseClassName:'化学班',teacherName:'刘老师全名',courseYear:2030,termName:'秋季',periodName:'周六',timeSlot:'08:00–10:00'}
 const child={studentKey:'S:1',studentName:'同名学生',parentPhone:'12345678901',linked:true,stats:{attended:1,leave:0},cells:[{text:'到课',status:'1',review:'0',recorded:true},{text:'—',status:'empty',recorded:false}]}
 const grid={course,dates:['2030-10-12','2030-10-19'],rows:[child,{...child,studentKey:'S:2',cells:[{text:'请假',status:'3',review:'1',recorded:true},child.cells[1]]}],stats:{attended:1,leave:1},occurrenceCount:2}
 function harness(request,role='admin'){
  const storage={token:'admin-session',roles:[role]},routes=[];const wx={getStorageSync:k=>storage[k],navigateTo:o=>routes.push(o.url),stopPullDownRefresh(){},showToast(){}}
  const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/sign-review.js'),'utf8'),{module,wx,Set,require:id=>id==='./access'?{staff:()=>['admin','education'].some(r=>storage.roles.includes(r))}:{request}})
- let definition;vm.runInNewContext(fs.readFileSync(path.join(root,'pages/sign-review/sign-review.js'),'utf8'),{Page:p=>definition=p,require:id=>id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):id.endsWith('/attendance-overview')?visual:id.endsWith('/sign-review')?module.exports:{request},wx,console})
+ let definition;vm.runInNewContext(fs.readFileSync(path.join(root,'pages/sign-review/sign-review.js'),'utf8'),{Page:p=>definition=p,require:id=>id.endsWith('/attendance-filters')?fixedFilters:id.endsWith('/attendance-overview')?visual:id.endsWith('/sign-review')?module.exports:{request},wx,console})
  const p={...definition,data:structuredClone(definition.data),_visible:true};p.setData=o=>Object.assign(p.data,o);return {p,storage,routes}
 }
 test('student attendance opens overview by default and full teacher names remain in course options',async()=>{
@@ -57,7 +59,7 @@ test('student summary preserves formal and pending person-occurrences independen
  const {p}=harness(()=>Promise.resolve({data:{stats:{expectedCount:2,attended:1},pendingStats:{expectedCount:1,attended:1,trial:1},total:0,rows:[]}}));p.data.summaryOpen=true;p.data.summaryStudent=child;p.data.courseId='10';await p.loadSummary();assert.equal(p.data.summaryStats.attended,1);assert.equal(p.data.summaryPendingStats.trial,1);p.closeSummary();assert.equal(Object.keys(p.data.summaryPendingStats).length,0)
 })
 
-test('overview category buttons filter course choices and reset restores all courses',async()=>{
+test('overview category buttons filter course choices and reset restores current courses',async()=>{
  const courses=[{...course,subjectName:'数学',gradeName:'一年级'},{...course,scheduleId:'20',subjectName:'语文',gradeName:'二年级',teacherName:'王老师'}]
  const {p}=harness(o=>Promise.resolve({data:o.url.endsWith('/courses')?courses:grid}));await p.loadCourses()
  await p.onAttendanceFilter({currentTarget:{dataset:{field:'subjectName'}},detail:{value:p.data.filterOptions.subjectName.indexOf('语文')}})
@@ -96,4 +98,34 @@ test('partial category filters list matching courses without requiring every fie
  assert.equal(p.data.courses.length,2)
  await p.chooseOverviewCourse({currentTarget:{dataset:{index:1}}})
  assert.equal(p.data.courseId,'20');assert.equal(p.data.overviewReady,true)
+})
+
+test('admin and education can switch between current and historical terms in overview and review', async () => {
+ const older = { ...course, scheduleId: '20', courseYear: 2029 }
+ const future = { ...course, scheduleId: '30', termName: '寒假', courseYear: 2031 }
+ const privateLesson = { ...course, scheduleId: '40', termName: '一对一2030-10-27' }
+ const courses = [course, older, future, privateLesson]
+ for (const role of ['admin', 'education']) {
+   const {p} = harness(async () => ({data:courses}), role)
+   const pick = quarter => p.onQuarterFilter({currentTarget:{dataset:{quarter}}})
+   await p.loadCourses()
+   assert.equal(p.data.currentQuarterLabel, '秋季')
+   assert.deepEqual(plain(p.data.quarters), ['当季','全部','春季','暑假','秋季','寒假'])
+   assert.deepEqual(plain(p.data.courses.map(row => row.scheduleId)), ['10','40'])
+   await pick('秋季')
+   assert.deepEqual(plain(p.data.courses.map(row => row.scheduleId)), ['10','20','40'])
+   await pick('全部')
+   assert.equal(p.data.courses.length, 4)
+   await pick('寒假')
+   assert.deepEqual(plain(p.data.courses.map(row => row.scheduleId)), ['30'])
+   await p.resetAttendanceFilters()
+   assert.deepEqual(plain(p.data.courses.map(row => row.scheduleId)), ['10','40'])
+   p.data.mode = 'review'
+   p._rows = [p.decorate({...course,classDate:'2030-10-12',reviewStatus:'0'}),
+     p.decorate({...older,classDate:'2029-10-13',reviewStatus:'0'})]
+   p.applyFilter()
+   assert.deepEqual(plain(p.data.list.map(row => row.scheduleId)), ['10'])
+   await pick('全部')
+   assert.equal(p.data.pendingCount, 2)
+ }
 })

@@ -254,7 +254,7 @@
 .is-selected .review-status-count { background: rgba(255, 255, 255, .22); color: #fff; }
 .review-status-pressed { opacity: .8; }
 
-.course-filter-hint { margin: 16rpx 0 14rpx; color: #8290a5; font-size: 23rpx; line-height: 1.6; }
+.overview-filters .staff-attendance-filter { margin:0 0 20rpx; padding:0; }
 .course-search .overview-query { flex: 0 0 120rpx; width: 120rpx; min-width: 120rpx; max-width: 120rpx; height: 80rpx; margin: 0; padding: 0; background: #2b5ac7; color: #fff; border-radius: 12rpx; font-size: 27rpx; font-weight: 600; line-height: 80rpx; }
 .overview-query::after { border: none; }
 .course-search .overview-query[disabled] { background: #dce5f5; color: #7086ab; }

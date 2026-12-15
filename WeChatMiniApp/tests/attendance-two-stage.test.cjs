@@ -58,9 +58,9 @@ test('roster editor selects same-name children by stable ID and removes from a f
 })
 test('todos load current workspace and navigate the exact occurrence',async()=>{
  let page,role='education';const navigations=[],calls=[];const wx={getStorageSync:()=> 'token',navigateTo:o=>navigations.push(o.url)}
- const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),{module,require:()=>({request:async o=>{calls.push(o);return {data:{count:1,courses:[{scheduleId:'99',courseName:'班级',periodName:'周日',timeSlot:'08:00–10:00'}],items:[{scheduleId:'99',lessonId:'12',lessonNo:14,classDate:'2026-11-06',overdue:true},{scheduleId:'99',lessonId:'10',lessonNo:2,classDate:'2026-11-08',stage:'PENDING_FIRST',overdue:true}]}}}})})
- vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>page=p,require:id=>id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):id.endsWith('/access')?{selected:()=>role}:module.exports,wx})
- const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};await p.onShow();assert.equal(calls[0].data.role,'education');p.open({currentTarget:{dataset:{index:0}}});assert.match(navigations[0],/sign-review-detail.*scheduleId=99&classDate=2026-11-06/);role='teacher';p.open({currentTarget:{dataset:{index:0}}});assert.equal(navigations.length,1);await p.onShow();assert.equal(p.data.items.length,0);p.queryCourses();assert.equal(p.data.matchedCourses.length,1);p.chooseCourse({currentTarget:{dataset:{index:0}}});
+ const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),{module,require:()=>({request:async o=>{calls.push(o);return {data:{count:1,courses:[{scheduleId:'99',courseName:'班级',year:2026,termName:'秋季',periodName:'周日',timeSlot:'08:00–10:00'}],items:[{scheduleId:'99',lessonId:'12',lessonNo:14,classDate:'2026-11-06',overdue:true},{scheduleId:'99',lessonId:'10',lessonNo:2,classDate:'2026-11-08',stage:'PENDING_FIRST',overdue:true}]}}}})})
+ vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>page=p,require:id=>id.endsWith('/attendance-filters')?{...require('../utils/attendance-filters'), currentTerms:()=>[{ name:'秋季', start:'2026-09-01', end:'2027-01-31' }]}:id.endsWith('/access')?{selected:()=>role}:module.exports,wx})
+ const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};await p.onShow();assert.equal(calls[0].data.role,'education');p.open({currentTarget:{dataset:{index:0}}});assert.match(navigations[0],/sign-review-detail.*scheduleId=99&classDate=2026-11-06/);role='teacher';p.open({currentTarget:{dataset:{index:0}}});assert.equal(navigations.length,1);await p.onShow();assert.equal(p.data.items.length,0);assert.equal(p.data.matchedCourses.length,1);p.chooseCourse({currentTarget:{dataset:{index:0}}});
  assert.equal(p.data.activeCourse.periodName,'周日');assert.equal(p.data.courseTime,'08:00–10:00');assert.equal(p.data.courseTitle,'班级')
  assert.deepEqual(Array.from(p.data.items, item => [item.lessonNo, item.shortClassDate, item.attendanceLabel]), [[2,'11-08','已签到'],[14,'11-06','待签到']])
  p.open({currentTarget:{dataset:{index:1}}})
@@ -187,7 +187,7 @@ test('staff removes a temporary trial from the selected lecture rather than usin
 test('teacher opens the booked one-to-one date and sees why other slots cannot be signed', async () => {
   let definition
   const routes = []
-  const course = { scheduleId: '70', classMode: '2', courseName: '一对一', year: 2026, timeSlot: '08:00–10:00' }
+  const course = { scheduleId: '70', classMode: '2', courseName: '一对一', year: 2026, termName: '秋季', timeSlot: '08:00–10:00' }
   const request = async () => ({ data: {
     courses: [{ ...course, scheduleId: '71', classMode: '1', courseName: '班课' }, course, { ...course, scheduleId: '72', year: 2027 }],
     items: [{ ...course, classDate: '2026-11-06', stage: 'UNSUBMITTED' },
@@ -200,7 +200,7 @@ test('teacher opens the booked one-to-one date and sees why other slots cannot b
   const workflow = module.exports
   vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'), {
     Page: value => { definition = value },
-    require: id => id.endsWith('/attendance-filters') ? require('../utils/attendance-filters')
+    require: id => id.endsWith('/attendance-filters') ? { ...require('../utils/attendance-filters'), currentTerms: () => [{ name: '秋季', start: '2026-09-01', end: '2027-01-31' }] }
       : id.endsWith('/access') ? { selected: () => 'teacher' } : workflow,
     wx: { getStorageSync: () => 'token', navigateTo: ({ url }) => routes.push(url) }
   })
@@ -208,20 +208,17 @@ test('teacher opens the booked one-to-one date and sees why other slots cannot b
   await page.onShow()
   const pick = (field, index) => page.onAttendanceFilter({ currentTarget: { dataset: { field } }, detail: { value: index } })
   assert.deepEqual(Array.from(page.data.filterOptions.classMode), ['全部课程','班课','一对一'])
-  page.queryCourses()
-  assert.equal(page.data.matchedCourses.length, 3)
+  assert.deepEqual(Array.from(page.data.matchedCourses, row => row.scheduleId), ['71','70'])
   pick('classMode', 1)
-  page.queryCourses()
   assert.deepEqual(Array.from(page.data.matchedCourses, row => row.scheduleId), ['71'])
   pick('classMode', 2)
   pick('year', 1)
-  page.queryCourses()
   assert.deepEqual(Array.from(page.data.matchedCourses, row => row.scheduleId), ['70'])
   page.resetAttendanceFilters()
-  page.queryCourses()
+  assert.equal(page.data.matchedCourses.length, 2)
+  page.onQuarterFilter({ currentTarget: { dataset: { quarter: '全部' } } })
   assert.equal(page.data.matchedCourses.length, 3)
   pick('classMode', 2)
-  page.queryCourses()
   page.chooseCourse({ currentTarget: { dataset: { index: 0 } } })
   assert.deepEqual(Array.from(page.data.items, item => item.attendanceLabel), ['待签到','待确认报名','待登记学员'])
   for (const index of [1,2,0]) page.open({ currentTarget: { dataset: { index } } })
