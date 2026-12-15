@@ -7,6 +7,8 @@ function setup(roles=['education'],send,confirm=true) {
     if(send){const result=send(options);if(result!==undefined)return result}
     if(options.url==='/getInfo')return {roles:storage.roles}
     if(options.url.endsWith('/options'))return {data:{classrooms:{'万达':[]},teachers:[{userId:7,realName:'老师甲'}],grades:[{label:'初一',value:'初一'}],classTypes:[{label:'卓越班',value:'卓越班'}]}}
+    if(options.url==='/system/schedule-rules')return {data:[{ruleId:1,ruleName:'暂无排课',status:'0',dateCount:0}]}
+    if(options.url==='/system/schedule-rules/1')return {data:{ruleId:1,ruleName:'暂无排课',status:'0',dates:[],version:1}}
     if(options.url.endsWith('/list'))return {rows:[],total:0}
     return {data:1}
   }
@@ -24,7 +26,7 @@ test('only education or administrator accounts can load the planning page',async
   const {p,requests}=setup(['teacher']);await p.load();assert.equal(requests.length,0);assert.equal(p.data.ready,false)
 })
 test('publishing uses the selected campus and teacher, without assigning a classroom',async()=>{
-  const {p,requests}=setup();await p.load();p.add()
+  const {p,requests}=setup();await p.load();await p.add();await p.chooseRule({detail:{value:1}})
   Object.assign(p.data.form,{requestedLessonCount:'12',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学'})
   await p.save()
   const body=requests.find(r=>r.method==='POST').data
@@ -32,13 +34,13 @@ test('publishing uses the selected campus and teacher, without assigning a class
   assert.equal(Object.hasOwn(body,'classroomId'),false);assert.equal(p.data.formOpen,false)
 })
 test('new group class requires a valid integer billing count',async()=>{
-  const {p,requests}=setup();await p.load();p.add()
+  const {p,requests}=setup();await p.load();await p.add();await p.chooseRule({detail:{value:1}})
   Object.assign(p.data.form,{campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',gradeName:'初一',subjectName:'数学'})
   for(const count of ['', '0', '-1', '1.5', '3662']) {p.data.form.requestedLessonCount=count;await p.save();assert.equal(requests.filter(r=>r.method==='POST').length,0)}
   p.data.form.requestedLessonCount='10';await p.save();assert.equal(requests.find(r=>r.method==='POST').data.requestedLessonCount,10)
 })
 test('staff select a class type from enabled dictionary options',async()=>{
-  const {p,requests}=setup();await p.load();p.add()
+  const {p,requests}=setup();await p.load();await p.add();await p.chooseRule({detail:{value:1}})
   Object.assign(p.data.form,{requestedLessonCount:'12',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',gradeName:'初一',subjectName:'数学'})
   p.choose({currentTarget:{dataset:{key:'classType'}},detail:{value:0}})
   await p.save()
@@ -68,7 +70,7 @@ test('an outdated recognition response cannot overwrite a newer course name',asy
   assert.equal(p.data.form.gradeName,'');assert.equal(p.data.form.teacherId,'')
 })
 test('new courses require a positive unit price with at most two decimals',async()=>{
-  const {p,requests}=setup();await p.load();p.add()
+  const {p,requests}=setup();await p.load();await p.add();await p.chooseRule({detail:{value:1}})
   Object.assign(p.data.form,{requestedLessonCount:'12',campusName:'万达',teacherId:'7',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',gradeName:'初一',subjectName:'数学'})
   for(const price of ['', '0', '-1', '1.234']) { p.data.form.unitPrice=price; await p.save(); assert.equal(requests.filter(r=>r.method==='POST').length,0) }
   p.data.form.unitPrice='0.5'; await p.save(); assert.equal(requests.filter(r=>r.method==='POST').length,1)
@@ -81,7 +83,7 @@ test('unit price supports presets and manual input',async()=>{
 })
 test('uncertain saves retain the course code instead of generating another new course identity',async()=>{
   const {p,requests}=setup(['admin'],o=>o.method==='POST'?Promise.reject(new Error('timeout')):undefined)
-  await p.load();p.add()
+  await p.load();await p.add();await p.chooseRule({detail:{value:1}})
   Object.assign(p.data.form,{requestedLessonCount:'12',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',gradeName:'初一',subjectName:'数学'})
   await p.save();await p.save()
   const writes=requests.filter(r=>r.method==='POST');assert.equal(writes.length,2);assert.equal(writes[0].data.scheduleCode,writes[1].data.scheduleCode)
@@ -97,7 +99,7 @@ test('changed tokens and revoked roles cannot publish through an old form',async
 
 test('editing and deleting require confirmation; cancelling never sends a mutation',async()=>{
   for(const confirm of [false,true]) {
-    const {p,requests}=setup(['education'],undefined,confirm);await p.load();p.add()
+    const {p,requests}=setup(['education'],undefined,confirm);await p.load();await p.add();await p.chooseRule({detail:{value:1}})
     Object.assign(p.data.form,{scheduleId:10,requestedLessonCount:'12',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'初一数学',termName:'秋季',periodName:'周六',timeSlot:'8:00-10:00',gradeName:'初一',subjectName:'数学'})
     await p.save()
     assert.equal(requests.some(r=>r.method==='PUT'),confirm)
@@ -127,36 +129,20 @@ test('class-only 90 minute slots fill times and are cleared when switching to on
 const weekdays=['周一','周二','周三','周四','周五','周六','周日']
 const periodSetup=()=>setup(['education'],o=>o.url.endsWith('/options')?{data:{periods:['一期','二期','三期',...weekdays].map(value=>({value,label:value}))}}:undefined)
 const choosePattern=(p,value)=>p.choose({currentTarget:{dataset:{key:'classPattern'}},detail:{value}})
-test('period field follows the class pattern and clears incompatible selections',async()=>{
-  const {p}=periodSetup();await p.load();p.add()
-  const field=()=>p.data.fields.find(f=>f.key==='periodName')
-  assert.equal(field().label,'上课星期');assert.deepEqual(Array.from(field().options,r=>r.value),weekdays)
-  p.data.form.periodName='周三';choosePattern(p,2)
-  assert.equal(p.data.form.periodName,'');assert.equal(field().label,'期次')
-  assert.deepEqual(Array.from(field().options,r=>r.value),['一期','二期','三期'])
-  p.data.form.periodName='二期';choosePattern(p,6)
-  assert.equal(p.data.form.periodName,'二期');choosePattern(p,0)
-  assert.equal(p.data.form.periodName,'')
+test('new classes use rules with weekday and vacation periods',async()=>{
+  const {p}=periodSetup();await p.load();await p.add()
+  const field=p.data.fields.find(f=>f.key==='periodName')
+  assert.equal(p.data.form.classPattern,'CUSTOM_DATES')
+  assert.deepEqual(Array.from(field.options,r=>r.value),['一期','二期','三期',...weekdays])
+  choosePattern(p,0);assert.equal(p.data.form.classPattern,'CUSTOM_DATES')
 })
-test('editing a daily course opens with period options without erasing its saved period',async()=>{
-  const {p}=setup(['education'],o=>o.url.endsWith('/options')?{data:{periods:['一期','周一'].map(value=>({value,label:value}))}}:o.url.endsWith('/12')?{data:{scheduleId:12,classMode:'1',classPattern:'DAILY_5_1',periodName:'一期'}}:undefined)
-  await p.load();await p.edit({currentTarget:{dataset:{id:'12'}}})
-  assert.equal(p.data.form.periodName,'一期');assert.equal(p.data.fields.find(f=>f.key==='periodName').label,'期次')
-})
-test('switching to one-to-one derives its weekday from the date instead of keeping a period',async()=>{
-  const {p}=periodSetup();await p.load();p.add();choosePattern(p,1)
-  Object.assign(p.data.form,{periodName:'二期',startDate:'2026-11-11',endDate:'2026-12-30'})
+test('one-to-one derives weekday from the appointment',async()=>{
+  const {p}=periodSetup();await p.load();await p.add()
   p.choose({currentTarget:{dataset:{key:'classMode'}},detail:{value:1}})
+  p.date({currentTarget:{dataset:{key:'startDate'}},detail:{value:'2026-11-11'}})
   assert.equal(p.data.form.classPattern,'WEEKLY');assert.equal(p.data.form.periodName,'周三')
-  assert.equal(p.data.form.endDate,'2026-11-11');assert.equal(p.data.patternIndex,0)
+  assert.equal(p.data.form.endDate,'2026-11-11')
 })
-test('weekly course cannot save an incompatible period',async()=>{
-  const {p,requests}=periodSetup();await p.load();p.add()
-  Object.assign(p.data.form,{periodName:'一期',unitPrice:'100'})
-  await p.save();assert.equal(p.data.formError,'请选择上课星期')
-  assert.ok(!requests.some(r=>r.method==='POST'))
-})
-
 test('staff billing count mismatch requires a reason and final confirmation',async()=>{
   const {p,requests,wx}=setup(['education'],o=>o.url==='/system/coursePrice/lesson-count/12' && !o.method?{data:{systemLessonCount:14,lessonCount:14,lessonCountVersion:'fresh'}}:undefined)
   await p.load();p.add();Object.assign(p.data.form,{scheduleId:12,classMode:'1'})
@@ -200,7 +186,7 @@ const customMode=p=>p.choose({currentTarget:{dataset:{key:'classPattern'}},detai
 const fillCourse=p=>Object.assign(p.data.form,{campusName:'万达',teacherId:'7',unitPrice:'220',courseClassName:'初一数学',termName:'寒假',periodName:'一期',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学'})
 
 test('staff apply enabled web rules with sorted dates, automatic bounds and independent billing',async()=>{
-  const {p,requests}=rulesSetup();await p.load();p.add();fillCourse(p);await customMode(p)
+  const {p,requests}=rulesSetup();await p.load();await p.add();fillCourse(p)
   assert.deepEqual(Array.from(p.data.ruleChoices,r=>r.value),['','7','8'])
   assert.equal(requests.find(r=>r.url==='/system/schedule-rules').data.enabledOnly,true)
   await p.chooseRule({detail:{value:1}})
@@ -219,7 +205,7 @@ test('staff apply enabled web rules with sorted dates, automatic bounds and inde
 
 test('a custom schedule cannot save before rule selection or after a failed application',async()=>{
   const {p,requests}=rulesSetup(o=>o.url==='/system/schedule-rules/7'?Promise.reject(new Error('规则已停用')):undefined)
-  await p.load();p.add();fillCourse(p);await customMode(p);await p.save()
+  await p.load();await p.add();fillCourse(p);await p.save()
   assert.match(p.data.formError,/请选择.*规则/)
   Object.assign(p.data.form,{customDates:['2027-01-01'],applyScheduleRule:true,requestedLessonCount:'1'})
   await p.chooseRule({detail:{value:1}});await p.save()
@@ -239,21 +225,19 @@ test('disabled or deleted templates never replace an existing saved course snaps
   assert.notEqual(body.applyScheduleRule,true)
 })
 
-test('changing an existing custom course to a legacy mode is explicit and keeps visible bounds',async()=>{
-  const {p,requests}=rulesSetup();await p.load();p.add();fillCourse(p);await customMode(p);await p.chooseRule({detail:{value:1}})
-  p.data.form.scheduleId=99
-  p.choose({currentTarget:{dataset:{key:'classPattern'}},detail:{value:p.patternIndexOf('DAILY')}})
-  assert.equal(p.data.form.clearScheduleRule,true);assert.equal(p.data.form.applyScheduleRule,false)
-  assert.equal(p.data.form.startDate,'2027-01-27');assert.equal(p.data.form.endDate,'2027-02-01')
-  assert.equal(p.data.form.customDates.length,0)
-  p.data.form.periodName='一期'
-  await p.save();assert.equal(requests.find(r=>r.method==='PUT').data.clearScheduleRule,true)
+test('an explicitly empty template sends no artificial course date',async()=>{
+  const {p,requests}=setup();await p.load();await p.add();fillCourse(p)
+  await p.chooseRule({detail:{value:1}})
+  assert.equal(p.data.form.scheduleRuleName,'暂无排课')
+  p.data.form.requestedLessonCount='12';await p.save()
+  const body=requests.find(r=>r.method==='POST').data
+  assert.equal(body.startDate,null);assert.equal(body.endDate,null);assert.equal(body.scheduleRuleId,1)
 })
 
 test('replacing or hiding a form prevents delayed rule responses from changing another selection',async()=>{
   let finish
   const {p}=rulesSetup(o=>o.url==='/system/schedule-rules/7'?new Promise(resolve=>{finish=resolve}):undefined)
-  await p.load();p.add();await customMode(p)
+  await p.load();await p.add()
   const older=p.chooseRule({detail:{value:1}})
   await p.chooseRule({detail:{value:2}});finish({data:rule7});await older
   assert.equal(p.data.form.scheduleRuleId,8);assert.equal(p.data.form.startDate,'2027-03-06')
@@ -262,22 +246,22 @@ test('replacing or hiding a form prevents delayed rule responses from changing a
   assert.equal(p.data.form.scheduleRuleId,8);assert.equal(p.data.ruleLoading,false)
   assert.match(p.data.ruleError,/中断/)
   p._visible=true;p.close();p.add()
-  assert.equal(p.data.form.classPattern,'WEEKLY');assert.equal(p.data.form.scheduleRuleId,undefined)
+  assert.equal(p.data.form.classPattern,'CUSTOM_DATES');assert.equal(p.data.form.scheduleRuleId,null)
 })
 
 test('rule reads cannot apply after login changes and one-to-one cannot choose multi-date rules',async()=>{
   let finish
   const {p,storage,requests}=rulesSetup(o=>o.url==='/system/schedule-rules/7'?new Promise(resolve=>{finish=resolve}):undefined)
-  await p.load();p.add();await customMode(p)
+  await p.load();await p.add()
   const pending=p.chooseRule({detail:{value:1}});storage.token='other';finish({data:rule7});await pending
   assert.equal(p.data.form.scheduleRuleId,null)
   storage.token='staff-session';p.add();p.choose({currentTarget:{dataset:{key:'classMode'}},detail:{value:1}})
   await customMode(p);assert.equal(p.data.form.classPattern,'WEEKLY')
-  assert.equal(requests.filter(r=>r.url==='/system/schedule-rules').length,1)
+  assert.equal(requests.filter(r=>r.url==='/system/schedule-rules').length,2)
 })
 
 test('class lesson hours follow time changes, keep manual values, reset and submit separately from lesson count',async()=>{
- const {p,requests}=setup();await p.load();p.add()
+ const {p,requests}=setup();await p.load();await p.add();await p.chooseRule({detail:{value:1}})
  p.data.fields.find(f=>f.key==='timeSlot').options=[{value:'8:30-10:00'},{value:'8:00-10:00'}]
  p.choose({currentTarget:{dataset:{key:'timeSlot'}},detail:{value:0}});assert.equal(p.data.form.lessonHours,1.5);assert.equal(p.data.form.lessonHoursManual,false)
  p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.75'}});p.choose({currentTarget:{dataset:{key:'timeSlot'}},detail:{value:1}});assert.equal(p.data.form.lessonHours,'1.75');assert.equal(p.data.form.lessonHoursManual,true)
@@ -287,7 +271,7 @@ test('class lesson hours follow time changes, keep manual values, reset and subm
 })
 
 test('one-to-one schedule retains per-session hours in the staff editor payload',async()=>{
- const {p,requests}=setup();await p.load();p.add();Object.assign(p.data.form,{classMode:'2',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'一对一',termName:'春季',periodName:'周六',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学',startDate:'2028-01-01',endDate:'2028-01-01'});p.refreshLessonHours();assert.equal(p.data.form.lessonHours,2);p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.5'}});await p.save();const body=requests.find(r=>r.method==='POST').data;assert.equal(body.lessonHours,1.5);assert.equal(body.lessonHoursManual,true);assert.equal(Object.hasOwn(body,'requestedLessonCount'),false)
+ const {p,requests}=setup();await p.load();p.add();Object.assign(p.data.form,{classMode:'2',classPattern:'WEEKLY',campusName:'万达',teacherId:'7',unitPrice:'100',courseClassName:'一对一',termName:'春季',periodName:'周六',timeSlot:'8:00-10:00',startTime:'08:00:00',endTime:'10:00:00',gradeName:'初一',subjectName:'数学',startDate:'2028-01-01',endDate:'2028-01-01'});p.refreshLessonHours();assert.equal(p.data.form.lessonHours,2);p.input({currentTarget:{dataset:{key:'lessonHours'}},detail:{value:'1.5'}});await p.save();const body=requests.find(r=>r.method==='POST').data;assert.equal(body.lessonHours,1.5);assert.equal(body.lessonHoursManual,true);assert.equal(Object.hasOwn(body,'requestedLessonCount'),false)
 })
 
 test('authorized staff can open classroom management even if schedule options fail',async()=>{

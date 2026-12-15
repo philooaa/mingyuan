@@ -1,0 +1,26 @@
+<view class="page">
+  <view class="salary-print-header"><view class="heading">{{payroll ? '综合岗工资' : '综合岗管理'}}</view><button wx:if="{{payroll}}" class="salary-print-button" size="mini" bindtap="openSalaryPrint">打印</button></view>
+  <picker wx:if="{{payroll}}" mode="date" fields="month" value="{{month}}" bindchange="monthChange" disabled="{{saving}}"><view class="month">工资月份：{{month}}　▾</view></picker>
+  <view class="note">{{payroll ? '每月工资＝底薪＋当月提成金额' : '管理教务人员，设置每月基本工资'}}</view>
+  <input class="search" placeholder="搜索姓名或手机号" value="{{keyword}}" bindinput="onKeyword"/>
+  <view wx:if="{{loading}}" class="state">加载中…</view>
+  <view wx:elif="{{error}}" class="state error" bindtap="onShow">{{error}} · 点击重试</view>
+  <view wx:elif="{{!list.length}}" class="state">暂无{{payroll ? '工资' : '教务人员'}}数据</view>
+  <block wx:else><view wx:for="{{list}}" wx:key="userId" class="person" data-id="{{item.userId}}" bindtap="openEdit">
+    <view class="person-head"><text>{{item.employeeName}}</text><text class="badge">{{payroll ? (item.saved ? '已保存' : '预估') : (item.status === '0' ? '在职' : '已停用')}}</text></view>
+    <block wx:if="{{payroll}}"><view class="amount">{{item.totalText}}<text> 元</text></view><view class="note">底薪 {{item.baseText}} 元 ＋ 提成 {{item.commissionText}} 元</view><view class="action">查看工资组成{{item.editable ? '／填写月提成' : ''}} ›</view></block>
+    <block wx:else><view class="note">{{item.phonenumber || '未留手机号'}}</view><view class="salary">底薪：{{item.baseText}}{{item.baseSalary != null ? ' 元/月' : ''}}</view><view class="action">{{item.editable ? '编辑薪资标准' : '查看人员信息'}} ›</view></block>
+  </view></block>
+</view>
+<view wx:if="{{edit}}" class="mask" bindtap="closeEdit"><view class="sheet" catchtap="noop">
+  <view class="sheet-head"><text>{{edit.employeeName}} · {{payroll ? edit.month : '薪资标准'}}</text><text class="close" bindtap="closeEdit">关闭</text></view>
+  <block wx:if="{{payroll}}">
+    <view class="line"><text>基本工资（底薪）</text><text>{{edit.baseText}} 元</text></view>
+    <view class="line"><text>当月提成（元）</text><input type="digit" value="{{edit.input}}" bindinput="onInput" disabled="{{saving || !edit.editable}}"/></view>
+    <view class="line total"><text>本月工资合计</text><text>{{edit.total}} 元</text></view>
+    <view class="note">提成为金额，不按百分比计算。{{edit.saved ? '底薪按该月已保存记录保留。' : '首次保存时记录当前底薪；尚未保存的金额为预估。'}}</view>
+  </block>
+  <block wx:else><view class="line"><text>手机号</text><text>{{edit.phonenumber || '未留手机号'}}</text></view><view class="line"><text>基本工资（元/月）</text><input type="digit" value="{{edit.input}}" bindinput="onInput" placeholder="请输入底薪" disabled="{{saving || !edit.editable}}"/></view><view class="note">底薪修改用于尚未保存的月工资，已保存月份不变。提成请到教学数据看板 → 员工工资 → 综合岗工资按月填写。</view></block>
+  <view wx:if="{{edit.error}}" class="error">{{edit.error}}</view>
+  <button wx:if="{{edit.editable}}" type="primary" loading="{{saving}}" disabled="{{saving}}" bindtap="save">{{payroll ? '保存提成并更新工资' : '保存薪资标准'}}</button>
+</view></view>

@@ -23,7 +23,7 @@ public class EduScheduleRuleController extends BaseController {
     @PreAuthorize("@ss.hasAnyRoles('admin,business_admin,education') or @ss.hasPermi('system:schedule:add') or @ss.hasPermi('system:courseschedule:add')")
     @GetMapping
     public AjaxResult list(@RequestParam(defaultValue = "false") boolean enabledOnly) {
-        return success(db.rows("SELECT r.rule_id,r.rule_name,r.status,r.version,r.remark,r.update_time,DATE_FORMAT(MIN(d.class_date),'%Y-%m-%d') first_date,DATE_FORMAT(MAX(d.class_date),'%Y-%m-%d') last_date,COUNT(d.class_date) date_count FROM edu_schedule_rule r LEFT JOIN edu_schedule_rule_date d ON d.rule_id=r.rule_id WHERE r.del_flag='0'" + (enabledOnly ? " AND r.status='0'" : "") + " GROUP BY r.rule_id,r.rule_name,r.status,r.version,r.remark,r.update_time ORDER BY r.rule_id DESC"));
+        return success(db.rows("SELECT r.rule_id,r.rule_name,r.status,r.version,r.remark,r.update_time,DATE_FORMAT(MIN(d.class_date),'%Y-%m-%d') first_date,DATE_FORMAT(MAX(d.class_date),'%Y-%m-%d') last_date,COUNT(d.class_date) date_count,(SELECT COUNT(*) FROM edu_course_schedule s WHERE s.schedule_rule_id=r.rule_id AND s.del_flag='0' AND s.class_pattern='CUSTOM_DATES' AND COALESCE(s.class_mode,'1')='1') course_count FROM edu_schedule_rule r LEFT JOIN edu_schedule_rule_date d ON d.rule_id=r.rule_id WHERE r.del_flag='0'" + (enabledOnly ? " AND r.status='0'" : "") + " GROUP BY r.rule_id,r.rule_name,r.status,r.version,r.remark,r.update_time ORDER BY r.rule_id DESC"));
     }
 
     @PreAuthorize("@ss.hasAnyRoles('admin,business_admin,education') or @ss.hasPermi('system:schedule:add') or @ss.hasPermi('system:courseschedule:add')")
@@ -34,6 +34,17 @@ public class EduScheduleRuleController extends BaseController {
         Map<String, Object> result = new LinkedHashMap<>(rows.get(0));
         result.put("dates", db.rows("SELECT DATE_FORMAT(class_date,'%Y-%m-%d') class_date FROM edu_schedule_rule_date WHERE rule_id=? ORDER BY class_date", id).stream().map(row -> row.get("classDate")).toList());
         return success(result);
+    }
+
+    @GetMapping("/{id}/courses")
+    public AjaxResult courses(@PathVariable long id) {
+        return success(db.rows("""
+            SELECT s.schedule_id,s.course_class_name,s.teacher_name,s.course_year,s.term_name,s.period_name,
+                   s.time_slot,s.campus_name,s.schedule_rule_version,s.status
+            FROM edu_course_schedule s WHERE s.schedule_rule_id=? AND s.del_flag='0'
+              AND s.class_pattern='CUSTOM_DATES' AND COALESCE(s.class_mode,'1')='1'
+            ORDER BY s.course_year DESC,s.term_name,s.period_name,s.course_class_name,s.schedule_id
+            """,id));
     }
 
     @com.ruoyi.common.annotation.Log(title="排课规则",businessType=com.ruoyi.common.enums.BusinessType.INSERT)
@@ -72,6 +83,10 @@ public class EduScheduleRuleController extends BaseController {
         String status = Objects.toString(body.get("status"), "0");
         String remark = Objects.toString(body.get("remark"), "").trim();
         if (name.isEmpty() || name.length() > 100 || !List.of("0", "1").contains(status) || remark.length() > 500) throw new ServiceException("规则名称或状态无效");
+        if (com.ruoyi.system.service.ScheduleRuleCatalog.EMPTY.equals(name)) {
+            if (!(body.get("dates") instanceof List<?> empty) || !empty.isEmpty()) throw new ServiceException("暂无排课规则必须留空");
+            return new Values(name,status,remark,new TreeSet<>());
+        }
         if (!(body.get("dates") instanceof List<?> input) || input.isEmpty() || input.size() > 3661) throw new ServiceException("请选择1至3661个上课日期");
         SortedSet<LocalDate> dates = new TreeSet<>();
         try { for (Object value : input) dates.add(LocalDate.parse(String.valueOf(value))); }

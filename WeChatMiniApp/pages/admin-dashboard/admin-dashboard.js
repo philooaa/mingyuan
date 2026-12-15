@@ -1,8 +1,15 @@
 const { request } = require('../../utils/request')
 const access = require('../../utils/access')
+const { buildSalaryComponent } = require('../../utils/salary-components')
+function monthRange(month) {
+ if(!/^\d{4}-\d{2}$/.test(String(month)))throw new Error('请选择有效工资月份');
+ const [year,number]=month.split('-').map(Number);
+ if(year<2000||year>2100||number<1||number>12)throw new Error('请选择有效工资月份');
+ return {beginDate:month+'-01',endDate:month+'-'+new Date(year,number,0).getDate()};
+}
 Page({
- data: { statsCourses:[],statsCoursesTotal:0,statsCoursesHasMore:false,statsCourse:null, statsStudentOpen:false,statsStudent:null,statsStudentRows:[],statsStudentLoading:false,statsStudentError:'',statsStudentHasMore:false,statsStudentTotal:0, statsFilter:{courseYear:'',termName:'',stage:'',subjectName:'',lessonNo:'',teacherId:''}, statsFields:[], statsOptions:{}, statsOptionsLoading:false, statsLoading:false, statsError:'', statsReport:null, statsRows:[], statsDetailsLoading:false, statsDetailsError:'', statsHasMore:false, statsDetailsTotal:0, statsMetric:'registered', salaryOpen:false, salaryDetail:null, salaryLoading:false, salaryError:'', salarySaving:false, salaryNeedsRefresh:false, salaryAttendanceInput:'', salaryAttendanceTotal:'0.00', salaryCanAdjust:false, salaryCanEditTotal:false, section:'home', date:'', loading:false, error:'', weekStart:'', weekEnd:'', lessons:[], refunds:[], teacherRows:[], teachers:[], total:0, refundTotal:'0.00', terms:['全部季度'], courses:['全部课程'], times:['全部时段'], termIndex:0, courseIndex:0, timeIndex:0 },
- onShow() { if(access.selected()!=='admin' || !access.has('admin') || !access.can('system:enrollment:list') || !access.can('system:tuition:list')) { this.invalidateStatistics();this.invalidateSalary();wx.showToast({title:'无权查看数据看板',icon:'none'}); return } if(!this.data.date){const now=new Date();this.setData({date:[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')})} this._statsVisible=true;if(['statistics','course-students'].includes(this.data.section))this.initStatistics();this.load(); if(access.can('system:finance:list')){if(!this.data.beginDate){const today=this.data.date;this.setData({beginDate:today.slice(0,7)+'-01',endDate:today})}this.loadFinance()} },
+ data: { statsCourses:[],statsCoursesTotal:0,statsCoursesHasMore:false,statsCourse:null, statsStudentOpen:false,statsStudent:null,statsStudentRows:[],statsStudentLoading:false,statsStudentError:'',statsStudentHasMore:false,statsStudentTotal:0, statsFilter:{courseYear:'',termName:'',stage:'',subjectName:'',lessonNo:'',teacherId:''}, statsFields:[], statsOptions:{}, statsOptionsLoading:false, statsLoading:false, statsError:'', statsReport:null, statsRows:[], statsDetailsLoading:false, statsDetailsError:'', statsHasMore:false, statsDetailsTotal:0, statsMetric:'registered', salaryOpen:false, salaryComponent:'', salaryComponentDetail:null, salaryScrollTarget:'', salaryDetail:null, salaryLoading:false, salaryError:'', salarySaving:false, salaryNeedsRefresh:false, salaryAttendanceInput:'', salaryAttendanceTotal:'0.00', salaryCanAdjust:false, salaryCanEditTotal:false, salaryEntryAllowed:false, salaryMonth:'', section:'home', date:'', loading:false, error:'', weekStart:'', weekEnd:'', lessons:[], refunds:[], teacherRows:[], teachers:[], total:0, refundTotal:'0.00', terms:['全部季度'], courses:['全部课程'], times:['全部时段'], termIndex:0, courseIndex:0, timeIndex:0 },
+ onShow() { this.setData({salaryEntryAllowed:this.canViewSalary()});if(access.selected()!=='admin' || !access.has('admin') || !access.can('system:enrollment:list') || !access.can('system:tuition:list')) { this.invalidateStatistics();this.invalidateSalary();wx.showToast({title:'无权查看数据看板',icon:'none'}); return } if(!this.data.date){const now=new Date();this.setData({date:[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')})} this._statsVisible=true;if(['statistics','course-students'].includes(this.data.section))this.initStatistics();this.load(); if(access.can('system:finance:list')){if(!this.data.beginDate){const today=this.data.date;this.setData({beginDate:today.slice(0,7)+'-01',endDate:today})}this.loadFinance()} },
  async load() {
   const version=this._version=(this._version||0)+1; this.setData({loading:true,error:''})
   try { const res=await request({url:'/miniapp/admin/teaching-dashboard',data:this.data.date?{date:this.data.date}:{}}); if(version!==this._version)return
@@ -13,15 +20,17 @@ Page({
  },
  onHide(){this.invalidateStatistics();this.invalidateSalary()},
  onUnload(){this._version=(this._version||0)+1;this._entriesVersion=(this._entriesVersion||0)+1;this.invalidateStatistics();this.invalidateSalary()},
- openSection(e){const section=e.currentTarget.dataset.section;if(!['statistics','lessons','history','teachers','finance','finance-months','finance-sources','refunds','salaries','expenses'].includes(section))return;this.setData({section});if(section==='statistics'){this._statsVisible=true;return this.initStatistics()}if(section==='history')this.openHistory();if(section==='salaries'||section==='expenses')this.loadEntries(section)},
+ openSalaryPrint(){if(!this.canViewSalary())return;const scope='teachers';wx.navigateTo({url:'/pages/salary-print/salary-print?scope='+scope+'&month='+encodeURIComponent(this.data.salaryMonth||this.data.date.slice(0,7))})},
+ canViewSalary(){return access.selected()==='admin' && access.has('admin') && access.can('system:finance:list') && access.can('system:salaryRecord:list')},
+ openSection(e){const section=e.currentTarget.dataset.section;if(['employee-salaries','staff-salaries','salaries'].includes(section)&&!this.canViewSalary())return;if(section==='staff-salaries'){wx.navigateTo({url:'/pages/admin-staff/admin-staff?mode=salary'});return;}if(!['statistics','lessons','history','teachers','finance','finance-months','finance-sources','refunds','salaries','employee-salaries','expenses'].includes(section))return;this.setData({section});if(section==='statistics'){this._statsVisible=true;return this.initStatistics()}if(section==='history')this.openHistory();if(section==='salaries'||section==='expenses')return this.loadEntries(section)},
  goBack(){
   if(this.data.statsStudentOpen){this.closeStatsStudent();return}
   this._statsDetailsVersion=(this._statsDetailsVersion||0)+1;this.setData({statsDetailsLoading:false});
-  if(this.data.salaryOpen){this.closeSalary();return}this.closeDetail();this.closeHistory();
+  if(this.data.salaryOpen){if(this.data.salaryComponent)this.backSalaryComposition();else this.closeSalary();return}this.closeDetail();this.closeHistory();
   const section=this.data.section;
   if(section==='course-students'){this.setData({section:'statistics',statsCourse:null,statsRows:[]});return}
   if(section==='statistics')this.invalidateStatistics();
-  this.setData({section:section==='history'?'statistics':['finance-months','finance-sources','refunds','salaries','expenses'].includes(section)?'finance':'home'});if(section==='history'&&!this.data.statsReport&&this.statsAllowed())return this.initStatistics();
+  this.setData({section:section==='salaries'?'employee-salaries':section==='history'?'statistics':['finance-months','finance-sources','refunds','expenses'].includes(section)?'finance':'home'});if(section==='history'&&!this.data.statsReport&&this.statsAllowed())return this.initStatistics();
  },
  async showLesson(e){const item=this.data.lessons[Number(e.currentTarget.dataset.index)];if(!item)return;this.setData({detailTitle:item.courseClassName+' · '+item.classDate,detailOpen:true,detailRows:[],detailError:'',detailLoading:true});const v=this._detailVersion=(this._detailVersion||0)+1;try{const r=await request({url:'/miniapp/admin/teaching-dashboard/lesson-details',data:{scheduleId:item.scheduleId,date:item.classDate}});if(v===this._detailVersion)this.setData({detailRows:r.data||[]})}catch(err){if(v===this._detailVersion)this.setData({detailError:err.message||'加载失败'})}finally{if(v===this._detailVersion)this.setData({detailLoading:false})}},
  closeDetail(){this._detailVersion=(this._detailVersion||0)+1;this.setData({detailOpen:false})},
@@ -30,9 +39,15 @@ Page({
  moreHistory(){this.loadHistory((this.data.historyPage||0)+1)}, closeHistory(){this._historyVersion=(this._historyVersion||0)+1;this.setData({historyOpen:false,historyLoading:false})},
  retryHistory(){this.loadHistory(this.data.historyPage||0)},
  async loadFinance(){const v=this._financeVersion=(this._financeVersion||0)+1;this.setData({financeLoading:true,financeError:''});try{const r=await request({url:'/miniapp/admin/finance-period',data:{beginDate:this.data.beginDate,endDate:this.data.endDate}});if(v===this._financeVersion)this.setData({finance:r.data})}catch(e){if(v===this._financeVersion)this.setData({finance:null,financeError:e.message||'财务数据加载失败'})}finally{if(v===this._financeVersion)this.setData({financeLoading:false})}},
- financeDate(e){const key=e.currentTarget.dataset.key,value=e.detail.value,other=key==='beginDate'?this.data.endDate:this.data.beginDate;if(key==='beginDate'&&value>other||key==='endDate'&&value<other){wx.showToast({title:'开始日期不能晚于结束日期',icon:'none'});return}this.invalidateSalary();this.setData({[key]:value});this.loadFinance()},
- async loadEntries(section){const v=this._entriesVersion=(this._entriesVersion||0)+1;this.setData({entries:[],entriesLoading:true,entriesError:''});try{const r=await request({url:'/miniapp/admin/finance-period/'+section,data:{beginDate:this.data.beginDate,endDate:this.data.endDate}});if(v===this._entriesVersion&&this.data.section===section)this.setData({entries:r.data||[]})}catch(e){if(v===this._entriesVersion)this.setData({entriesError:e.message||'加载失败'})}finally{if(v===this._entriesVersion)this.setData({entriesLoading:false})}},
- reloadEntries(){this.loadEntries(this.data.section)},
+ financeDate(e){const key=e.currentTarget.dataset.key,value=e.detail.value,other=key==='beginDate'?this.data.endDate:this.data.beginDate;if(key==='beginDate'&&value>other||key==='endDate'&&value<other){wx.showToast({title:'开始日期不能晚于结束日期',icon:'none'});return}this.invalidateSalary();this.setData({[key]:value});if(this.data.section==='salaries')this.loadEntries('salaries');this.loadFinance()},
+ async loadEntries(section){const v=this._entriesVersion=(this._entriesVersion||0)+1;this.setData({entries:[],entriesLoading:true,entriesError:''});try{const range=section==='salaries'?this.salaryRange():{beginDate:this.data.beginDate,endDate:this.data.endDate};if(section==='salaries')this.setData({salaryMonth:range.beginDate.slice(0,7)});const r=await request({url:'/miniapp/admin/finance-period/'+section,data:range});if(v===this._entriesVersion&&this.data.section===section)this.setData({entries:r.data||[]})}catch(e){if(v===this._entriesVersion)this.setData({entriesError:e.message||'加载失败'})}finally{if(v===this._entriesVersion)this.setData({entriesLoading:false})}},
+ salaryRange(){return monthRange(this.data.salaryMonth || (this.data.beginDate || this.data.date || new Date().toISOString()).slice(0,7))},
+ salaryMonthChange(e){
+  if(this._salaryWritePending||this.data.entrySaving||this.data.salarySaving||!this.canViewSalary())return;
+  try{monthRange(e.detail.value)}catch(error){wx.showToast({title:error.message,icon:'none'});return}
+  this.invalidateSalary();this.setData({salaryMonth:e.detail.value});return this.loadEntries('salaries');
+ },
+ reloadEntries(){return this.loadEntries(this.data.section)},
  async addExpense(){
   if(this.data.entrySaving)return;const section='expenses',still=()=>this.data.section===section;
   this.setData({entrySaving:true});
@@ -66,14 +81,14 @@ Page({
  },
  salarySession(){return typeof wx.getStorageSync==='function'?(wx.getStorageSync('token')||''):''},
  salaryCurrent(version){return this._salarySession===this.salarySession()&&version===this._salaryVersion&&this.data.salaryOpen&&this.data.section==='salaries'&&access.selected()==='admin'&&access.has('admin')&&access.can('system:finance:list')},
- invalidateSalary(){this._salaryVersion=(this._salaryVersion||0)+1;this.setData({salaryOpen:false,salaryDetail:null,salaryLoading:false,salaryError:''})},
+ invalidateSalary(){this._salaryVersion=(this._salaryVersion||0)+1;this.setData({salaryOpen:false,salaryComponent:'',salaryComponentDetail:null,salaryScrollTarget:'',salaryDetail:null,salaryLoading:false,salaryError:''})},
  closeSalary(){if(this._salaryWritePending||this.data.entrySaving)return;this.invalidateSalary()},
  noop(){},
  async openSalary(item){
   if(this._salaryWritePending||access.selected()!=='admin'||!access.has('admin')||!access.can('system:finance:list')||!access.can('system:salaryRecord:list'))return;
   this._salarySession=this.salarySession();
-  this._salaryTarget={teacherId:item.teacherId,salaryMonth:item.salaryMonth,beginDate:this.data.beginDate,endDate:this.data.endDate};
-  this.setData({salaryOpen:true,salaryDetail:null,salaryError:'',salaryAttendanceInput:'',salaryNeedsRefresh:false});
+  this._salaryTarget={teacherId:item.teacherId,salaryMonth:item.salaryMonth,...monthRange(item.salaryMonth)};
+  this.setData({salaryOpen:true,salaryComponent:'',salaryComponentDetail:null,salaryScrollTarget:'salary-composition-start',salaryDetail:null,salaryError:'',salaryAttendanceInput:'',salaryNeedsRefresh:false});
   return this.reloadSalary();
  },
  salaryUrl(path){const t=this._salaryTarget;return '/miniapp/admin/finance-period/'+path+'/'+encodeURIComponent(t.teacherId)+'?salaryMonth='+encodeURIComponent(t.salaryMonth)+'&beginDate='+t.beginDate+'&endDate='+t.endDate},
@@ -89,8 +104,17 @@ Page({
   const r=detail.record,money=v=>Number(v||0).toFixed(2),types=[['primaryClass','小学班课'],['jhClass','初高中班课'],['specialClass','特价课'],['primary1on1','小学一对一'],['junior1on1','初中一对一'],['senior1on1','高中一对一']];
   const breakdown=types.map(([key,label])=>({key,label,count:r[key+'Count']||0,hours:r[key+'Hours']||0,amount:money(r[key+'Amount'])}));
   const canEdit=access.can('system:salaryRecord:edit')&&(!detail.missing||access.can('system:salaryRecord:add'));
-  const value={...detail,breakdown,baseAmount:money(r.baseSalary),lessonAmount:money(r.lessonAmount),fixedCommission:money(r.commissionAmount),otherAmount:money(detail.otherAdjustment),hasOther:Number(detail.otherAdjustment||0)!==0,totalAmount:money(r.totalAmount),attendanceUnitPrice:money(r.classAttendanceUnitPrice),attendanceCommission:money(r.classAttendanceCommission),periodAmount:money(detail.periodAmount)};
-  this.setData({salaryDetail:value,salaryAttendanceInput:String(r.classAttendanceCount||0),salaryAttendanceTotal:value.attendanceCommission,salaryCanAdjust:canEdit&&!!detail.attendance&&!detail.attendanceError,salaryCanEditTotal:canEdit,salaryNeedsRefresh:false});
+  const value={...detail,breakdown,classLessonAmount:money(breakdown.slice(0,3).reduce((sum,item)=>sum+Number(item.amount),0)),oneToOneLessonAmount:money(breakdown.slice(3).reduce((sum,item)=>sum+Number(item.amount),0)),hasFixedCommission:Number(r.commissionAmount||0)!==0,baseAmount:money(r.baseSalary),lessonAmount:money(r.lessonAmount),fixedCommission:money(r.commissionAmount),otherAmount:money(detail.otherAdjustment),hasOther:Number(detail.otherAdjustment||0)!==0,totalAmount:money(r.totalAmount),attendanceUnitPrice:money(r.classAttendanceUnitPrice),attendanceCommission:money(r.classAttendanceCommission),periodAmount:money(detail.periodAmount)};
+  this.setData({salaryDetail:value,salaryComponentDetail:this.data.salaryComponent?buildSalaryComponent(value,this.data.salaryComponent):null,salaryAttendanceInput:String(r.classAttendanceCount||0),salaryAttendanceTotal:value.attendanceCommission,salaryCanAdjust:canEdit&&!!detail.attendance&&!detail.attendanceError,salaryCanEditTotal:canEdit,salaryNeedsRefresh:false});
+ },
+ openSalaryComponent(e){
+  const type=e.currentTarget.dataset.component;
+  if(!['attendance','classes','singles'].includes(type)||this._salaryWritePending||this.data.salaryLoading||!this.salaryCurrent(this._salaryVersion)||!access.can('system:salaryRecord:list')||!this.data.salaryDetail)return;
+  this.setData({salaryComponent:type,salaryComponentDetail:buildSalaryComponent(this.data.salaryDetail,type),salaryScrollTarget:'salary-component-start'});
+ },
+ backSalaryComposition(){
+  if(this._salaryWritePending||this.data.entrySaving)return;
+  this.setData({salaryComponent:'',salaryComponentDetail:null,salaryScrollTarget:'salary-composition-start'});
  },
  salaryAttendanceInput(e){this.setData({salaryAttendanceInput:e.detail.value});this.previewSalaryCommission()},
  previewSalaryCommission(){

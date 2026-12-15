@@ -10,7 +10,9 @@
     <view>{{error}}</view>
     <button class="retry" bindtap="onShow">重试</button>
   </view>
+  <view class="pending-error" wx:if="{{pendingError}}" bindtap="loadPending">{{pendingError}} · 点击重试</view>
   <button class="entry" hover-class="entry-active" wx:for="{{entries}}" wx:key="route" data-route="{{item.route}}" bindtap="open">
+    <view class="number-badge" wx:if="{{item.badgeText}}">{{item.badgeText}}</view>
     <view class="icon {{item.tone}}">{{item.icon}}</view>
     <view class="content">
       <view class="title">{{item.title}}</view>

@@ -108,7 +108,10 @@ public class AttendanceLessonRosterMysqlTest {
 
         assertEquals(financeBefore,db.rows("SELECT * FROM edu_enrollment ORDER BY enrollment_id"));
         var adjustment=new LinkedHashMap<String,Object>();adjustment.put("schedule_id",course);adjustment.put("original_date",date.toString());adjustment.put("adjusted_date",date.plusDays(10).toString());adjustment.put("reason","调课身份测试");db.insert("edu_schedule_adjustment",adjustment);
-        var moved=tx(()->service.lessons(course));assertEquals(first,id(moved.get(0),"lessonId"));assertEquals(date.plusDays(10).toString(),moved.get(0).get("classDate"));
+        var moved=tx(()->service.lessons(course));var last=moved.get(moved.size()-1);
+        assertEquals(first,id(last,"lessonId"));assertEquals(date.plusDays(10).toString(),last.get("classDate"));
+        assertEquals(moved.size(),id(last,"displayLessonNo"));assertEquals(1,id(moved.get(0),"displayLessonNo"));
+        assertEquals(snapshot,tx(()->service.roster(course,third)));
         principal(teacher,"teacher");
         assertTrue((Boolean)tx(()->service.teacherLesson(course,first)).get("upcoming"));
         assertThrows(ServiceException.class,()->tx(()->{
@@ -121,7 +124,13 @@ public class AttendanceLessonRosterMysqlTest {
         }),"实际开课前不能提交");
         principal(1,"admin");
         db.jdbc().update("UPDATE edu_course_schedule SET teacher_id=?,start_date=? WHERE schedule_id=?",otherTeacher,date.plusDays(1).toString(),course);
-        var locked=tx(()->service.lessons(course)).stream().filter(r->id(r,"lessonId")==third).findFirst().orElseThrow();assertEquals(String.valueOf(teacher),locked.get("teacherId"));assertEquals(3,((Number)locked.get("lessonNo")).intValue());assertEquals(snapshot,tx(()->service.roster(course,third)));
+        var locked=tx(()->service.lessons(course)).stream().filter(r->id(r,"lessonId")==third).findFirst().orElseThrow();assertEquals(String.valueOf(teacher),locked.get("teacherId"));assertEquals(3,((Number)locked.get("lessonNo")).intValue());
+        assertEquals(2,id(locked,"displayLessonNo"));
+        assertEquals(storedSnapshot,db.one("SELECT roster_snapshot FROM edu_attendance_lesson WHERE lesson_id=?",third).get("rosterSnapshot"));
+        var projected=tx(()->service.roster(course,third));
+        assertEquals(2,id(projected.get(1),"displayStartLesson"));
+        projected.forEach(row->row.remove("displayStartLesson"));snapshot.forEach(row->row.remove("displayStartLesson"));
+        assertEquals(snapshot,projected);
         principal(teacher,"teacher");var returned=submitBody(date.plusDays(2).toString());tx(()->{service.validateSubmission(returned);return null;});assertEquals(2,tx(()->service.teacherRoster(course,date.plusDays(2).toString())).size());
         assertEquals(String.valueOf(teacher),tx(()->service.teacherLesson(course,third)).get("teacherId"));
         var ownHistoricalCourses=(List<Map<String,Object>>)tx(()->service.todos("teacher",true)).get("courses");

@@ -15,6 +15,8 @@ import com.ruoyi.system.mapper.EduCourseScheduleMapper;
 import com.ruoyi.system.mapper.MiniAppParentMapper;
 import com.ruoyi.system.service.IEduCourseScheduleService;
 import com.ruoyi.system.service.ScheduleCalendar;
+import com.ruoyi.system.service.ScheduleRuleCatalog;
+import com.ruoyi.system.service.ScheduleLessonChange;
 import com.ruoyi.system.shop.ShopRepository;
 
 /** 若依与小程序共用排课 CRUD；归属、人数与历史约束由后端维护。 */
@@ -51,6 +53,9 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
     @Override public EduCourseSchedule selectEduCourseScheduleByScheduleId(Long id) {
         EduCourseSchedule schedule = eduCourseScheduleMapper.selectEduCourseScheduleByScheduleId(id);
         own(schedule);
+        if (ScheduleCalendar.CUSTOM_DATES.equals(schedule.getClassPattern()))
+            schedule.setEffectiveDates(ScheduleCalendar.dates(schedule,parentMapper.selectScheduleAdjustments(id))
+                    .stream().map(LocalDate::toString).toList());
         return schedule;
     }
     @Override public List<EduCourseSchedule> selectEduCourseScheduleList(EduCourseSchedule query) {
@@ -93,14 +98,20 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         if (blank(schedule.getStatus())) schedule.setStatus("0");
         if (blank(schedule.getRecruitStatus())) schedule.setRecruitStatus("0");
         if (Boolean.TRUE.equals(schedule.getApplyScheduleRule())) applyRule(schedule);
-        else require(!ScheduleCalendar.CUSTOM_DATES.equals(schedule.getClassPattern()), "请选择排课规则");
+        else {
+            require(!ScheduleCalendar.CUSTOM_DATES.equals(schedule.getClassPattern()), "请选择排课规则");
+            if (!"2".equals(schedule.getClassMode())) {
+                require(customRulesEnabled, "请先启用自定义排课规则");
+                new ScheduleRuleCatalog(db,SecurityUtils.getUsername()).convert(schedule);
+            }
+        }
         schedule.setDelFlag("0");
         schedule.setEnrolledCount(0L);
         lockResources(List.of(schedule));
         com.ruoyi.system.service.CourseLessonHours.normalize(schedule);
         validate(schedule);
         if ("2".equals(schedule.getClassMode())) { availability.validateSingle(schedule); schedule.setLessonLocation(""); availability.check(schedule); }
-        checkConflicts(schedule);
+        checkConflicts(schedule,Set.of());
         schedule.setCreateBy(SecurityUtils.getUsername());
         schedule.setCreateTime(DateUtils.getNowDate());
         int changed=eduCourseScheduleMapper.insertEduCourseSchedule(schedule);
@@ -188,26 +199,42 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         if(input.getLessonHours()!=null && input.getLessonHoursManual()==null)input.setLessonHoursManual(true);
         EduCourseSchedule effective = merge(current, input);
         if (Boolean.TRUE.equals(input.getApplyScheduleRule())) {
-            require(!hasAttendance(current.getScheduleId()), "已有考勤记录，请通过调课管理调整上课日期");
+            require(!"2".equals(current.getClassMode()) && !"2".equals(effective.getClassMode()), "一对一不使用班课规则");
             effective.setScheduleRuleId(input.getScheduleRuleId());
             effective.setScheduleRuleVersion(input.getScheduleRuleVersion());
             applyRule(effective);
-            input.setClassPattern(effective.getClassPattern());
-            input.setStartDate(effective.getStartDate());
-            input.setEndDate(effective.getEndDate());
         } else if (Boolean.TRUE.equals(input.getClearScheduleRule()) && ScheduleCalendar.CUSTOM_DATES.equals(current.getClassPattern())) {
-            require(!hasAttendance(current.getScheduleId()), "已有考勤记录，请通过调课管理调整上课日期");
-            require(!ScheduleCalendar.CUSTOM_DATES.equals(effective.getClassPattern()), "请选择原有递推模式");
-            effective.setScheduleRuleId(null); effective.setScheduleRuleName(null); effective.setScheduleRuleVersion(null); effective.setCustomDatesJson(null);
+            throw new ServiceException("班课必须使用自定义排课规则，请选择其他规则");
         } else if (ScheduleCalendar.CUSTOM_DATES.equals(current.getClassPattern())) {
             require(input.getClassPattern() == null || ScheduleCalendar.CUSTOM_DATES.equals(input.getClassPattern()), "自定义规则课程请明确选择排课规则后修改");
             require(input.getStartDate() == null || Objects.equals(ScheduleCalendar.date(input.getStartDate()),ScheduleCalendar.date(current.getStartDate())), "请通过排课规则修改上课日期");
             require(input.getEndDate() == null || Objects.equals(ScheduleCalendar.date(input.getEndDate()),ScheduleCalendar.date(current.getEndDate())), "请通过排课规则修改上课日期");
         }
         require(!ScheduleCalendar.CUSTOM_DATES.equals(effective.getClassPattern()) || ScheduleCalendar.CUSTOM_DATES.equals(current.getClassPattern()) || Boolean.TRUE.equals(input.getApplyScheduleRule()), "请选择排课规则");
-        if ((Boolean.TRUE.equals(input.getApplyScheduleRule()) || Boolean.TRUE.equals(input.getClearScheduleRule())) && !Objects.equals(current.getCustomDatesJson(), effective.getCustomDatesJson())) {
-            require(db.rows("SELECT lesson_id FROM edu_attendance_lesson WHERE schedule_id=? FOR UPDATE",current.getScheduleId()).isEmpty(), "已生成讲次，请使用调课管理，避免打乱讲次与名单");
-            require(parentMapper.selectScheduleAdjustments(current.getScheduleId()).isEmpty(), "已有调课记录，请使用调课管理或先核对调课记录");
+        boolean applying = Boolean.TRUE.equals(input.getApplyScheduleRule());
+        boolean convertLegacy = !"2".equals(effective.getClassMode()) && !ScheduleCalendar.CUSTOM_DATES.equals(effective.getClassPattern());
+        if (convertLegacy) {
+            require(customRulesEnabled, "请先启用自定义排课规则");
+            new ScheduleRuleCatalog(db,SecurityUtils.getUsername()).convert(effective);
+        }
+        boolean ruleChange = applying || convertLegacy;
+        if (ScheduleCalendar.CUSTOM_DATES.equals(current.getClassPattern()) && !ruleChange &&
+            (!Objects.equals(current.getTermName(),effective.getTermName()) || !Objects.equals(current.getPeriodName(),effective.getPeriodName()))) {
+            var oldChanges = ScheduleRuleCatalog.lockAdjustments(db,current.getScheduleId(),current.getTermName(),current.getPeriodName());
+            var newChanges = ScheduleRuleCatalog.lockAdjustments(db,current.getScheduleId(),effective.getTermName(),effective.getPeriodName());
+            require(oldChanges.equals(newChanges),"季度或期次变化会影响调课或停课记录，请先核对");
+        }
+        if (ruleChange) {
+            require(!"2".equals(current.getClassMode()), "一对一预约不能直接改为班课");
+            var changes = ScheduleRuleCatalog.lockAdjustments(db,current.getScheduleId(),effective.getTermName(),effective.getPeriodName());
+            if (!Objects.equals(current.getPeriodName(),effective.getPeriodName()) || !Objects.equals(current.getTermName(),effective.getTermName())) {
+                require(changes.isEmpty() && parentMapper.selectScheduleAdjustments(current.getScheduleId()).isEmpty(),
+                        "已有调课记录，更换规则时请保留原季度和期次");
+            }
+            ScheduleLessonChange.reconcile(db,current,effective,changes);
+            input.setClassPattern(effective.getClassPattern());
+            input.setStartDate(effective.getStartDate());
+            input.setEndDate(effective.getEndDate());
         }
         com.ruoyi.system.service.CourseLessonHours.normalize(effective);
         input.setLessonHours(effective.getLessonHours());input.setLessonHoursManual(effective.getLessonHoursManual());
@@ -219,7 +246,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         }
         if (!force && "2".equals(current.getClassMode()) && "0".equals(current.getStatus()) && "1".equals(effective.getStatus()))
             require(db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND del_flag='0' AND enrollment_status IN ('0','1','待确认','已确认','报名成功') FOR UPDATE",current.getScheduleId()).isEmpty(),"仍有有效报名，请先处理报名后再撤回课程");
-        if (!force && (hasAttendance(current.getScheduleId()) || !db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date IS NOT NULL FOR UPDATE", current.getScheduleId()).isEmpty())) {
+        if ((!force || applying) && (hasAttendance(current.getScheduleId()) || !db.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date IS NOT NULL FOR UPDATE", current.getScheduleId()).isEmpty())) {
             require(Objects.equals(current.getTeacherId(), effective.getTeacherId())
                 && Objects.equals(current.getClassroomId(), effective.getClassroomId())
                 && Objects.equals(current.getCampusName(), effective.getCampusName())
@@ -228,21 +255,28 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
                 && Objects.equals(current.getSubjectName(), effective.getSubjectName())
                 && Objects.equals(current.getStartTime(), effective.getStartTime())
                 && Objects.equals(current.getEndTime(), effective.getEndTime())
-                && Objects.equals(ScheduleCalendar.date(current.getStartDate()), ScheduleCalendar.date(effective.getStartDate()))
+                && (ruleChange || (Objects.equals(ScheduleCalendar.date(current.getStartDate()), ScheduleCalendar.date(effective.getStartDate()))
                 && Objects.equals(ScheduleCalendar.date(current.getEndDate()), ScheduleCalendar.date(effective.getEndDate()))
-                && Objects.equals(current.getClassPattern(), effective.getClassPattern())
+                && Objects.equals(current.getClassPattern(), effective.getClassPattern())))
                 && Objects.equals(current.getPeriodName(), effective.getPeriodName()),
                 "已有签到历史，不能直接改变教师、教室、授课形式或排课时间；请使用调课管理");
         }
         // 一对一只发布真实空闲时段；不能沿用班课的“教室冲突仅提示”策略。
         if ("2".equals(effective.getClassMode())) availability.check(effective);
-        checkConflicts(effective);
+        boolean sameSlot = ruleChange && "0".equals(current.getStatus())
+                && Objects.equals(current.getTeacherId(),effective.getTeacherId())
+                && Objects.equals(current.getStartTime(),effective.getStartTime()) && Objects.equals(current.getEndTime(),effective.getEndTime());
+        checkConflicts(effective,sameSlot ? ScheduleCalendar.dates(current,parentMapper.selectScheduleAdjustments(current.getScheduleId())) : Set.of());
         // 不用前端旧值覆盖报名事务维护的人数；创建信息和删除标志也不能普通编辑。
         input.setEnrolledCount(null); input.setDelFlag(null); input.setScheduleCode(null);
         input.setCreateBy(null); input.setCreateTime(null);
         input.setUpdateBy(SecurityUtils.getUsername()); input.setUpdateTime(DateUtils.getNowDate());
         int changed=eduCourseScheduleMapper.updateEduCourseSchedule(input);
-        if (changed>0 && (Boolean.TRUE.equals(input.getApplyScheduleRule()) || Boolean.TRUE.equals(input.getClearScheduleRule()))) saveRuleSnapshot(effective);
+        require(changed>0 || !ruleChange, "排课更新失败，请刷新后重试");
+        if (changed>0 && ruleChange) {
+            saveRuleSnapshot(effective);
+            com.ruoyi.system.service.AttendanceLessonRosterService.refreshExisting(db,current.getScheduleId());
+        }
         if(changed>0 && !"2".equals(effective.getClassMode())) coursePrices.syncSchedulePricing(input.getScheduleId());
         return changed;
     }
@@ -364,22 +398,10 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
     }
     private void applyRule(EduCourseSchedule schedule) {
         require(customRulesEnabled, "自定义排课尚未开放，请先完成数据库及网页、小程序版本升级");
-        require(schedule.getScheduleRuleId() != null && schedule.getScheduleRuleVersion() != null, "请选择排课规则并刷新确认");
-        var rules = db.rows("SELECT rule_name,version FROM edu_schedule_rule WHERE rule_id=? AND status='0' AND del_flag='0' FOR UPDATE", schedule.getScheduleRuleId());
-        require(!rules.isEmpty(), "排课规则不存在或已停用");
-        var rule = rules.get(0);
-        require(schedule.getScheduleRuleVersion().equals(Long.valueOf(rule.get("version").toString())), "排课规则已修改，请刷新后重新选择");
-        var rows = db.rows("SELECT DATE_FORMAT(class_date,'%Y-%m-%d') class_date FROM edu_schedule_rule_date WHERE rule_id=? ORDER BY class_date", schedule.getScheduleRuleId());
-        require(!rows.isEmpty(), "排课规则没有上课日期");
-        List<String> dates = rows.stream().map(r -> r.get("classDate").toString()).toList();
-        schedule.setScheduleRuleName(rule.get("ruleName").toString());
-        schedule.setCustomDatesJson(com.alibaba.fastjson2.JSON.toJSONString(dates));
-        schedule.setStartDate(java.sql.Date.valueOf(dates.get(0))); schedule.setEndDate(java.sql.Date.valueOf(dates.get(dates.size()-1)));
-        schedule.setClassPattern(ScheduleCalendar.CUSTOM_DATES);
+        ScheduleRuleCatalog.apply(db,schedule);
     }
     private void saveRuleSnapshot(EduCourseSchedule schedule) {
-        db.jdbc().update("UPDATE edu_course_schedule SET schedule_rule_id=?,schedule_rule_name=?,schedule_rule_version=?,custom_dates=? WHERE schedule_id=?",
-            schedule.getScheduleRuleId(), schedule.getScheduleRuleName(), schedule.getScheduleRuleVersion(), schedule.getCustomDatesJson(), schedule.getScheduleId());
+        ScheduleRuleCatalog.save(db,schedule);
     }
     private void validate(EduCourseSchedule s) {
         if (s.getClassType() != null) require(s.getClassType().codePointCount(0, s.getClassType().length()) <= 30, "班型不能超过30个字符");
@@ -397,7 +419,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         require(List.of("0", "1").contains(s.getStatus()), "排课状态无效");
         require(List.of("0", "1", "2").contains(s.getRecruitStatus()), "招生状态无效");
         if ("2".equals(s.getClassMode())) require(Duration.between(s.getStartTime(), s.getEndTime()).toMinutes() == 120 && s.getStartTime().getSecond() == s.getEndTime().getSecond(), "一对一每次固定2小时");
-        if (ScheduleCalendar.CUSTOM_DATES.equals(s.getClassPattern())) { require(s.getStartDate()!=null && s.getEndDate()!=null, "自定义规则缺少日期"); require(!"2".equals(s.getClassMode()), "一对一不使用多日期规则"); }
+        if (ScheduleCalendar.CUSTOM_DATES.equals(s.getClassPattern())) { require((s.getStartDate()!=null && s.getEndDate()!=null) || (ScheduleRuleCatalog.EMPTY.equals(s.getScheduleRuleName()) && "[]".equals(s.getCustomDatesJson())), "自定义规则缺少日期"); require(!"2".equals(s.getClassMode()), "一对一不使用多日期规则"); }
         // 「其他（暂不排课）」：允许起止日期同时留空，不展开上课日、课次按 0 计，也不参与教师冲突检测
         require((s.getStartDate() == null) == (s.getEndDate() == null), "开课、结课日期需同时填写，或同时保留待排");
         if (s.getStartDate() != null) {
@@ -418,7 +440,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         // 教室容量不作为排课硬约束（报名不按教室容量卡名额），仅保留一对一「最多 1 名有效学员」的校验。
         if ("2".equals(s.getClassMode())) require(enrolled <= 1, "一对一课程不能保留多名有效报名学员");
     }
-    private void checkConflicts(EduCourseSchedule input) {
+    private void checkConflicts(EduCourseSchedule input, Set<LocalDate> previousDates) {
         long id = input.getScheduleId() == null ? -1 : input.getScheduleId();
         long duplicates = db.jdbc().queryForObject("SELECT COUNT(*) FROM edu_course_schedule WHERE schedule_id<>? AND schedule_code=?", Long.class, id, input.getScheduleCode());
         require(duplicates == 0, "排课编码已存在");
@@ -426,6 +448,7 @@ public class EduCourseScheduleServiceImpl implements IEduCourseScheduleService {
         // 由可视化课表前端以红色感叹号提示冲突（数据库唯一索引 uk_course_timetable_cell 已降级为普通索引）。
         if (!"0".equals(input.getStatus())) return;
         SortedSet<LocalDate> dates = ScheduleCalendar.dates(input, input.getScheduleId() == null ? List.of() : parentMapper.selectScheduleAdjustments(input.getScheduleId()));
+        dates.removeAll(previousDates);
         if (dates.isEmpty()) return;
         // 教室维度的重复排课同样允许（前端提示冲突），这里只保留「同一教师同一时间被占用」的硬校验。
         // 带上教师姓名与教室名，冲突时才能直接说清是哪位老师的哪门课。

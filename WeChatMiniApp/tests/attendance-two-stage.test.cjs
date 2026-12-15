@@ -53,8 +53,8 @@ test('roster editor selects same-name children by stable ID and removes from a f
  const base='/miniapp/staff/attendance',request=async o=>{calls.push(o);if(o.url.endsWith('/students'))return {data:[{studentId:'101',studentName:'同名'},{studentId:'202',studentName:'同名'}]};return {data:[]}}
  const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'utils/attendance-workflow.js'),'utf8'),{module,require:()=>({request})})
  vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-roster/attendance-roster.js'),'utf8'),{Page:p=>page=p,require:()=>module.exports,wx})
- const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};p._active=true;p._token='token';p.data.lessons=[{lessonNo:3},{lessonNo:8}];p.data.form={scheduleId:'9',studentId:'',enrollmentId:'',startLesson:3,endLesson:8,source:'OFFLINE',paymentStatus:'UNPAID',reason:'季度插班'}
- await p.search();p.pickStudent({detail:{value:1}});await p.add();const added=calls.find(o=>o.method==='POST');assert.equal(added.data.studentId,'202');assert.equal(added.data.paymentStatus,'UNPAID');p.data.rows=[{membershipId:'55',studentId:'202'}];p.remove({currentTarget:{dataset:{index:0}}});await new Promise(r=>setImmediate(r));const removed=calls.find(o=>o.method==='PUT');assert.equal(removed.url,base+'/roster/55');assert.equal(removed.data.effectiveLesson,5)
+ const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};p._active=true;p._token='token';p.data.lessons=[{lessonNo:3,membershipNo:4},{lessonNo:5,membershipNo:6},{lessonNo:8,membershipNo:9}];p.data.form={scheduleId:'9',studentId:'',enrollmentId:'',startLesson:3,endLesson:8,source:'OFFLINE',paymentStatus:'UNPAID',reason:'季度插班'}
+ await p.search();p.pickStudent({detail:{value:1}});await p.add();const added=calls.find(o=>o.method==='POST');assert.equal(added.data.studentId,'202');assert.equal(added.data.paymentStatus,'UNPAID');p.data.rows=[{membershipId:'55',studentId:'202'}];p.remove({currentTarget:{dataset:{index:0}}});await new Promise(r=>setImmediate(r));const removed=calls.find(o=>o.method==='PUT');assert.equal(removed.url,base+'/roster/55');assert.equal(removed.data.effectiveLesson,6);assert.equal(added.data.startLesson,4);assert.equal(added.data.endLesson,9)
 })
 test('todos load current workspace and navigate the exact occurrence',async()=>{
  let page,role='education';const navigations=[],calls=[];const wx={getStorageSync:()=> 'token',navigateTo:o=>navigations.push(o.url)}
@@ -62,8 +62,8 @@ test('todos load current workspace and navigate the exact occurrence',async()=>{
  vm.runInNewContext(fs.readFileSync(path.join(root,'pages/attendance-todos/attendance-todos.js'),'utf8'),{Page:p=>page=p,require:id=>id.endsWith('/attendance-filters')?require('../utils/attendance-filters'):id.endsWith('/access')?{selected:()=>role}:module.exports,wx})
  const p={...page,data:structuredClone(page.data),setData(v){Object.assign(this.data,v)}};await p.onShow();assert.equal(calls[0].data.role,'education');p.open({currentTarget:{dataset:{index:0}}});assert.match(navigations[0],/sign-review-detail.*scheduleId=99&classDate=2026-11-06/);role='teacher';p.open({currentTarget:{dataset:{index:0}}});assert.equal(navigations.length,1);await p.onShow();assert.equal(p.data.items.length,0);p.queryCourses();assert.equal(p.data.matchedCourses.length,1);p.chooseCourse({currentTarget:{dataset:{index:0}}});
  assert.equal(p.data.activeCourse.periodName,'周日');assert.equal(p.data.courseTime,'08:00–10:00');assert.equal(p.data.courseTitle,'班级')
- assert.deepEqual(Array.from(p.data.items, item => [item.lessonNo, item.shortClassDate, item.attendanceLabel]), [[2,'11-08','已签到'],[14,'11-06','待签到']])
- p.open({currentTarget:{dataset:{index:1}}})
+ assert.deepEqual(Array.from(p.data.items, item => [item.lessonNo, item.shortClassDate, item.attendanceLabel]), [[14,'11-06','待签到'],[2,'11-08','已签到']])
+ p.open({currentTarget:{dataset:{index:0}}})
  assert.match(navigations[1],/sign-in-edit.*classDate=2026-11-06.*lessonId=12/)
 })
 

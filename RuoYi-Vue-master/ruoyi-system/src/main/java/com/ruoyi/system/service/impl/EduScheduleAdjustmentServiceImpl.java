@@ -50,6 +50,9 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
         if (!java.util.Objects.equals(before.getTeacherId(),schedule.getTeacherId()) || !java.util.Objects.equals(before.getClassroomId(),schedule.getClassroomId())) throw new ServiceException("排课已调整，请刷新");
         if (schedule != null && "2".equals(schedule.getClassMode()) && !singleDb.rows("SELECT enrollment_id FROM edu_enrollment WHERE schedule_id=? AND class_date IS NOT NULL FOR UPDATE",scheduleId).isEmpty()) throw new ServiceException("一对一已有按日期报名，不能通过批量调课改变原课次；请先核对处理历史");
     }
+    private void refreshLessons(Long scheduleId) {
+        com.ruoyi.system.service.AttendanceLessonRosterService.refreshExisting(singleDb,scheduleId);
+    }
     private void checkResult(Long scheduleId) { availability.check(singleSchedules.lockSchedule(scheduleId)); }
     private void requireUnsubmitted(Long scheduleId,String termName,String periodName,Date original,Date actual) {
         String scope=scheduleId!=null&&scheduleId!=0L?"c.schedule_id=?":"c.term_name=? AND c.period_name=?";
@@ -121,6 +124,7 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
         int count = eduScheduleAdjustmentMapper.insertEduScheduleAdjustment(eduScheduleAdjustment);
         // 停课只释放资源，不因课程其他日期已有的冲突阻止取消。
         if (eduScheduleAdjustment.getAdjustedDate() != null) checkResult(eduScheduleAdjustment.getScheduleId());
+        refreshLessons(eduScheduleAdjustment.getScheduleId());
         return count;
     }
 
@@ -155,6 +159,7 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
                     com.ruoyi.system.service.ScheduleCalendar.date(current.getOriginalDate()),
                     com.ruoyi.system.service.ScheduleCalendar.date(eduScheduleAdjustment.getOriginalDate()));
         if (!onlyCancel) checkResult(current.getScheduleId());
+        refreshLessons(current.getScheduleId());
         return count;
     }
 
@@ -203,6 +208,7 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
         }
         int count = eduScheduleAdjustmentMapper.deleteEduScheduleAdjustmentByIds(adjustmentIds);
         conflictChecks.forEach(this::checkResult);
+        schedules.forEach(this::refreshLessons);
         return count;
     }
 
@@ -373,6 +379,7 @@ public class EduScheduleAdjustmentServiceImpl implements IEduScheduleAdjustmentS
         if (!"CANCEL".equals(mode)) {
             for (var s : schedules) checkResult(((Number)s.get("scheduleId")).longValue());
         }
+        plans.keySet().forEach(this::refreshLessons);
         return count;
     }
 

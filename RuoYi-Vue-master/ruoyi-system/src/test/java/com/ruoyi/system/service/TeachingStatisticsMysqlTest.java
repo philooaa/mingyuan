@@ -54,7 +54,10 @@ class TeachingStatisticsMysqlTest {
                 assertEquals(1,service.report(filter("junior",10L,1)).registered().size());
                 assertEquals(2,service.report(filter("junior",null,3)).registered().size()); // late entry is lecture 5
                 assertEquals(3,service.report(filter("junior",null,6)).registered().size());
-                var moved=service.report(filter("junior",10L,2));assertEquals(3,moved.registered().size());assertTrue(moved.registered().stream().anyMatch(r->"2026-10-07".equals(r.get("classDate"))));
+                var second=service.report(filter("junior",10L,2));
+                assertTrue(second.registered().stream().anyMatch(r->"2026-10-03".equals(r.get("classDate"))));
+                assertEquals(BigDecimal.ONE,second.consumptionCount());
+                var moved=service.report(filter("junior",10L,6));assertEquals(3,moved.registered().size());assertTrue(moved.registered().stream().anyMatch(r->"2026-10-07".equals(r.get("classDate"))));
                 assertEquals(new BigDecimal("3"),service.report(filter("junior",9007199254740993L,1)).consumptionCount()); // trial attended still consumes; duplicate sign-in counts once
                 assertEquals(new BigDecimal("4"),service.report(filter("junior",null,null)).consumptionCount());
                 assertEquals(new BigDecimal("1.5"),service.report(filter("senior",null,null)).consumptionCount());
@@ -87,7 +90,9 @@ class TeachingStatisticsMysqlTest {
                 assertEquals(0,service.courseStudentLessons(otherCourse,"studentId:6",1,30).get("total")); // never leak another course's student
                 j.execute("INSERT INTO edu_schedule_adjustment VALUES(1,'秋季','周六','2026-10-04',NULL)");
                 var withStop=(List<Map<String,Object>>)service.courseStudentLessons(courseFilter,"studentId:1",1,30).get("rows");
-                assertTrue(withStop.stream().anyMatch(r->"停课".equals(r.get("consumptionStatus"))&&"2026-10-04".equals(r.get("originalDate"))));
+                assertEquals(5,withStop.size());
+                assertTrue(withStop.stream().noneMatch(r->"2026-10-04".equals(r.get("originalDate"))));
+                assertEquals(3,((Number)withStop.stream().filter(r->"2026-10-05".equals(r.get("originalDate"))).findFirst().orElseThrow().get("lessonNo")).intValue());
                 assertTrue(withStop.stream().noneMatch(r->r.containsKey("rosterSnapshot")));
                 var opts=service.options();assertEquals(3,((List<?>)opts.get("stages")).size());assertTrue(JSON.toJSONString(opts).contains("9007199254740993"));
                 assertEquals(1,j.queryForObject("SELECT COUNT(*) FROM edu_attendance_lesson",Integer.class));assertEquals(10,j.queryForObject("SELECT COUNT(*) FROM edu_class_sign_in",Integer.class)); // read-only: no calendar/snapshot materialization

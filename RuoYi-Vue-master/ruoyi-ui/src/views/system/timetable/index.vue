@@ -157,7 +157,7 @@
       <div class="swap-warn">
         <i class="el-icon-warning"></i>
         交换后：A 教室的课整体搬到 B，B 的搬到 A（时段、教师、课程内容都不变）。该操作直接改排课数据；
-        <b>导入来源位置不会跟着变</b> —— 之后若用同一份课表文件重新「覆盖更新」导入，教室会被改回去。
+        <b>导入来源位置不会跟着变</b>。已使用自定义规则的课程不会被覆盖导入。
       </div>
 
       <div slot="footer" class="dialog-footer">
@@ -173,13 +173,7 @@
           <el-input-number v-model="imp.courseYear" :min="2020" :max="2035" :step="1" controls-position="right" style="width:130px" :disabled="imp.previewing || imp.rows.length>0" />
           <span style="margin-left:14px;color:#8993a4;font-size:12px">导入的排课归属到该年份，解析后可在预览中核对</span>
         </el-form-item>
-        <el-form-item label="递推规则">
-          <div style="color:#606266;font-size:12px;line-height:1.9">
-            <div><b>寒假 / 暑假</b>：可选 4 种日循环 —— <b>连上无假期</b>（每天上课）、<b>上5休1</b>（上 5 天休 1 天）、<b>上6休1</b>（上 6 天休 1 天）、<b>上5休2</b>（上 5 天休 2 天，7 天一轮），从起始日期起循环递推到结课日期</div>
-            <div><b>春季 / 秋季</b>：按课表里的「周六课表 / 周日课表」分类 —— 期次为周六则每周六上课、为周日则每周日上课</div>
-            <div style="color:#e6a23c">上课日期与递推规则按「学期 + 期次」分别设置：解析预览后，在下方为每个期次（如寒假一期/二期、春季周六/周日）单独选择递推规则并填写起止日期；未填的期次保持「待排」</div>
-          </div>
-        </el-form-item>
+        <el-form-item label="排课规则">解析后按季度和期次选择自定义规则。未选的班课统一使用“暂无排课”。</el-form-item>
         <el-form-item label="课表文件">
           <el-upload
             ref="impUpload"
@@ -203,9 +197,7 @@
           <span style="margin-left:14px;font-size:13px">
             共 <b>{{ imp.rows.length }}</b> 条课程，
             <span :style="{color: imp.warnCount ? '#e6a23c' : '#67c23a'}">{{ imp.warnCount }} 条有告警</span>
-            <template v-if="imp.datePlans.length">
-              ，<span :style="{color: imp.undatedCount ? '#e6a23c' : '#67c23a'}">{{ imp.datedCount }} 条将写入日期{{ imp.undatedCount ? '、' + imp.undatedCount + ' 条待排' : '' }}</span>
-            </template>
+
             <template v-if="imp.sheetNames.length">，Sheet：{{ imp.sheetNames.join('、') }}</template>
           </span>
         </template>
@@ -215,7 +207,7 @@
       <div v-if="imp.datePlans.length" class="imp-range-block">
         <div class="imp-range-head">
           <b>按学期 / 期次设置上课日期</b>
-          <span class="imp-range-sub">同一学期里各期次的上课周期不同（寒假一期 / 二期、春季周六 / 周日），请分别为每个期次填写起止日期；留空的期次导入后保持「待排」</span>
+          <span class="imp-range-sub">可搜索规则名称。已使用自定义规则的课程会跳过，避免覆盖。</span>
         </div>
         <el-table :data="imp.datePlans" size="mini" border class="imp-range-table">
           <el-table-column label="学期" width="76">
@@ -230,48 +222,17 @@
           <el-table-column label="课程数" width="62" align="center">
             <template slot-scope="s">{{ s.row.rowCount }}</template>
           </el-table-column>
-          <el-table-column label="递推规则" width="150">
-            <template slot-scope="s">
-              <el-select
-                v-if="s.row.schedulable && (s.row.dailyPatterns || []).length"
-                :value="patternValue(s.row)"
-                @change="onPatternChange(s.row, $event)"
-                size="mini"
-                style="width:132px">
-                <el-option v-for="p in s.row.dailyPatterns" :key="p" :label="patternLabel(p)" :value="p" />
+          <el-table-column label="自定义排课规则" min-width="245">
+            <template slot-scope="{ row }">
+              <el-select v-model="imp.termRanges[row.key]" filterable clearable placeholder="暂无排课" size="mini" style="width:100%">
+                <el-option v-for="r in importRules" :key="r.ruleId" :label="r.ruleName" :value="r.ruleId" />
               </el-select>
-              <span v-else-if="s.row.schedulable">{{ s.row.patternNote }}</span>
-              <el-tooltip v-else :content="s.row.patternNote" placement="top">
-                <span style="color:#e6a23c">无法判定 <i class="el-icon-question"></i></span>
-              </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column label="起始日期" width="152">
-            <template slot-scope="s">
-              <el-date-picker
-                v-if="s.row.schedulable"
-                :value="rangeValue(s.row, 'startDate')"
-                @input="onRangeInput(s.row, 'startDate', $event)"
-                type="date"
-                size="mini"
-                value-format="yyyy-MM-dd"
-                placeholder="起始日期"
-                style="width:138px" />
-              <span v-else style="color:#c0c4cc">—</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="结课日期" width="152">
-            <template slot-scope="s">
-              <el-date-picker
-                v-if="s.row.schedulable"
-                :value="rangeValue(s.row, 'endDate')"
-                @input="onRangeInput(s.row, 'endDate', $event)"
-                type="date"
-                size="mini"
-                value-format="yyyy-MM-dd"
-                placeholder="结课日期"
-                style="width:138px" />
-              <span v-else style="color:#c0c4cc">—</span>
+          <el-table-column label="上课安排" min-width="210">
+            <template slot-scope="{ row }">
+              <span v-if="importRule(row) && importRule(row).dateCount">{{ importRule(row).firstDate }} 至 {{ importRule(row).lastDate }} · {{ importRule(row).dateCount }}讲</span>
+              <span v-else>暂无排课</span>
             </template>
           </el-table-column>
         </el-table>
@@ -283,15 +244,8 @@
         <el-table-column prop="sheetName" label="Sheet" width="90" show-overflow-tooltip />
         <el-table-column prop="termName" label="学期" width="55" />
         <el-table-column prop="periodName" label="期次" width="65" />
-        <el-table-column label="日期规则" width="120">
-          <template slot-scope="s">
-            <span v-if="s.row.plannedPattern === 'WEEKLY'">每周{{ s.row.periodName }}</span>
-            <span v-else-if="s.row.plannedPattern">{{ s.row.plannedPatternLabel || patternLabel(s.row.plannedPattern) }}</span>
-            <el-tooltip v-else :content="s.row.datePlanNote || '无法套用日期规则，将保持待排'" placement="top">
-              <span style="color:#e6a23c">待排 <i class="el-icon-question"></i></span>
-            </el-tooltip>
-            <div v-if="s.row.plannedPattern && !s.row.hasDateRange" style="color:#e6a23c;font-size:11px">未设日期</div>
-          </template>
+        <el-table-column label="排课规则" min-width="140" show-overflow-tooltip>
+          <template slot-scope="{ row }">{{ importRule(row) ? importRule(row).ruleName : '暂无排课' }}</template>
         </el-table-column>
         <el-table-column label="时段" width="95">
           <template slot-scope="s">
@@ -334,8 +288,8 @@
         <el-button type="warning" size="mini" icon="el-icon-magic-stick" :loading="imp.oneClicking" @click="doOneClick">一键导入</el-button>
         <el-button type="success" size="mini" :disabled="!imp.rows.length" :loading="imp.confirming" @click="doConfirm">确认导入</el-button>
         <el-button size="mini" @click="imp.open = false">取 消</el-button>
-        <div v-if="!imp.rows.length" style="margin-top:6px;color:#8993a4;font-size:12px">一键导入：自动同步课表、教师（缺失自动建号，密码123456）、教室（缺失自动补建）。首次点击会先解析文件，请填写课时单价与上课日期后再确认导入</div>
-        <div v-else-if="imp.datePlans.some(p => p.schedulable)" style="margin-top:6px;color:#e6a23c;font-size:12px">提示：{{ imp.datePlans.filter(p => p.schedulable).length }} 个「学期 / 期次」可设上课日期，未填写的导入后保持「待排」（可稍后在课表中补填）</div>
+        <div v-if="!imp.rows.length" style="margin-top:6px;color:#8993a4;font-size:12px">一键导入：自动同步课表、教师（缺失自动建号，密码123456）、教室（缺失自动补建）。首次点击会先解析文件，请填写课时单价并选择排课规则后再确认导入</div>
+
       </div>
     </el-dialog>
 
@@ -403,7 +357,7 @@
           <span class="occ-title">{{ occ.courseClassName || '课程' }}</span>
           <span v-if="occ.startDate" class="occ-tip">
             {{ occ.startDate }} ~ {{ occ.endDate }}，
-            递推规则：<b>{{ occ.classPattern === 'WEEKLY' ? '每周' + occ.periodName : (occ.classPattern ? patternLabel(occ.classPattern) : '未设置') }}</b>
+            上课模式：<b>{{ occ.classPattern === 'WEEKLY' ? '每周' + occ.periodName : (occ.classPattern ? patternLabel(occ.classPattern) : '未设置') }}</b>
           </span>
         </div>
 
@@ -443,6 +397,7 @@
 </template>
 
 <script>
+import { listRules } from '@/api/system/scheduleRule'
 import TeacherAttendance from './TeacherAttendance.vue'
 import TimetableCell from './TimetableCell.vue'
 import TimetableDialog from './TimetableDialog.vue'
@@ -501,6 +456,7 @@ export default {
         countsLoading: false,
         counts: {}
       },
+      importRules: [],
       imp: {
         open: false,
         file: null,
@@ -765,7 +721,8 @@ export default {
       return Number(String(day || '').slice(8, 10))
     },
     // ============ 课表导入 ============
-    openImport() {
+    async openImport() {
+      this.importRules = (await listRules({ enabledOnly: true })).data || []
       this.imp.open = true
       this.imp.file = null
       this.imp.fileList = []
@@ -818,98 +775,31 @@ export default {
         || !row.subjectName || isPlaceholder(row.subjectName)
         || !row.teacherName || isPlaceholder(row.teacherName)
         || !row.classroomName
-        // 套不上递推规则（学期/期次无法判定）→ 该行会保持「待排」，标红提醒
-        || !row.plannedPattern
+
       return bad ? 'imp-row-warn' : ''
     },
-    /**
-     * 日期分组（学期|期次）的唯一键。旧版解析结果没有 key 字段，回退用学期名，保证不因数据形状变化而报错。
-     */
-    planKey(row) {
-      return (row && (row.key || row.termName)) || ''
-    },
-    /** 递推模式的中文名（与后端 ScheduleCalendar.label 一致） */
+    /** 上课模式的中文名（与后端 ScheduleCalendar.label 一致） */
     patternLabel(p) {
       return { CUSTOM_DATES: '自定义日期规则', DAILY: '连上无假期', DAILY_5_1: '上5休1', DAILY_6_1: '上6休1', DAILY_5_2: '上5休2', DAILY_4_1: '上4休1', WEEKLY: '每周固定星期', OTHER: '其他（暂不排课）' }[p] || p || ''
     },
-    /** 当前选中的递推模式：用户改过就用改过的，否则用后端按学期推出的默认（寒暑假=上5休1） */
-    patternValue(row) {
-      const r = (this.imp.termRanges || {})[this.planKey(row)]
-      return (r && r.pattern) || (row && row.pattern) || ''
+    importRule(row) {
+      const key = row.datePlanKey || row.key || [row.termName, row.periodName].filter(Boolean).join('|')
+      return this.importRules.find(r => r.ruleId === this.imp.termRanges[key])
     },
-    /** 切换某「学期|期次」的递推模式：只改日期递推规则，不动已填的起止日期 */
-    onPatternChange(row, value) {
-      const key = this.planKey(row)
-      if (!key) return
-      let r = this.imp.termRanges[key]
-      if (!r) { r = { startDate: '', endDate: '', pattern: '' }; this.$set(this.imp.termRanges, key, r) }
-      this.$set(r, 'pattern', value || '')
-    },
-    /** 读取某「学期|期次」已填的日期；键不存在时返回空串（不抛错，避免整块数据行渲染失败） */
-    rangeValue(row, field) {
-      const r = (this.imp.termRanges || {})[this.planKey(row)]
-      return (r && r[field]) || ''
-    },
-    /** 写入某「学期|期次」的日期；键不存在时先补建，避免直接写 undefined 报错 */
-    onRangeInput(row, field, value) {
-      const key = this.planKey(row)
-      if (!key) return
-      let r = this.imp.termRanges[key]
-      if (!r) { r = { startDate: '', endDate: '', pattern: '' }; this.$set(this.imp.termRanges, key, r) }
-      this.$set(r, field, value || '')
-    },
-    /**
-     * 汇总「按学期 + 期次分别设置」的起止日期。
-     * 只提交填写完整的期次（起止都填）；留空的期次不提交，其排课落库后保持「待排」。
-     * 某一项只填了一半或结课早于开课 → 直接拦下，避免落库出半截日期。
-     */
-    collectDateRanges() {
-      const out = []
-      const plans = this.imp.datePlans || []
-      for (const p of plans) {
-        if (!p.schedulable) continue
-        const r = this.imp.termRanges[this.planKey(p)] || {}
-        const s = r.startDate || ''
-        const e = r.endDate || ''
-        if (!s && !e) continue
-        const label = p.periodName ? `「${p.termName} / ${p.periodName}」` : `「${p.termName}」`
-        if (!s || !e) {
-          this.$message.warning(`${label}的起始日期与结课日期需同时填写，或同时留空`)
-          return null
-        }
-        if (s > e) {
-          this.$message.warning(`${label}的结课日期不能早于起始日期`)
-          return null
-        }
-        out.push({ termName: p.termName, periodName: p.periodName || '', startDate: s, endDate: e, pattern: r.pattern || p.pattern || '' })
-      }
-      return out
-    },
-    /** 解析结果里每个「学期+期次」补一个日期槽位；已填过的不覆盖（重新预览时保留用户输入） */
-    syncTermRanges(datePlans) {
+    syncTermRanges(plans) {
+      const previous = this.imp.termRanges
       const next = {}
-      ;(datePlans || []).forEach(p => {
-        const key = this.planKey(p)
-        if (!key) return
-        const old = this.imp.termRanges[key] || {}
-        next[key] = {
-          startDate: old.startDate || p.startDate || '',
-          endDate: old.endDate || p.endDate || '',
-          pattern: old.pattern || p.pattern || ''
-        }
-      })
+      for (const p of plans || []) next[p.key] = previous[p.key] || ''
       this.imp.termRanges = next
     },
     async doPreview() {
       if (!this.imp.file) { this.$message.warning('请先选择课表文件'); return false }
-      const ranges = this.collectDateRanges()
-      if (!ranges) return false
       this.imp.previewing = true
       try {
         const fd = new FormData()
         fd.append('file', this.imp.file)
         fd.append('courseYear', this.imp.courseYear)
-        if (ranges.length) fd.append('dateRanges', JSON.stringify(ranges))
+
         const res = await importTimetablePreview(fd)
         const d = res.data || {}
         this.imp.rows = (d.rows || []).map(row => ({ ...row, unitPrice: null }))
@@ -933,16 +823,18 @@ export default {
     async doConfirm() {
       if (!this.imp.rows.length) return
       if (this.imp.rows.some(row => !(Number(row.unitPrice) > 0))) { this.$message.warning('请为每条课程填写大于0的课时单价；已有课程保留原单价'); return }
-      const ranges = this.collectDateRanges()
-      if (!ranges) return
+      if (!this.imp.file) return
       this.imp.confirming = true
       try {
         const res = await importTimetableConfirm({
-          rows: this.imp.rows,
+          rows: this.imp.rows.map(row => {
+            const rule = this.importRule(row)
+            return { ...row, scheduleRuleId: rule && rule.ruleId, scheduleRuleVersion: rule && rule.version }
+          }),
           // 导入一律「以新课表为准」：同位置已有课程覆盖更新，新课表里已无课的格子清空。
           // 原先的「已存在同时段排课时覆盖更新」勾选框已去掉，这里固定传 true。
           updateSupport: true,
-          dateRanges: ranges
+          dateRanges: []
         })
         const switched = await this.applyImportScope(res.data)
         this.imp.open = false
@@ -987,10 +879,9 @@ export default {
       let msg = `新增 ${d.inserted || 0} 条，覆盖更新 ${d.updated || 0} 条，跳过 ${d.skipped || 0} 条。`
       if (d.restored) msg += `\n其中 ${d.restored} 条原先因「教师未绑定」被停用的排课，本次已匹配到教师并恢复为正常，课表上可以直接看到。`
       if (d.incomplete) msg += `\n其中 ${d.incomplete} 条为格式未识别：已按原文保留（学期/期次/时段/年级/科目用「未识别xx」占位），课表上用红色感叹号标出，请核对后修正。`
-      if (d.dated) msg += `\n已为 ${d.dated} 条排课写入上课日期与递推模式（寒暑假可选 连上无假期 / 上5休1 / 上6休1 / 上5休2，春季/秋季=每周固定星期（周一至周日））。`
+      if (d.dated) msg += `\n已选择自定义排课规则的班课共 ${d.dated} 条。`
       if (d.undated) {
-        const terms = (d.undatedTerms || []).filter(Boolean)
-        msg += `\n${d.undated} 条未写入日期，仍保持「待排」${terms.length ? '（涉及：' + terms.join('、') + '）' : ''}：请确认已在导入时按「学期 / 期次」填写起止日期；若学期/期次写法无法判定上课模式，可在课表中编辑该排课补充起止日期。`
+        msg += `\n${d.undated} 条使用“暂无排课”规则，可稍后调整。`
       }
       if (d.cleared) msg += `\n已按新课表清空 ${d.cleared} 个格子：这些位置库里原有课程、而本次导入的文件里是空的，已按「以新课表为准」删除。`
       if (d.keptStale) msg += `\n另有 ${d.keptStale} 条历史遗留行因已有报名/考勤/调课等关联数据，未自动清除；请先处理报名，再到课表上手动删除。`

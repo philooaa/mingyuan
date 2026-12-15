@@ -48,7 +48,7 @@ public final class PaidClassAdmission {
                         EXISTS(SELECT 1 FROM edu_attendance_membership m
                             WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id
                             AND m.source='OFFLINE' AND m.enrollment_id IS NULL
-                            AND m.start_lesson<=origin.lesson_no AND (m.end_lesson IS NULL OR m.end_lesson>=origin.lesson_no)) offline_member,
+                            AND %s BETWEEN m.start_lesson AND COALESCE(m.end_lesson,2147483647)) offline_member,
                         (mp.plan_id IS NOT NULL AND mp.cancelled=0 AND leave_record.enrollment_id IS NULL
                             AND leave_record.del_flag='0' AND leave_record.sign_status='3'
                             AND leave_record.review_status='1' AND COALESCE(leave_record.review_stage,'') IN ('','FINAL')
@@ -63,7 +63,7 @@ public final class PaidClassAdmission {
                     LEFT JOIN edu_class_sign_in leave_record ON leave_record.sign_in_id=mp.sign_in_id
                     LEFT JOIN edu_enrollment leave_enrollment ON leave_enrollment.enrollment_id=leave_record.enrollment_id
                     WHERE target.schedule_id=?
-                    """.formatted(MakeupEligibility.closedSql("leave_record","leave_enrollment")),schedule)) {
+                    """.formatted(LessonOrder.slotSql("origin"),MakeupEligibility.closedSql("leave_record","leave_enrollment")),schedule)) {
                 transfers.put(text(g.get("guestId")),g);schedules.add(text(g.get("scheduleId")));
             }
         }

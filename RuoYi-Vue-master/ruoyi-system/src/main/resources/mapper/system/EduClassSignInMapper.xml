@@ -84,9 +84,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- 管理端：按课次聚合的签到列表 -->
+    <sql id="visibleLessonNumber">CASE WHEN l.cancelled=0 AND l.class_date IS NOT NULL THEN
+                 (SELECT COUNT(*) FROM edu_attendance_lesson n WHERE n.schedule_id=l.schedule_id
+                  AND n.cancelled=0 AND n.class_date &lt;= l.class_date) END</sql>
     <select id="selectReviewList" resultMap="EduClassSignInJoinResult">
         select r.schedule_id, r.class_date,
-               max(l.lesson_no) lesson_no, max(coalesce(l.course_year,c.course_year)) course_year,
+               max(<include refid="visibleLessonNumber"/>) lesson_no, max(coalesce(l.course_year,c.course_year)) course_year,
                max(coalesce(l.term_name,c.term_name)) term_name,
                max(r.review_stage) as review_stage, max(r.review_status) as review_status,
                max(r.review_reason) as review_reason, max(r.review_version) as review_version,
@@ -115,7 +118,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectLessonHeader" resultMap="EduClassSignInJoinResult">
-        select c.schedule_id, l.lesson_no,
+        select c.schedule_id, <include refid="visibleLessonNumber"/> lesson_no,
                coalesce(l.course_name,c.course_class_name) as course_class_name,
                coalesce(l.course_year,c.course_year) as course_year,
                coalesce(l.term_name,c.term_name) as term_name, c.period_name,

@@ -46,8 +46,11 @@ public class TeachingStatisticsService {
                 if(!frozen){LocalDate actual=moved.containsKey(original)?moved.get(original):original;l.put("classDate",actual);l.put("cancelled",actual==null);l.put("teacherId",c.get("teacherId"));l.put("teacherName",c.get("teacherName"));l.put("startTime",c.get("startTime"));l.put("endTime",c.get("endTime"));}
                 l.put("scheduleId",c.get("scheduleId"));rows.add(l);added.add(text(l.get("lessonNo")));
             }
-            for(var l:old)if(added.add(text(l.get("lessonNo"))))rows.add(l);
-            rows.sort(Comparator.comparingInt(l->number(l.get("lessonNo"))));result.put(id,rows);
+            for(var l:old)if(added.add(text(l.get("lessonNo"))) && (originals.isEmpty() || yes(l.get("locked")) || l.get("rosterSnapshot")!=null))rows.add(new LinkedHashMap<>(l));
+            rows.removeIf(l->!LessonOrder.active(l));
+            LessonOrder.number(rows);
+            for(var l:rows) l.put("lessonNo",l.get("displayLessonNo"));
+            result.put(id,rows);
         }return result;
     }
     private List<Map<String,Object>> registrations(List<Map<String,Object>> courses){if(courses.isEmpty())return List.of();String in=ids(courses);
@@ -65,11 +68,11 @@ public class TeachingStatisticsService {
     public Report report(Filter f){
         var selected=courses().stream().filter(c->courseMatches(c,f)).toList();var courseMap=new HashMap<String,Map<String,Object>>();selected.forEach(c->courseMap.put(text(c.get("scheduleId")),c));
         var calendar=calendar(selected,lessons(selected),adjustments(selected));var registered=new LinkedHashMap<String,Map<String,Object>>();
-        for(var candidate:registrations(selected)){var c=courseMap.get(text(candidate.get("scheduleId")));Map<String,Object> lesson=null;if(f.lessonNo()!=null){lesson=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->number(l.get("lessonNo"))==f.lessonNo()).findFirst().orElse(null);if(lesson==null||yes(lesson.get("cancelled"))||lesson.get("classDate")==null)continue;if(number(candidate.get("startLesson"))>f.lessonNo()||candidate.get("endLesson")!=null&&number(candidate.get("endLesson"))<f.lessonNo())continue;if(candidate.get("classDate")!=null&&!Objects.equals(ScheduleCalendar.date(candidate.get("classDate")),ScheduleCalendar.date(lesson.get("classDate"))))continue;if(!inSnapshot(candidate,lesson))continue;}
+        for(var candidate:registrations(selected)){var c=courseMap.get(text(candidate.get("scheduleId")));Map<String,Object> lesson=null;if(f.lessonNo()!=null){lesson=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->number(l.get("lessonNo"))==f.lessonNo()).findFirst().orElse(null);if(lesson==null||yes(lesson.get("cancelled"))||lesson.get("classDate")==null)continue;if(number(candidate.get("startLesson"))>number(lesson.get("membershipNo"))||candidate.get("endLesson")!=null&&number(candidate.get("endLesson"))<number(lesson.get("membershipNo")))continue;if(candidate.get("classDate")!=null&&!Objects.equals(ScheduleCalendar.date(candidate.get("classDate")),ScheduleCalendar.date(lesson.get("classDate"))))continue;if(!inSnapshot(candidate,lesson))continue;}
             var d=decorated(c,candidate);if(lesson!=null){d.put("lessonNo",f.lessonNo());d.put("classDate",text(ScheduleCalendar.date(lesson.get("classDate"))));if(lesson.get("teacherId")!=null){d.put("teacherId",lesson.get("teacherId"));d.put("teacherName",lesson.get("teacherName"));}}if(!teacherMatches(d,f))continue;d.put("recordKey",text(c.get("scheduleId"))+"@"+identity(candidate));d.put("personCount",1);registered.putIfAbsent(text(d.get("recordKey")),d);
         }
         var consumed=new LinkedHashMap<String,Map<String,Object>>();BigDecimal total=BigDecimal.ZERO;
-        for(var raw:consumed(selected)){var c=courseMap.get(text(raw.get("scheduleId")));int no=number(raw.get("lessonNo"));if(no==0){LocalDate day=ScheduleCalendar.date(raw.get("classDate"));no=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->Objects.equals(ScheduleCalendar.date(l.get("classDate")),day)).mapToInt(l->number(l.get("lessonNo"))).findFirst().orElse(0);}if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(raw,f))continue;var d=decorated(c,raw);d.put("lessonNo",no);d.put("classDate",text(ScheduleCalendar.date(raw.get("classDate"))));BigDecimal count="2".equals(text(c.get("classMode")))?new BigDecimal("1.5"):BigDecimal.ONE;d.put("personCount",count);String key=text(c.get("scheduleId"))+"@"+d.get("classDate")+"@"+identity(raw);d.put("recordKey",key);if(consumed.putIfAbsent(key,d)==null)total=total.add(count);
+        for(var raw:consumed(selected)){var c=courseMap.get(text(raw.get("scheduleId")));LocalDate day=ScheduleCalendar.date(raw.get("classDate"));int no=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->Objects.equals(ScheduleCalendar.date(l.get("classDate")),day)).mapToInt(l->number(l.get("lessonNo"))).findFirst().orElse(0);if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(raw,f))continue;var d=decorated(c,raw);d.put("lessonNo",no);d.put("classDate",text(ScheduleCalendar.date(raw.get("classDate"))));BigDecimal count="2".equals(text(c.get("classMode")))?new BigDecimal("1.5"):BigDecimal.ONE;d.put("personCount",count);String key=text(c.get("scheduleId"))+"@"+d.get("classDate")+"@"+identity(raw);d.put("recordKey",key);if(consumed.putIfAbsent(key,d)==null)total=total.add(count);
         }return new Report(new ArrayList<>(registered.values()),new ArrayList<>(consumed.values()),total);
     }
     @Transactional(readOnly=true)
@@ -162,7 +165,8 @@ public class TeachingStatisticsService {
             int no=number(lecture.get("lessonNo"));LocalDate date=ScheduleCalendar.date(lecture.get("classDate"));
             if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(lecture,f))continue;
             var consumed=signs.stream().filter(r->Objects.equals(date,ScheduleCalendar.date(r.get("classDate")))&&no==number(r.get("lessonNo"))).toList();
-            boolean eligible=registrations.stream().anyMatch(r->number(r.get("startLesson"))<=no&&(r.get("endLesson")==null||number(r.get("endLesson"))>=no)&&(r.get("classDate")==null||Objects.equals(ScheduleCalendar.date(r.get("classDate")),date))&&inSnapshot(r,lecture));
+            int slot=number(lecture.get("membershipNo"));
+            boolean eligible=registrations.stream().anyMatch(r->number(r.get("startLesson"))<=slot&&(r.get("endLesson")==null||number(r.get("endLesson"))>=slot)&&(r.get("classDate")==null||Objects.equals(ScheduleCalendar.date(r.get("classDate")),date))&&inSnapshot(r,lecture));
             if(!eligible&&consumed.isEmpty())continue;
             var row=decorated(course,lecture);row.remove("rosterSnapshot");row.put("originalDate",text(ScheduleCalendar.date(lecture.get("originalDate"))));row.put("classDate",date==null?"":date.toString());row.put("recordKey",course.get("scheduleId")+"@lecture:"+no);row.put("personCount",personCount(consumed));row.put("consumed",!consumed.isEmpty());row.put("consumptionStatus",!consumed.isEmpty()?"已消课":yes(lecture.get("cancelled"))?"停课":"未消课");rows.add(row);
             for(var sign:consumed)included.add(text(sign.get("recordKey")));

@@ -181,6 +181,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                r.schedule_id as scheduleId,
                r.class_date as classDate,
                s.class_mode as classMode, s.class_type as classType,
+               MAX(s.course_class_name) AS courseClassName, MAX(CASE WHEN l.cancelled=0 AND l.class_date IS NOT NULL THEN
+                 (SELECT COUNT(*) FROM edu_attendance_lesson n WHERE n.schedule_id=l.schedule_id
+                  AND n.cancelled=0 AND n.class_date &lt;= l.class_date) END) AS lessonNo,
                s.lesson_hours as lessonHours, s.lesson_hours_manual as lessonHoursManual,
                case
                  when s.grade_name in ('初一','初二','初三') then 'junior'
@@ -242,7 +245,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
       ORDER BY s.schedule_id,a.original_date
     </select>
     <select id="selectSalaryLessons" resultType="java.util.HashMap">
-      SELECT l.schedule_id AS scheduleId,l.original_date AS originalDate,l.class_date AS classDate,
+      SELECT l.schedule_id AS scheduleId,l.lesson_id AS lessonId,l.lesson_no AS lessonNo,l.original_date AS originalDate,l.class_date AS classDate,
              l.teacher_id AS teacherId,l.start_time AS startTime,l.end_time AS endTime,l.cancelled,
              (l.locked=1 OR EXISTS(SELECT 1 FROM edu_class_sign_in r WHERE r.schedule_id=l.schedule_id AND r.class_date=l.class_date AND r.del_flag='0')) AS frozen
       FROM edu_attendance_lesson l JOIN edu_course_schedule s ON s.schedule_id=l.schedule_id

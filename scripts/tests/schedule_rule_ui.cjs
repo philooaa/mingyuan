@@ -10,7 +10,8 @@ function component(file, name) {
 const html = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/element.css"><div id="app"><rule-manager ref="manager"></rule-manager><el-form><rule-picker :form="form"></rule-picker></el-form></div>
 <script src="/vue.js"></script><script src="/element.js"></script><script>
 window.saved=[];window.nextId=1;
-async function listRules(p){return {data:saved.filter(r=>!p||!p.enabledOnly||r.status==='0').map(r=>({...r,dateCount:r.dates.length}))}}
+async function listRules(p){return {data:saved.filter(r=>!p||!p.enabledOnly||r.status==='0').map(r=>({...r,dateCount:r.dates.length,courseCount:1}))}}
+async function ruleCourses(id){return {data:[{scheduleId:1599,courseClassName:'周六数学班',scheduleRuleVersion:1,status:'0'}]}}
 async function getRule(id){return {data:JSON.parse(JSON.stringify(saved.find(r=>String(r.ruleId)===String(id))))}}
 async function createRule(data){saved.push({...JSON.parse(JSON.stringify(data)),ruleId:String(nextId++),version:1});return {data:nextId-1}}
 async function updateRule(id,data){const i=saved.findIndex(r=>String(r.ruleId)===String(id));saved[i]={...JSON.parse(JSON.stringify(data)),version:saved[i].version+1};return {}}
@@ -43,6 +44,9 @@ const assets = {'/vue.js':'vue/dist/vue.js','/element.js':'element-ui/lib/index.
     await page.evaluate(()=>{app.$refs.manager.form.dates=['2027-02-01'];app.$refs.manager.form.status='1'})
     await page.getByRole('button',{name:'保存',exact:true}).click()
     assert.deepEqual(await page.evaluate(()=>app.form.customDates),form.customDates)
+    await page.getByRole('button',{name:'1 门课'}).click()
+    await page.getByRole('cell',{name:'周六数学班'}).waitFor()
+    await page.getByRole('cell',{name:'v1'}).waitFor()
     assert.deepEqual(errors,[])
     console.log('PASS: rule maintenance, selecting a rule, automatic bounds, independent billing count, and immutable course preview after rule edits')
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

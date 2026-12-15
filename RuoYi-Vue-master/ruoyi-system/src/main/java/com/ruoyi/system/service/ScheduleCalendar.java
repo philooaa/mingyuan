@@ -44,6 +44,8 @@ public final class ScheduleCalendar {
         Object snapshot = row.get("customDates");
         try {
             List<String> raw = snapshot instanceof Collection<?> values ? values.stream().map(String::valueOf).toList() : com.alibaba.fastjson2.JSON.parseArray(Objects.toString(snapshot, ""), String.class);
+            if (raw != null && raw.isEmpty() && row.get("startDate")==null && row.get("endDate")==null)
+                return new TreeSet<>();
             if (raw == null || raw.isEmpty() || raw.size()>3661) throw new IllegalArgumentException();
             List<LocalDate> parsed = raw.stream().map(LocalDate::parse).toList();
             SortedSet<LocalDate> originals = new TreeSet<>(parsed);
@@ -105,6 +107,7 @@ public final class ScheduleCalendar {
     public static String label(String pattern) {
         String p = pattern == null ? "" : pattern.trim();
         switch (p) {
+            case CUSTOM_DATES: return "自定义日期规则";
             case DAILY: return "连上无假期";
             case DAILY_5_1: return "上5休1";
             case DAILY_6_1: return "上6休1";

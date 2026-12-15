@@ -231,7 +231,7 @@ Page({
     try {
       const res=await request({url:GUEST_API+'/sources',data:{scheduleId:this.data.scheduleId,classDate:this.data.classDate,studentId:student.studentId}})
       if(!this.canEdit()||version!==this._guestVersion) return
-      const sources=(res.data||[]).map(row=>({...row,label:`${row.courseName} · ${row.year||''}${row.termName||''} · 第${row.lessonNo}讲 · ${row.classDate}`}))
+      const sources=(res.data||[]).map(row=>({...row,label:`${row.courseName} · ${row.year||''}${row.termName||''} · 第${row.displayLessonNo || row.lessonNo}讲 · ${row.classDate}`}))
       this.setData({guestSources:sources,guestError:sources.length?'':'没有可调出的未提交讲次；已提交课次请联系教务处理'})
     }catch(e){if(this.canEdit()&&version===this._guestVersion)this.setData({guestError:e.message||'原课次查询失败'})}
     finally{if(!this._unloaded&&version===this._guestVersion)this.setData({guestBusy:false})}

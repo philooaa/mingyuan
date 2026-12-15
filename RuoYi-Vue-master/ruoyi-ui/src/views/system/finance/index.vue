@@ -39,7 +39,7 @@
     <el-row :gutter="16" class="chart-row">
       <el-col :span="24">
         <el-card shadow="never">
-          <div slot="header">月度经营趋势（合同金额 / 已确认收入 / 老师工资 / 成本 / 净利润）</div>
+          <div slot="header">月度经营趋势（合同金额 / 已确认收入 / 员工工资 / 成本 / 净利润）</div>
           <div ref="trendChart" style="height: 360px"></div>
         </el-card>
       </el-col>
@@ -95,7 +95,7 @@ export default {
         { label: "合同金额", value: s.contractAmount, color: "#409EFF" },
         { label: "已确认收入", value: s.confirmedRevenue, color: "#67C23A" },
         { label: "欠款（合同-已确认）", value: s.receivable, color: "#E6A23C" },
-        { label: "老师工资", value: s.teacherSalary, color: "#F56C6C" },
+        { label: "员工工资", value: s.teacherSalary, color: "#F56C6C" },
         { label: "毛利（收入-工资）", value: s.grossProfit, color: "#409EFF" },
         { label: "净利润（毛利-成本）", value: s.netProfit, color: "#67C23A" },
         { label: "成本支出", value: s.expenseTotal, color: "#909399" }
@@ -164,14 +164,14 @@ export default {
       const trend = this.data.monthlyTrend || []
       this.trendChart.setOption({
         tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-        legend: { data: ["合同金额", "已确认收入", "老师工资", "成本支出", "净利润"] },
+        legend: { data: ["合同金额", "已确认收入", "员工工资", "成本支出", "净利润"] },
         grid: { left: 60, right: 20, bottom: 30 },
         xAxis: { type: "category", data: trend.map(t => t.month) },
         yAxis: { type: "value", name: "元" },
         series: [
           { name: "合同金额", type: "bar", data: trend.map(t => Number(t.contractAmount)) },
           { name: "已确认收入", type: "bar", data: trend.map(t => Number(t.confirmedRevenue)) },
-          { name: "老师工资", type: "bar", data: trend.map(t => Number(t.teacherSalary)) },
+          { name: "员工工资", type: "bar", data: trend.map(t => Number(t.teacherSalary)) },
           { name: "成本支出", type: "bar", data: trend.map(t => Number(t.expenseAmount)) },
           { name: "净利润", type: "line", itemStyle: { color: "#67C23A" }, data: trend.map(t => Number(t.netProfit)) }
         ]

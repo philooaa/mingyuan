@@ -58,6 +58,10 @@ public class DashboardTeacherSalaryService {
         var result=new LinkedHashMap<String,Object>();
         result.put("record",record);result.put("missing",missing);result.put("attendance",counts);
         result.put("attendanceError",unavailable);
+        try {
+            result.put("lessonDetails",payroll.lessonDetails(record.getTeacherId(),record.getSalaryMonth(),money(record.getClassAttendanceUnitPrice())));
+        } catch(ServiceException e) { result.put("lessonDetailsError",e.getMessage()); }
+        result.put("lessonDetailsBasis","CURRENT_SCHEDULE_AND_RATES");
         // 历史手录或总额修改不能冒充底薪或课时费，单独展示差额。
         result.put("otherAdjustment",money(record.getTotalAmount()).subtract(money(record.getBaseSalary()))
             .subtract(money(record.getLessonAmount())).subtract(money(record.getCommissionAmount()))

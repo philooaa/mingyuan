@@ -45,6 +45,7 @@ class TeachingStatisticsTest {
                 if(sql.startsWith("SELECT user_id FROM sys_user"))return List.of(Map.of("userId","10"));
                 if(sql.startsWith("SELECT r.role_key"))return List.of(Map.of("roleKey","teacher"));
                 if(sql.startsWith("SELECT * FROM edu_course_schedule"))return List.of(Map.of("scheduleId","1687","classMode","1"));
+                if(sql.startsWith("SELECT lesson_id,schedule_id,lesson_no,"))return new ArrayList<>(List.of(new HashMap<>(lesson)));
                 if(sql.startsWith("SELECT * FROM edu_attendance_lesson WHERE schedule_id=? AND class_date"))return List.of(lesson);
                 if(sql.startsWith("SELECT m.membership_id"))return List.of(Map.of("studentId","31","studentName","线下学员","source","OFFLINE","paymentStatus","UNKNOWN"));
                 if(sql.startsWith("SELECT e.enrollment_id,e.student_id"))return List.of(Map.of("enrollmentId","32","source","ENROLLED"));
@@ -128,9 +129,9 @@ class TeachingStatisticsTest {
             }
         };
         var service=new TeachingStatisticsService(db);
-        var frozen=service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,9));assertEquals(1,frozen.registered().size());assertFalse(frozen.registered().get(0).containsKey("rosterSnapshot"));
-        assertEquals(0,service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,10)).registered().size()); // next number is retained for cancelled lecture
-        assertEquals(1,service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,11)).registered().size());
+        var frozen=service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,1));assertEquals(1,frozen.registered().size());assertFalse(frozen.registered().get(0).containsKey("rosterSnapshot"));
+        assertEquals(0,service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,3)).registered().size()); // cancellation leaves only two lectures
+        assertEquals(1,service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,2)).registered().size());
         assertEquals(1,service.report(new TeachingStatisticsService.Filter(2026,"秋季","junior","数学",10L,null)).registered().size()); // never multiply enrollment by lecture count
     }
 }

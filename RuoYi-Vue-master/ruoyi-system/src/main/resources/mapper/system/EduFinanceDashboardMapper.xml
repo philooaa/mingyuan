@@ -75,10 +75,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectSalaryMonthly" resultType="java.util.HashMap">
-        select salary_month as month, sum(coalesce(total_amount, 0)) as salaryAmount
-        from edu_teacher_salary_record
-        where del_flag = '0' and salary_month between #{begin} and #{end}
-        group by salary_month
+        select salary_month as month, sum(total_amount) as salaryAmount from (
+            select salary_month, coalesce(total_amount,0) total_amount from edu_teacher_salary_record
+            where del_flag='0' and salary_month between #{begin} and #{end}
+            union all
+            select salary_month,total_amount from edu_staff_salary_record
+            where salary_month between #{begin} and #{end}
+        ) employee_salary group by salary_month
     </select>
 
     <select id="selectExpenseMonthly" resultType="java.util.HashMap">
