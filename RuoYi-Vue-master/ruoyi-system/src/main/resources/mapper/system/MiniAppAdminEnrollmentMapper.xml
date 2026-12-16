@@ -49,7 +49,7 @@
         join edu_student st on st.student_id=m.student_id and st.del_flag='0'
         left join sys_user u on u.user_id=st.parent_id and u.del_flag='0'
         where s.del_flag='0' and coalesce(s.class_mode,'1')!='2'
-          and m.source='OFFLINE' and m.enrollment_id is null
+          and m.source in ('OFFLINE','LINKED_OFFLINE') and m.enrollment_id is null
           and (m.end_lesson is null or (m.end_lesson>=m.start_lesson and not exists (
               select 1 from edu_attendance_membership_history h where h.membership_id=m.membership_id
               and h.action in ('REMOVE','WITHDRAWAL'))))

@@ -33,7 +33,7 @@ public class AttendanceLessonRosterMysqlTest {
         db.jdbc().execute("CREATE TABLE edu_course_schedule(schedule_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_code VARCHAR(32),time_slot VARCHAR(30),recruit_status CHAR(1),enrolled_count INT,lesson_location VARCHAR(200),course_class_name VARCHAR(100),grade_name VARCHAR(64) DEFAULT '一年级',subject_name VARCHAR(64) DEFAULT '数学',course_year INT,term_name VARCHAR(64),period_name VARCHAR(30),class_pattern VARCHAR(30),schedule_rule_id BIGINT,schedule_rule_name VARCHAR(100),schedule_rule_version BIGINT,custom_dates TEXT,start_date DATE,end_date DATE,start_time TIME,end_time TIME,teacher_id BIGINT,class_mode CHAR(1),status CHAR(1) DEFAULT '0',del_flag CHAR(1) DEFAULT '0')");
         db.jdbc().execute("CREATE TABLE edu_student(student_id BIGINT PRIMARY KEY AUTO_INCREMENT,parent_id BIGINT,student_name VARCHAR(64),grade_code VARCHAR(30),create_by VARCHAR(64),update_by VARCHAR(64),update_time DATETIME,del_flag CHAR(1) DEFAULT '0')");
         db.jdbc().execute("CREATE TABLE edu_enrollment(enrollment_id BIGINT PRIMARY KEY,schedule_id BIGINT,student_id BIGINT,parent_id BIGINT,student_name VARCHAR(64),contact_phone VARCHAR(20),class_date DATE,enrollment_status VARCHAR(20) DEFAULT '1',del_flag CHAR(1) DEFAULT '0')");
-        db.jdbc().execute("ALTER TABLE edu_enrollment ADD lesson_account_id BIGINT,ADD order_enrollment_id BIGINT,ADD bill_type VARCHAR(30) DEFAULT 'COURSE',ADD pay_status VARCHAR(20) DEFAULT '已支付',ADD billing_status VARCHAR(30) DEFAULT 'OPEN',ADD settlement_method CHAR(1) DEFAULT 'C'");
+        db.jdbc().execute("ALTER TABLE edu_enrollment ADD billing_close_reason VARCHAR(100),ADD lesson_account_id BIGINT,ADD order_enrollment_id BIGINT,ADD bill_type VARCHAR(30) DEFAULT 'COURSE',ADD pay_status VARCHAR(20) DEFAULT '已支付',ADD billing_status VARCHAR(30) DEFAULT 'OPEN',ADD settlement_method CHAR(1) DEFAULT 'C'");
         db.jdbc().execute("CREATE TABLE edu_tuition_refund(refund_id BIGINT PRIMARY KEY,payment_id BIGINT,refund_kind VARCHAR(24),refund_status VARCHAR(24),class_sign_in_id BIGINT,approved_amount DECIMAL(10,2),completed_time DATETIME)");
         db.jdbc().execute("CREATE TABLE edu_student_lesson_account(account_id BIGINT PRIMARY KEY AUTO_INCREMENT,student_id BIGINT UNIQUE,parent_id BIGINT,student_name VARCHAR(30),grade_name VARCHAR(20),request_key VARCHAR(100),create_by VARCHAR(64),create_time DATETIME)");
         db.jdbc().execute("CREATE TABLE edu_schedule_adjustment(adjustment_id BIGINT PRIMARY KEY AUTO_INCREMENT,schedule_id BIGINT,term_name VARCHAR(64),period_name VARCHAR(64),original_date DATE,adjusted_date DATE,reason VARCHAR(255))");
@@ -293,6 +293,14 @@ public class AttendanceLessonRosterMysqlTest {
             return null;
         });
         assertTrue(tx(() -> service.roster(3,historicalLesson)).stream().anyMatch(row -> id(row,"studentId")==3L));
+        assertEquals("2",db.one("SELECT del_flag FROM edu_student WHERE student_id=?",pendingId).get("delFlag"));
+        assertEquals(30L,id(db.one("SELECT parent_id FROM edu_student WHERE student_id=3"),"parentId"));
+        var inherited = db.one("SELECT source,enrollment_id FROM edu_attendance_membership WHERE schedule_id=3 AND student_id=3");
+        assertEquals("LINKED_OFFLINE",inherited.get("source"));
+        assertNull(inherited.get("enrollmentId"));
+        assertEquals(financeBefore,db.rows("SELECT * FROM edu_enrollment ORDER BY enrollment_id"));
+        assertTrue(tx(() -> service.roster(3, offlineThird)).stream()
+                .anyMatch(row -> id(row,"studentId")==3L && "OFFLINE".equals(row.get("source"))));
         var mergedSign = db.one("SELECT * FROM edu_class_sign_in WHERE sign_in_id=?",historicalSign);
         assertEquals(3L,id(mergedSign,"studentId"));
         assertEquals("3",mergedSign.get("signStatus"));
@@ -304,6 +312,16 @@ public class AttendanceLessonRosterMysqlTest {
         assertTrue(tx(() -> service.roster(3,historicalLesson)).stream().noneMatch(row -> id(row,"studentId")==pendingId));
         assertEquals(1,tx(() -> signs.attendanceStudent(3L,"S:3",false,historicalDate,historicalDate,1)).get("total"));
         assertTrue(service.pendingParentBindings().stream().noneMatch(row -> id(row,"studentId")==pendingId));
+        // A registered child with no orders stays visible after accepting a supplemental roster.
+        db.jdbc().update("INSERT INTO edu_student(student_id,parent_id,student_name) VALUES(203,30,'注册孩子')");
+        String archive = "SELECT st.student_id FROM edu_student st WHERE st.student_name='注册孩子' AND "
+                + StudentArchiveService.visibleProfileSql() + " ORDER BY st.student_id";
+        assertEquals(List.of(203L),db.jdbc().queryForList(archive,Long.class));
+        long supplemental = tx(() -> service.addOfflineStudent(
+                new AttendanceLessonRosterService.OfflineStudentRequest(3L,"注册孩子",6))).get("studentId");
+        tx(() -> { service.linkExistingStudent(supplemental,203L); return null; });
+        assertEquals(List.of(203L),db.jdbc().queryForList(archive,Long.class));
+        assertEquals(financeBefore,db.rows("SELECT * FROM edu_enrollment ORDER BY enrollment_id"));
         // Teachers add real, single-lecture profiles without touching enrollment or finance.
         principal(teacher,"teacher");String targetDate=today.minusDays(8).toString();
         var trial=new AttendanceLessonRosterService.GuestRequest(3L,targetDate,null,"临时试听", "TRIAL",null);
