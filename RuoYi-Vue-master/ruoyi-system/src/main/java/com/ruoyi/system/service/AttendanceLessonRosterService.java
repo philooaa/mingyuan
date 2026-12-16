@@ -172,7 +172,7 @@ public class AttendanceLessonRosterService {
         // Legacy registrations without an explicit range retain their original eligibility.
         var legacy=db.rows("SELECT e.enrollment_id,e.student_id,e.student_name,e.contact_phone,1 start_lesson,NULL end_lesson,'ENROLLED' source,'ENROLLMENT' payment_status,NULL membership_id FROM edu_enrollment e WHERE e.schedule_id=? AND e.del_flag='0' AND e.enrollment_status IN ('0','1','待确认','已确认','报名成功') AND (e.class_date IS NULL OR e.class_date=?) AND NOT EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=e.schedule_id AND (m.enrollment_id=e.enrollment_id OR (e.student_id IS NOT NULL AND m.student_id=e.student_id))) ORDER BY e.enrollment_id",schedule,lesson.get("classDate"));
         var result=new ArrayList<Map<String,Object>>(legacy);
-        result.addAll(db.rows("SELECT m.membership_id,m.student_id,m.enrollment_id,st.student_name,st.parent_id,u.phonenumber contact_phone,m.start_lesson,m.end_lesson,m.source,m.payment_status FROM edu_attendance_membership m JOIN edu_student st ON st.student_id=m.student_id LEFT JOIN sys_user u ON u.user_id=st.parent_id WHERE m.schedule_id=? AND m.start_lesson<=? AND (m.end_lesson IS NULL OR m.end_lesson>=?) ORDER BY m.membership_id",schedule,no,no));
+        result.addAll(db.rows("SELECT m.membership_id,m.student_id,m.enrollment_id,st.student_name,st.parent_id,u.phonenumber contact_phone,m.start_lesson,m.end_lesson,CASE WHEN m.source='LINKED_OFFLINE' THEN 'OFFLINE' ELSE m.source END AS source,m.payment_status FROM edu_attendance_membership m JOIN edu_student st ON st.student_id=m.student_id LEFT JOIN sys_user u ON u.user_id=st.parent_id WHERE m.schedule_id=? AND m.start_lesson<=? AND (m.end_lesson IS NULL OR m.end_lesson>=?) ORDER BY m.membership_id",schedule,no,no));
         var outgoing=db.rows("SELECT student_id FROM edu_attendance_lesson_guest WHERE source_lesson_id=?",lesson.get("lessonId"));
         var moved=new HashSet<String>();for(var row:outgoing)moved.add(text(row.get("studentId")));
         result.removeIf(row->moved.contains(text(row.get("studentId"))));
@@ -257,7 +257,7 @@ public class AttendanceLessonRosterService {
             require(enrollments.size()<=1,"该学员有多条有效报名，请先核对");
             if (enrollments.isEmpty()) {
                 var offline = db.rows("SELECT payment_status FROM edu_attendance_membership WHERE schedule_id=? AND student_id=? "
-                        + "AND source='OFFLINE' AND enrollment_id IS NULL AND start_lesson<=? AND (end_lesson IS NULL OR end_lesson>=?) FOR UPDATE",
+                        + "AND source IN ('OFFLINE','LINKED_OFFLINE') AND enrollment_id IS NULL AND start_lesson<=? AND (end_lesson IS NULL OR end_lesson>=?) FOR UPDATE",
                         schedule,student,membershipSlot(lesson),membershipSlot(lesson));
                 require(!offline.isEmpty(),"该学员尚无本课的确认缴费或本讲有效线下名单");
                 row.put("source","OFFLINE");
@@ -309,7 +309,7 @@ public class AttendanceLessonRosterService {
         var courses=db.rows("SELECT DISTINCT c.schedule_id FROM edu_course_schedule c WHERE c.del_flag='0' AND COALESCE(c.class_mode,'1')<>'2' "
                 +"AND (EXISTS(SELECT 1 FROM edu_enrollment e WHERE e.schedule_id=c.schedule_id AND e.student_id=? AND e.del_flag='0' "
                 +"AND e.enrollment_status IN ('0','1','待确认','已确认','报名成功')) OR EXISTS(SELECT 1 FROM edu_attendance_membership m "
-                +"WHERE m.schedule_id=c.schedule_id AND m.student_id=? AND m.source IN ('ENROLLED','OFFLINE'))) ORDER BY c.schedule_id",student,student);
+                +"WHERE m.schedule_id=c.schedule_id AND m.student_id=? AND m.source IN ('ENROLLED','OFFLINE','LINKED_OFFLINE'))) ORDER BY c.schedule_id",student,student);
         var result=new ArrayList<Map<String,Object>>();
         for(var c:courses)for(var l:sync(id(c.get("scheduleId")))) {
             if(yes(l.get("cancelled"))||yes(l.get("locked"))||hasSubmission(id(c.get("scheduleId")),text(l.get("classDate")))||
@@ -488,7 +488,13 @@ public class AttendanceLessonRosterService {
                             schedule, existingId, membership.get("startLesson"), membership.get("endLesson")).isEmpty(),
                     "已有档案在同一班级存在名单或报名，请先核对");
             long memberId = id(membership.get("membershipId"));
-            db.jdbc().update("UPDATE edu_attendance_membership SET student_id=?,operator_id=?,update_time=NOW() WHERE membership_id=?",
+            // Preserve the registered identity without turning attendance into paid enrollment.
+            db.jdbc().update("""
+                    UPDATE edu_attendance_membership
+                    SET student_id=?, operator_id=?, update_time=NOW(),
+                        source=CASE WHEN source='OFFLINE' AND enrollment_id IS NULL THEN 'LINKED_OFFLINE' ELSE source END
+                    WHERE membership_id=?
+                    """,
                     existingId, SecurityUtils.getUserId(), memberId);
             audit(memberId,"LINK",membership,db.one("SELECT * FROM edu_attendance_membership WHERE membership_id=?",memberId),"关联已有学生档案");
         }

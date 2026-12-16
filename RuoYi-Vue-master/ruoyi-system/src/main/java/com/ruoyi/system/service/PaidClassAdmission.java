@@ -47,7 +47,7 @@ public final class PaidClassAdmission {
                     SELECT g.guest_id, origin.schedule_id,
                         EXISTS(SELECT 1 FROM edu_attendance_membership m
                             WHERE m.schedule_id=origin.schedule_id AND m.student_id=g.student_id
-                            AND m.source='OFFLINE' AND m.enrollment_id IS NULL
+                            AND m.source IN ('OFFLINE','LINKED_OFFLINE') AND m.enrollment_id IS NULL
                             AND %s BETWEEN m.start_lesson AND COALESCE(m.end_lesson,2147483647)) offline_member,
                         (mp.plan_id IS NOT NULL AND mp.cancelled=0 AND leave_record.enrollment_id IS NULL
                             AND leave_record.del_flag='0' AND leave_record.sign_status='3'
