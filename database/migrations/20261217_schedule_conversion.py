@@ -10,8 +10,10 @@ import re
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DDL = ROOT / "database/migrations/20261123_schedule_rules.sql"
+SCOPE = Path(__file__).with_suffix(".sql")
+CHECK = ROOT / "database/checks/20261217_schedule_conversion.sql"
 COMMAND = "com.ruoyi.system.service.ScheduleMaintenanceCommand"
 TARGETS = {"edu_schedule_rule", "edu_schedule_rule_date", "edu_course_schedule",
            "edu_schedule_adjustment", "edu_attendance_lesson"}
@@ -90,22 +92,17 @@ def main():
         check = ROOT / "database/checks/20261123_schedule_rules.sql"
         if not plan["missing"]:
             plan["checks"] = query(check.read_text(encoding="utf-8-sig"))
-            plan["checks"] += query("""
-                SELECT 'pending_conversion',COUNT(*) FROM edu_course_schedule s
-                WHERE s.del_flag='0' AND COALESCE(s.class_mode,'1')='1'
-                  AND COALESCE(s.class_pattern,'')<>'CUSTOM_DATES'
-                  AND NOT EXISTS (SELECT 1 FROM edu_attendance_makeup_session ms WHERE ms.schedule_id=s.schedule_id);
-                SELECT 'remaining_adjustments',COUNT(*) FROM edu_schedule_adjustment;
-                SELECT 'custom_missing_rule',COUNT(*) FROM edu_course_schedule s
-                LEFT JOIN edu_schedule_rule r ON r.rule_id=s.schedule_rule_id AND r.del_flag='0'
-                WHERE s.del_flag='0' AND COALESCE(s.class_mode,'1')='1' AND s.class_pattern='CUSTOM_DATES'
-                  AND NOT EXISTS (SELECT 1 FROM edu_attendance_makeup_session ms WHERE ms.schedule_id=s.schedule_id)
-                  AND r.rule_id IS NULL;
-            """)
+            plan["checks"] += query(CHECK.read_text(encoding="utf-8-sig"))
             print(*plan["checks"], sep="\n")
         save(folder / "check.json", plan)
         require(not plan["missing"], "Schema incomplete")
         return
+
+    if data:
+        require(not plan["missing"], "Run schema check before conversion")
+        # Compare the exact scope as well as the JAR's transactional data fingerprint.
+        save(folder / "scope.json", query(SCOPE.read_text(encoding="utf-8-sig")))
+        plan.update(scope=sha(folder / "scope.json"), checks=sha(CHECK))
 
     previous = None
     if args.apply:
@@ -151,7 +148,6 @@ def main():
             save(folder / "plan.json", plan)
         return
 
-    require(not plan["missing"], "Run schema check before conversion")
     token = "preview"
     if previous:
         token = json.loads((args.apply / "preview.json").read_text(encoding="utf-8"))["plan"]
@@ -167,16 +163,12 @@ def main():
     if not previous:
         save(folder / "plan.json", plan)
     else:
-        pending = query("""
-            SELECT COUNT(*) FROM edu_course_schedule s
-            WHERE s.del_flag='0' AND COALESCE(s.class_mode,'1')='1'
-              AND COALESCE(s.class_pattern,'')<>'CUSTOM_DATES'
-              AND NOT EXISTS (SELECT 1 FROM edu_attendance_makeup_session ms WHERE ms.schedule_id=s.schedule_id);
-            SELECT COUNT(*) FROM edu_schedule_adjustment;
-        """)
+        metrics = dict(line.split("\t") for line in query(CHECK.read_text(encoding="utf-8-sig")))
         expected = 0 if args.action == "archive" else counts["edu_schedule_adjustment"]
-        require(pending == ["0", str(expected)], "Already committed. Inspect database before resuming writes")
-        save(folder / "verified.json", {"pending_conversion": 0, "remaining_adjustments": expected})
+        require(metrics == {"pending_conversion": "0", "custom_missing_rule": "0",
+                            "remaining_adjustments": str(expected)},
+                "Already committed. Inspect database before resuming writes")
+        save(folder / "verified.json", {key: int(value) for key, value in metrics.items()})
         print("Post-commit check passed")
 
 

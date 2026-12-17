@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-script = Path(__file__).resolve().parents[1] / "schedule_maintenance.py"
+script = Path(__file__).resolve().parents[2] / "database/migrations/20261217_schedule_conversion.py"
 schema = os.environ["MYSQL_DATABASE"]
 if not re.fullmatch(r"codex_schedule_[a-f0-9]{32}", schema) or int(os.environ["MYSQL_PORT"]) == 3306:
     raise SystemExit("Use a disposable schema on a dedicated test port")
@@ -16,9 +16,11 @@ common = [sys.executable, str(script), "--jar", jar, "--backup-root", root, "--m
 
 def run(action, preview=None, fail=False):
     args = common + [action] + (["--apply", str(preview)] if preview else [])
-    result = subprocess.run(args, stdout=subprocess.PIPE, text=True)
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if (result.returncode != 0) != fail:
-        raise RuntimeError("Unexpected maintenance exit: " + result.stdout)
+        raise RuntimeError("Unexpected maintenance exit: " + result.stdout + result.stderr)
+    if fail and "Preview again" not in result.stderr and "CalledProcessError" not in result.stderr:
+        raise RuntimeError(result.stderr)
     return Path(result.stdout.splitlines()[0].split(": ", 1)[1])
 
 
@@ -39,12 +41,12 @@ done = run("convert", plan)
 assert read(done, "verified")["remaining_adjustments"] == before["adjustments"]
 assert read(done, "committed") == before
 stale = run("archive", old_archive, fail=True)
-assert "Preview again" in (stale / "maintenance.log").read_text(encoding="utf-8")
+assert not (stale / "maintenance.log").exists()
 assert not (stale / "committed.json").exists()
 archive = run("archive")
 assert read(archive, "preview")["conversion"]["converted"] == 0
 final = run("archive", archive)
-assert read(final, "verified")["remaining_adjustments"] == 0
+assert read(final, "verified") == {"pending_conversion": 0, "custom_missing_rule": 0, "remaining_adjustments": 0}
 assert read(final, "committed")["archive"]["archived"] == before["adjustments"]
 again = read(run("convert"), "preview")
 assert again["conversion"]["converted"] == 0

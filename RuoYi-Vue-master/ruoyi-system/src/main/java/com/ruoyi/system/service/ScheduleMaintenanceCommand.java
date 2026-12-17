@@ -125,7 +125,7 @@ public final class ScheduleMaintenanceCommand {
     }
 
     public static void main(String[] args) {
-        check(args.length==3 && Set.of("convert","archive").contains(args[0]), "Use scripts/schedule_maintenance.py");
+        check(args.length==3 && Set.of("convert","archive").contains(args[0]), "Use database/migrations/20261217_schedule_conversion.py");
         String schema = System.getenv("MYSQL_DATABASE");
         check("mingyuan_test".equals(schema) || (schema!=null && schema.matches("codex_schedule_[a-z0-9_]+")),
             "Only the test environment or isolated regression schema is supported");
