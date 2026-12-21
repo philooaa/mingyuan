@@ -1,6 +1,24 @@
 const { request } = require('../../utils/request')
 const access = require('../../utils/access')
+const { weekStart, addDays, formatDate } = require('../../utils/course-calendar')
 const { buildSalaryComponent } = require('../../utils/salary-components')
+function currentStatisticsPeriod() {
+ const today=new Date(Date.now()+8*60*60*1000).toISOString().slice(0,10)
+ return {courseYear:today.slice(0,4),weekStart:formatDate(weekStart(today))}
+}
+function weekOptions(year) {
+ const options=[{value:'',label:'全部周次'}]
+ if(!year)return options
+ const last=new Date(Number(year),11,31)
+ for(let monday=weekStart(year+'-01-01');monday<=last;monday=addDays(monday,7)){
+  const isoYear=addDays(monday,3).getFullYear()
+  const firstMonday=weekStart(isoYear+'-01-04')
+  const number=1+Math.round((monday-firstMonday)/(7*86400000))
+  const first=formatDate(monday),lastDay=formatDate(addDays(monday,6))
+  options.push({value:first,label:'第'+number+'周（'+first.slice(5)+' 至 '+lastDay.slice(5)+'）'})
+ }
+ return options
+}
 function monthRange(month) {
  if(!/^\d{4}-\d{2}$/.test(String(month)))throw new Error('请选择有效工资月份');
  const [year,number]=month.split('-').map(Number);
@@ -8,7 +26,7 @@ function monthRange(month) {
  return {beginDate:month+'-01',endDate:month+'-'+new Date(year,number,0).getDate()};
 }
 Page({
- data: { statsCourses:[],statsCoursesTotal:0,statsCoursesHasMore:false,statsCourse:null, statsStudentOpen:false,statsStudent:null,statsStudentRows:[],statsStudentLoading:false,statsStudentError:'',statsStudentHasMore:false,statsStudentTotal:0, statsFilter:{courseYear:'',termName:'',stage:'',subjectName:'',lessonNo:'',teacherId:''}, statsFields:[], statsOptions:{}, statsOptionsLoading:false, statsLoading:false, statsError:'', statsReport:null, statsRows:[], statsDetailsLoading:false, statsDetailsError:'', statsHasMore:false, statsDetailsTotal:0, statsMetric:'registered', salaryOpen:false, salaryComponent:'', salaryComponentDetail:null, salaryScrollTarget:'', salaryDetail:null, salaryLoading:false, salaryError:'', salarySaving:false, salaryNeedsRefresh:false, salaryAttendanceInput:'', salaryAttendanceTotal:'0.00', salaryCanAdjust:false, salaryCanEditTotal:false, salaryEntryAllowed:false, salaryMonth:'', section:'home', date:'', loading:false, error:'', weekStart:'', weekEnd:'', lessons:[], refunds:[], teacherRows:[], teachers:[], total:0, refundTotal:'0.00', terms:['全部季度'], courses:['全部课程'], times:['全部时段'], termIndex:0, courseIndex:0, timeIndex:0 },
+ data: { statsCourses:[],statsCoursesTotal:0,statsCoursesHasMore:false,statsCourse:null, statsStudentOpen:false,statsStudent:null,statsStudentRows:[],statsStudentLoading:false,statsStudentError:'',statsStudentHasMore:false,statsStudentTotal:0, statsFilter:{courseYear:'',termName:'',stage:'',subjectName:'',weekStart:'',teacherId:''}, statsFields:[], statsOptions:{}, statsOptionsLoading:false, statsLoading:false, statsError:'', statsReport:null, statsRows:[], statsDetailsLoading:false, statsDetailsError:'', statsHasMore:false, statsDetailsTotal:0, statsMetric:'registered', salaryOpen:false, salaryComponent:'', salaryComponentDetail:null, salaryScrollTarget:'', salaryDetail:null, salaryLoading:false, salaryError:'', salarySaving:false, salaryNeedsRefresh:false, salaryAttendanceInput:'', salaryAttendanceTotal:'0.00', salaryCanAdjust:false, salaryCanEditTotal:false, salaryEntryAllowed:false, salaryMonth:'', section:'home', date:'', loading:false, error:'', weekStart:'', weekEnd:'', lessons:[], refunds:[], teacherRows:[], teachers:[], total:0, refundTotal:'0.00', terms:['全部季度'], courses:['全部课程'], times:['全部时段'], termIndex:0, courseIndex:0, timeIndex:0 },
  onShow() { this.setData({salaryEntryAllowed:this.canViewSalary()});if(access.selected()!=='admin' || !access.has('admin') || !access.can('system:enrollment:list') || !access.can('system:tuition:list')) { this.invalidateStatistics();this.invalidateSalary();wx.showToast({title:'无权查看数据看板',icon:'none'}); return } if(!this.data.date){const now=new Date();this.setData({date:[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')})} this._statsVisible=true;if(['statistics','course-students'].includes(this.data.section))this.initStatistics();this.load(); if(access.can('system:finance:list')){if(!this.data.beginDate){const today=this.data.date;this.setData({beginDate:today.slice(0,7)+'-01',endDate:today})}this.loadFinance()} },
  async load() {
   const version=this._version=(this._version||0)+1; this.setData({loading:true,error:''})
@@ -152,23 +170,52 @@ Page({
  invalidateStatistics(){this.closeStatsStudent();this._statsVisible=false;this._statsVersion=(this._statsVersion||0)+1;this._statsOptionsVersion=(this._statsOptionsVersion||0)+1;this._statsDetailsVersion=(this._statsDetailsVersion||0)+1;this._statsApplied=null;this.setData({statsReport:null,statsCourses:[],statsCoursesTotal:0,statsCoursesHasMore:false,statsCourse:null,statsRows:[],statsDetailsTotal:0,statsHasMore:false,statsLoading:false,statsOptionsLoading:false,statsDetailsLoading:false,...(this.data.section==='course-students'?{section:'statistics'}:{})})},
  async initStatistics(){
   this._statsToken=this.statsSession();if(!this.statsAllowed())return;
-  if(!this.data.statsFilter.courseYear&&!this._statsInitialized)this.setData({'statsFilter':{...this.data.statsFilter,courseYear:String(new Date().getFullYear())}});
+  if(!this._statsInitialized)this.setData({statsFilter:{...this.data.statsFilter,...currentStatisticsPeriod()}})
   if(this._statsInitialized){this.buildStatsFields();return this.loadStatistics()}
   const v=this._statsOptionsVersion=(this._statsOptionsVersion||0)+1;this.setData({statsOptionsLoading:true,statsError:''});
   try{
    const r=await request({url:'/miniapp/admin/teaching-dashboard/statistics/options'});if(!this.statsAllowed()||v!==this._statsOptionsVersion)return;
-   const raw=r.data||{},options={},definitions=[['courseYear','年份','years','全部年份'],['termName','季度','terms','全部季度'],['stage','学段','stages','全部学段'],['subjectName','学科','subjects','全部学科'],['lessonNo','第几讲','lessons','全部讲次'],['teacherId','教师','teachers','全部教师']];
+   const raw=r.data||{},options={},definitions=[['courseYear','年份','years','全部年份'],['termName','季度','terms','全部季度'],['stage','学段','stages','全部学段'],['subjectName','学科','subjects','全部学科'],['teacherId','教师','teachers','全部教师']];
    definitions.forEach(([key,label,source,all])=>{options[key]=[{value:'',label:all},...(raw[source]||[]).map(o=>({value:String(o.value),label:o.label}))]});
-   const year=String(new Date().getFullYear());if(!options.courseYear.some(o=>o.value===year))options.courseYear.splice(1,0,{value:year,label:year+'年'});
-   const filters={...this.data.statsFilter};Object.keys(filters).forEach(key=>{if(!options[key].some(o=>o.value===String(filters[key])))filters[key]=''});
+   const year=currentStatisticsPeriod().courseYear;if(!options.courseYear.some(o=>o.value===year))options.courseYear.splice(1,0,{value:year,label:year+'年'});
+   const filters={...this.data.statsFilter};Object.keys(filters).forEach(key=>{if(options[key]&&!options[key].some(o=>o.value===String(filters[key])))filters[key]=''});
    this._statsInitialized=true;this.setData({statsOptions:options,statsFilter:filters});this.buildStatsFields();await this.loadStatistics();
   }catch(e){if(this.statsAllowed()&&v===this._statsOptionsVersion)this.setData({statsError:e.message||'筛选项加载失败'})}
   finally{if(this.statsAllowed()&&v===this._statsOptionsVersion)this.setData({statsOptionsLoading:false})}
  },
- buildStatsFields(){const labels={courseYear:'年份',termName:'季度',stage:'学段',subjectName:'学科',lessonNo:'第几讲',teacherId:'教师'};this.setData({statsFields:Object.keys(labels).map(key=>{const options=this.data.statsOptions[key]||[];const i=options.findIndex(o=>o.value===String(this.data.statsFilter[key]));return {key,label:labels[key],options,index:i<0?0:i,current:options[i<0?0:i]?.label||labels[key]}})})},
- statsQuery(){const data={};Object.entries(this.data.statsFilter).forEach(([key,value])=>{if(value!==''&&value!=null)data[key]=value});return data},
- statisticsChange(e){if(!this.statsAllowed()||this.data.statsOptionsLoading)return;const key=e.currentTarget.dataset.key,option=(this.data.statsOptions[key]||[])[Number(e.detail.value)];if(!option)return;this.setData({statsFilter:{...this.data.statsFilter,[key]:option.value}});this.buildStatsFields();return this.loadStatistics()},
- resetStatistics(){if(!this.statsAllowed())return;this.setData({statsFilter:{courseYear:String(new Date().getFullYear()),termName:'',stage:'',subjectName:'',lessonNo:'',teacherId:''}});this.buildStatsFields();return this.loadStatistics()},
+ buildStatsFields(){
+  const labels={courseYear:'年份',termName:'季度',stage:'学段',subjectName:'学科',weekStart:'周次',teacherId:'教师'}
+  const filter=this.data.statsFilter
+  const fields=Object.entries(labels).map(([key,label])=>{
+   const options=key==='weekStart'?weekOptions(filter.courseYear):this.data.statsOptions[key]||[]
+   const index=Math.max(0,options.findIndex(option=>option.value===String(filter[key])))
+   const disabled=!filter.courseYear&&(key==='termName'||key==='weekStart')
+   return {key,label,options,index,disabled,current:disabled?'请先选年份':options[index]?.label||label}
+  })
+  const statsWeekRange=filter.weekStart ? filter.weekStart+' 至 '+formatDate(addDays(weekStart(filter.weekStart),6)) : ''
+  this.setData({statsFields:fields,statsWeekRange})
+ },
+ statsQuery(){
+  const filter=this.data.statsFilter,data={}
+  for(const [key,value] of Object.entries(filter)){
+   if(value!==''&&value!=null&&(filter.courseYear||!['termName','weekStart'].includes(key)))data[key]=value
+  }
+  return data
+ },
+ statisticsChange(e){
+  if(!this.statsAllowed()||this.data.statsOptionsLoading)return
+  const key=e.currentTarget.dataset.key,field=this.data.statsFields.find(item=>item.key===key)
+  const option=field?.options[Number(e.detail.value)]
+  if(!option||field.disabled)return
+  const filter={...this.data.statsFilter,[key]:option.value}
+  if(key==='courseYear'&&option.value!==this.data.statsFilter.courseYear){
+   const period=currentStatisticsPeriod()
+   filter.termName=''
+   filter.weekStart=option.value===period.courseYear?period.weekStart:''
+  }
+  this.setData({statsFilter:filter});this.buildStatsFields();return this.loadStatistics()
+ },
+ resetStatistics(){if(!this.statsAllowed())return;this.setData({statsFilter:{...currentStatisticsPeriod(),termName:'',stage:'',subjectName:'',teacherId:''}});this.buildStatsFields();return this.loadStatistics()},
  async loadStatistics(more=false){
   if(!this.statsAllowed()||more&&this.data.statsLoading)return;
   if(!more){this.closeStatsStudent();this._statsDetailsVersion=(this._statsDetailsVersion||0)+1;this.setData({section:'statistics',statsCourse:null,statsRows:[],statsDetailsLoading:false});}

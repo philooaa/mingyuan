@@ -5,6 +5,7 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.system.shop.ShopRepository;
 import java.math.BigDecimal;
 import java.time.*;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -15,11 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class TeachingStatisticsService {
     private final ShopRepository db;
     public TeachingStatisticsService(ShopRepository db){this.db=db;}
-    public record Filter(Integer courseYear,String termName,String stage,String subjectName,Long teacherId,Integer lessonNo,Long scheduleId) {
+    public record Filter(Integer courseYear,String termName,String stage,String subjectName,Long teacherId,Integer lessonNo,Long scheduleId,LocalDate weekStart) {
         public Filter(Integer courseYear,String termName,String stage,String subjectName,Long teacherId,Integer lessonNo){this(courseYear,termName,stage,subjectName,teacherId,lessonNo,null);}
+        public Filter(Integer courseYear,String termName,String stage,String subjectName,Long teacherId,Integer lessonNo,Long scheduleId) {
+            this(courseYear,termName,stage,subjectName,teacherId,lessonNo,scheduleId,null);
+        }
         public Filter {
             termName=termName==null?"":termName.trim();stage=stage==null?"":stage.trim();subjectName=subjectName==null?"":subjectName.trim();
             if(courseYear!=null&&(courseYear<2000||courseYear>2100)||!Set.of("","primary","junior","senior").contains(stage)||termName.length()>64||subjectName.length()>64||teacherId!=null&&teacherId<=0||scheduleId!=null&&scheduleId<=0||lessonNo!=null&&(lessonNo<1||lessonNo>3661))throw new ServiceException("统计筛选条件无效");
+            if (weekStart!=null && (courseYear==null || weekStart.getDayOfWeek()!=DayOfWeek.MONDAY
+                    || courseYear<weekStart.getYear() || courseYear>weekStart.plusDays(6).getYear()))
+                throw new ServiceException("请选择属于该年份的统计周");
         }
     }
     private static String text(Object o){return o==null?"":o.toString();}
@@ -29,7 +36,7 @@ public class TeachingStatisticsService {
     private static String term(Object value){String s=text(value);if(s.startsWith("寒假"))return "寒假";if(s.startsWith("暑假"))return "暑假";if(s.startsWith("一对一"))return "一对一";return s;}
     // Deleted courses leave every statistics scope; disabled/closed-for-enrollment courses retain history.
     private List<Map<String,Object>> courses(){return db.rows("SELECT c.schedule_id,c.course_year,c.term_name,c.period_name,c.class_pattern,c.custom_dates,c.start_date,c.end_date,c.start_time,c.end_time,c.grade_name,c.subject_name,c.class_mode,c.course_class_name,c.teacher_id,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),c.teacher_name,'教师待配置') teacher_name FROM edu_course_schedule c LEFT JOIN sys_user u ON u.user_id=c.teacher_id WHERE c.del_flag='0' ORDER BY c.course_year DESC,c.schedule_id");}
-    private boolean courseMatches(Map<String,Object> c,Filter f){return (f.scheduleId()==null||text(f.scheduleId()).equals(text(c.get("scheduleId"))))&&(f.courseYear()==null||f.courseYear()==number(c.get("courseYear")))&&(f.termName().isEmpty()||f.termName().equals(term(c.get("termName"))))&&(f.stage().isEmpty()||f.stage().equals(stage(c.get("gradeName"))))&&(f.subjectName().isEmpty()||f.subjectName().equals(text(c.get("subjectName"))));}
+    private boolean courseMatches(Map<String,Object> c,Filter f){return (f.scheduleId()==null||text(f.scheduleId()).equals(text(c.get("scheduleId"))))&&(f.weekStart()!=null||f.courseYear()==null||f.courseYear()==number(c.get("courseYear")))&&(f.termName().isEmpty()||f.termName().equals(term(c.get("termName"))))&&(f.stage().isEmpty()||f.stage().equals(stage(c.get("gradeName"))))&&(f.subjectName().isEmpty()||f.subjectName().equals(text(c.get("subjectName"))));}
     private String ids(List<Map<String,Object>> courses){return courses.stream().map(c->"?").collect(Collectors.joining(","));}
     private Object[] args(List<Map<String,Object>> courses){return courses.stream().map(c->c.get("scheduleId")).toArray();}
     private List<Map<String,Object>> lessons(List<Map<String,Object>> courses){if(courses.isEmpty())return List.of();return db.rows("SELECT l.*,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),'教师待配置') teacher_name FROM edu_attendance_lesson l LEFT JOIN sys_user u ON u.user_id=l.teacher_id WHERE l.schedule_id IN ("+ids(courses)+") ORDER BY l.schedule_id,l.lesson_no",args(courses));}
@@ -57,9 +64,93 @@ public class TeachingStatisticsService {
         var rows=new ArrayList<Map<String,Object>>(db.rows("SELECT e.schedule_id,e.enrollment_id,COALESCE(e.student_id,a.student_id) student_id,e.lesson_account_id,e.student_name,e.class_date,1 start_lesson,NULL end_lesson,'ENROLLED' source FROM edu_enrollment e LEFT JOIN edu_student_lesson_account a ON a.account_id=e.lesson_account_id AND a.parent_id=e.parent_id WHERE e.schedule_id IN ("+in+") AND e.del_flag='0' AND COALESCE(e.bill_type,'')<>'CART_ORDER' AND COALESCE(e.enrollment_status,'') NOT IN ('2','3','已取消','已拒绝','老师已拒绝') AND NOT EXISTS(SELECT 1 FROM edu_attendance_membership m WHERE m.schedule_id=e.schedule_id AND (m.enrollment_id=e.enrollment_id OR (m.source NOT IN ('OFFLINE','LINKED_OFFLINE') AND m.student_id=COALESCE(e.student_id,a.student_id))))",args(courses)));
         rows.addAll(db.rows("SELECT m.schedule_id,m.enrollment_id,m.student_id,st.student_name,NULL class_date,m.start_lesson,m.end_lesson,m.source,m.payment_status FROM edu_attendance_membership m JOIN edu_student st ON st.student_id=m.student_id LEFT JOIN edu_enrollment e ON e.enrollment_id=m.enrollment_id WHERE m.schedule_id IN ("+in+") AND st.del_flag='0' AND (m.source='ENROLLED' OR (m.source IN ('OFFLINE','LINKED_OFFLINE') AND m.enrollment_id IS NOT NULL)) AND (m.end_lesson IS NULL OR m.end_lesson>=m.start_lesson) AND (m.enrollment_id IS NULL OR (e.del_flag='0' AND COALESCE(e.bill_type,'')<>'CART_ORDER' AND COALESCE(e.enrollment_status,'') NOT IN ('2','3','已取消','已拒绝','老师已拒绝')))",args(courses)));return PaidClassAdmission.registrations(db,rows);
     }
-    private List<Map<String,Object>> consumed(List<Map<String,Object>> courses){if(courses.isEmpty())return List.of();var values=new ArrayList<Object>(Arrays.asList(args(courses)));values.add(LocalDateTime.now(ZoneId.of("Asia/Shanghai")));
-        return db.rows("SELECT r.sign_in_id,r.schedule_id,r.enrollment_id,COALESCE(r.student_id,e.student_id,a.student_id) student_id,e.lesson_account_id,r.student_name,r.class_date,l.lesson_no,COALESCE(l.teacher_id,c.teacher_id) teacher_id,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),c.teacher_name,'教师待配置') teacher_name,COALESCE(l.start_time,c.start_time) start_time,COALESCE(l.end_time,c.end_time) end_time FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id LEFT JOIN edu_enrollment e ON e.enrollment_id=r.enrollment_id LEFT JOIN edu_student_lesson_account a ON a.account_id=e.lesson_account_id AND a.parent_id=e.parent_id LEFT JOIN edu_attendance_lesson l ON l.lesson_id=(SELECT MIN(z.lesson_id) FROM edu_attendance_lesson z WHERE z.schedule_id=r.schedule_id AND z.class_date=r.class_date) LEFT JOIN sys_user u ON u.user_id=COALESCE(l.teacher_id,c.teacher_id) WHERE r.schedule_id IN ("+ids(courses)+") AND r.del_flag='0' AND r.sign_status IN ('1','4','5') AND COALESCE(NULLIF(TRIM(r.review_stage),''),CASE WHEN r.review_status='1' THEN 'FINAL' ELSE '' END)='FINAL' AND TIMESTAMP(r.class_date,COALESCE(l.end_time,c.end_time))<=? ORDER BY r.class_date DESC,r.schedule_id,r.sign_in_id",values.toArray());
+    public static LocalDate mondayOf(LocalDate day) {
+        return day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
     }
+
+    private static boolean inWeek(LocalDate date, Filter f) {
+        return f.weekStart()==null || date!=null && !date.isBefore(f.weekStart()) && date.isBefore(f.weekStart().plusWeeks(1));
+    }
+
+    private List<Map<String,Object>> completedAttendance(List<Map<String,Object>> courses, LocalDate start, LocalDate end) {
+        if(courses!=null&&courses.isEmpty())return List.of();
+        var values=new ArrayList<Object>();
+        values.add(LocalDateTime.now(ZoneId.of("Asia/Shanghai")));
+        var scope=new StringBuilder();
+        if(courses!=null) {
+            scope.append(" AND r.schedule_id IN (").append(ids(courses)).append(")");
+            values.addAll(Arrays.asList(args(courses)));
+        }
+        if(start!=null) {
+            scope.append(" AND r.class_date>=? AND r.class_date<?");
+            values.add(start);
+            values.add(end);
+        }
+        var rows=db.rows("""
+            SELECT r.sign_in_id,r.schedule_id,r.enrollment_id,COALESCE(r.student_id,e.student_id,a.student_id) student_id,
+                   e.lesson_account_id,r.student_name,r.class_date,c.class_mode,c.course_year,c.term_name,c.course_class_name,
+                   COALESCE(l.teacher_id,c.teacher_id) teacher_id,
+                   COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(TRIM(u.nick_name),''),c.teacher_name,'教师待配置') teacher_name,
+                   COALESCE(l.start_time,c.start_time) start_time,COALESCE(l.end_time,c.end_time) end_time,
+                   CONCAT(TIME_FORMAT(COALESCE(l.start_time,c.start_time),'%H:%i'),'-',TIME_FORMAT(COALESCE(l.end_time,c.end_time),'%H:%i')) time_slot
+            FROM edu_class_sign_in r JOIN edu_course_schedule c ON c.schedule_id=r.schedule_id AND c.del_flag='0'
+            LEFT JOIN edu_enrollment e ON e.enrollment_id=r.enrollment_id
+            LEFT JOIN edu_student_lesson_account a ON a.account_id=e.lesson_account_id AND a.parent_id=e.parent_id
+            LEFT JOIN edu_attendance_lesson l ON l.lesson_id=(SELECT MIN(z.lesson_id) FROM edu_attendance_lesson z WHERE z.schedule_id=r.schedule_id AND z.class_date=r.class_date)
+            LEFT JOIN sys_user u ON u.user_id=COALESCE(l.teacher_id,c.teacher_id)
+            WHERE r.del_flag='0' AND r.sign_status IN ('1','4','5')
+              AND COALESCE(NULLIF(TRIM(r.review_stage),''),CASE WHEN r.review_status='1' THEN 'FINAL' ELSE '' END)='FINAL'
+              AND TIMESTAMP(r.class_date,COALESCE(l.end_time,c.end_time))<=?
+            """+scope+" ORDER BY r.class_date DESC,r.schedule_id,r.sign_in_id",values.toArray());
+
+        var result=new LinkedHashMap<String,Map<String,Object>>();
+        for(var row:rows) {
+            String date=ScheduleCalendar.date(row.get("classDate")).toString();
+            String key=text(row.get("scheduleId"))+"@"+date+"@"+identity(row);
+            row.put("classDate",date);
+            row.put("recordKey",key);
+            row.put("personCount","2".equals(text(row.get("classMode")))?new BigDecimal("1.5"):BigDecimal.ONE);
+            result.putIfAbsent(key,row);
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> weeklyLessons(LocalDate start) {
+        var groups=completedAttendance(null,start,start.plusWeeks(1)).stream().collect(Collectors.groupingBy(
+            r->r.get("scheduleId")+"@"+r.get("classDate"),LinkedHashMap::new,Collectors.toList()));
+        return groups.values().stream().map(rows->{
+            var first=rows.get(0);
+            Map<String,Object> lesson=new LinkedHashMap<>();
+            for(String key:List.of("scheduleId","classDate","courseClassName","teacherName","timeSlot","courseYear","termName"))
+                lesson.put(key,first.get(key));
+            lesson.put("actualCount",rows.size());
+            lesson.put("consumptionCount",personCount(rows));
+            return lesson;
+        }).toList();
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> weeklyHistory(LocalDate start, LocalDate end) {
+        var groups=completedAttendance(null,start,end).stream().collect(Collectors.groupingBy(
+            r->mondayOf(ScheduleCalendar.date(r.get("classDate"))),LinkedHashMap::new,Collectors.toList()));
+        return groups.entrySet().stream().map(entry->Map.<String,Object>of("weekStart",entry.getKey().toString(),
+            "actualCount",entry.getValue().size(),"consumptionCount",personCount(entry.getValue()))).toList();
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> lessonDetails(long scheduleId, LocalDate day) {
+        return completedAttendance(List.of(Map.of("scheduleId",scheduleId)),day,day.plusDays(1)).stream()
+            .sorted(Comparator.comparing(r->text(r.get("studentName"))))
+            .map(row->{
+                Map<String,Object> detail=new LinkedHashMap<>();
+                for(String key:List.of("recordKey","studentName","courseClassName","classDate","timeSlot"))
+                    detail.put(key,row.get(key));
+                detail.put("consumptionCount",row.get("personCount"));
+                return detail;
+            }).toList();
+    }
+
     private static String identity(Map<String,Object> row){for(String key:List.of("studentId","lessonAccountId","enrollmentId","signInId"))if(row.get(key)!=null)return key+":"+row.get(key);return "name:"+text(row.get("studentName"));}
     private static Map<String,Object> decorated(Map<String,Object> course,Map<String,Object> row){var d=new LinkedHashMap<String,Object>(row);for(String key:List.of("courseClassName","courseYear","termName","subjectName","gradeName","classMode"))d.put(key,course.get(key));if(d.get("classDate")!=null)d.put("classDate",text(ScheduleCalendar.date(d.get("classDate"))));d.put("stage",stage(course.get("gradeName")));d.putIfAbsent("teacherId",course.get("teacherId"));d.putIfAbsent("teacherName",course.get("teacherName"));return d;}
     private static boolean teacherMatches(Map<String,Object> row,Filter f){return f.teacherId()==null||text(f.teacherId()).equals(text(row.get("teacherId")));}
@@ -68,13 +159,52 @@ public class TeachingStatisticsService {
     public Report report(Filter f){
         var selected=courses().stream().filter(c->courseMatches(c,f)).toList();var courseMap=new HashMap<String,Map<String,Object>>();selected.forEach(c->courseMap.put(text(c.get("scheduleId")),c));
         var calendar=calendar(selected,lessons(selected),adjustments(selected));var registered=new LinkedHashMap<String,Map<String,Object>>();
-        for(var candidate:registrations(selected)){var c=courseMap.get(text(candidate.get("scheduleId")));Map<String,Object> lesson=null;if(f.lessonNo()!=null){lesson=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->number(l.get("lessonNo"))==f.lessonNo()).findFirst().orElse(null);if(lesson==null||yes(lesson.get("cancelled"))||lesson.get("classDate")==null)continue;if(number(candidate.get("startLesson"))>number(lesson.get("membershipNo"))||candidate.get("endLesson")!=null&&number(candidate.get("endLesson"))<number(lesson.get("membershipNo")))continue;if(candidate.get("classDate")!=null&&!Objects.equals(ScheduleCalendar.date(candidate.get("classDate")),ScheduleCalendar.date(lesson.get("classDate"))))continue;if(!inSnapshot(candidate,lesson))continue;}
-            var d=decorated(c,candidate);if(lesson!=null){d.put("lessonNo",f.lessonNo());d.put("classDate",text(ScheduleCalendar.date(lesson.get("classDate"))));if(lesson.get("teacherId")!=null){d.put("teacherId",lesson.get("teacherId"));d.put("teacherName",lesson.get("teacherName"));}}if(!teacherMatches(d,f))continue;d.put("recordKey",text(c.get("scheduleId"))+"@"+identity(candidate));d.put("personCount",1);registered.putIfAbsent(text(d.get("recordKey")),d);
+        for(var candidate:registrations(selected)){
+            var course=courseMap.get(text(candidate.get("scheduleId")));
+            var row=decorated(course,candidate);
+            if(f.weekStart()!=null||f.lessonNo()!=null){
+                var lecture=calendar.getOrDefault(text(course.get("scheduleId")),List.of()).stream()
+                    .filter(l->matchesPeriod(l,f)&&!yes(l.get("cancelled"))&&l.get("classDate")!=null)
+                    .filter(l->activeRegistration(candidate,l)&&teacherMatches(l,f)).findFirst().orElse(null);
+                if(lecture==null)continue;
+                if(f.lessonNo()!=null){
+                    row.put("lessonNo",f.lessonNo());
+                    row.put("classDate",text(ScheduleCalendar.date(lecture.get("classDate"))));
+                }
+                row.put("teacherId",lecture.get("teacherId"));row.put("teacherName",lecture.get("teacherName"));
+            }else if(!teacherMatches(row,f))continue;
+            row.put("recordKey",course.get("scheduleId")+"@"+identity(candidate));
+            row.put("personCount",1);
+            registered.putIfAbsent(text(row.get("recordKey")),row);
         }
-        var consumed=new LinkedHashMap<String,Map<String,Object>>();BigDecimal total=BigDecimal.ZERO;
-        for(var raw:consumed(selected)){var c=courseMap.get(text(raw.get("scheduleId")));LocalDate day=ScheduleCalendar.date(raw.get("classDate"));int no=calendar.getOrDefault(text(c.get("scheduleId")),List.of()).stream().filter(l->Objects.equals(ScheduleCalendar.date(l.get("classDate")),day)).mapToInt(l->number(l.get("lessonNo"))).findFirst().orElse(0);if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(raw,f))continue;var d=decorated(c,raw);d.put("lessonNo",no);d.put("classDate",text(ScheduleCalendar.date(raw.get("classDate"))));BigDecimal count="2".equals(text(c.get("classMode")))?new BigDecimal("1.5"):BigDecimal.ONE;d.put("personCount",count);String key=text(c.get("scheduleId"))+"@"+d.get("classDate")+"@"+identity(raw);d.put("recordKey",key);if(consumed.putIfAbsent(key,d)==null)total=total.add(count);
-        }return new Report(new ArrayList<>(registered.values()),new ArrayList<>(consumed.values()),total);
+        var consumed=new ArrayList<Map<String,Object>>();
+        LocalDate weekStart=f.weekStart();
+        for(var raw:completedAttendance(selected,weekStart,weekStart==null?null:weekStart.plusWeeks(1))){
+            var course=courseMap.get(text(raw.get("scheduleId")));
+            LocalDate day=ScheduleCalendar.date(raw.get("classDate"));
+            int no=calendar.getOrDefault(text(course.get("scheduleId")),List.of()).stream()
+                .filter(l->Objects.equals(ScheduleCalendar.date(l.get("classDate")),day))
+                .mapToInt(l->number(l.get("lessonNo"))).findFirst().orElse(0);
+            if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(raw,f))continue;
+            var row=decorated(course,raw);row.put("lessonNo",no);
+            consumed.add(row);
+        }
+        return new Report(new ArrayList<>(registered.values()),consumed,personCount(consumed));
     }
+
+    private boolean matchesPeriod(Map<String,Object> lesson, Filter f) {
+        return (f.lessonNo()==null||f.lessonNo()==number(lesson.get("lessonNo")))
+            && inWeek(ScheduleCalendar.date(lesson.get("classDate")),f);
+    }
+
+    private boolean activeRegistration(Map<String,Object> candidate, Map<String,Object> lesson) {
+        int slot=number(lesson.get("membershipNo"));
+        return number(candidate.get("startLesson"))<=slot
+            && (candidate.get("endLesson")==null||number(candidate.get("endLesson"))>=slot)
+            && (candidate.get("classDate")==null||Objects.equals(ScheduleCalendar.date(candidate.get("classDate")),ScheduleCalendar.date(lesson.get("classDate"))))
+            && inSnapshot(candidate,lesson);
+    }
+
     @Transactional(readOnly=true)
     public Map<String,Object> summary(Filter f){var r=report(f);return Map.of("registeredCount",r.registered().size(),"consumedCount",r.consumptionCount(),"consumedActualCount",r.consumed().size());}
     @Transactional(readOnly=true)
@@ -129,7 +259,11 @@ public class TeachingStatisticsService {
         var rows=new ArrayList<Map<String,Object>>();
         for(var course:selected) {
             String id=text(course.get("scheduleId"));var regs=registered.getOrDefault(id,List.of());var signs=consumed.getOrDefault(id,List.of());
-            if(f.lessonNo()!=null) {
+            if(f.weekStart()!=null){
+                boolean hasLecture=calendar.getOrDefault(id,List.of()).stream()
+                    .anyMatch(l->!yes(l.get("cancelled"))&&matchesPeriod(l,f)&&teacherMatches(l,f));
+                if(!hasLecture&&regs.isEmpty()&&signs.isEmpty())continue;
+            } else if(f.lessonNo()!=null) {
                 var lecture=calendar.getOrDefault(id,List.of()).stream().filter(l->number(l.get("lessonNo"))==f.lessonNo()).findFirst().orElse(null);
                 if(lecture==null&&regs.isEmpty()&&signs.isEmpty())continue;
                 if(f.teacherId()!=null&&regs.isEmpty()&&signs.isEmpty()&&(lecture==null||!teacherMatches(lecture,f)))continue;
@@ -163,10 +297,9 @@ public class TeachingStatisticsService {
         var calendar=calendar(courses,lessons(courses),adjustments(courses));
         for(var course:courses)for(var lecture:calendar.getOrDefault(text(course.get("scheduleId")),List.of())) {
             int no=number(lecture.get("lessonNo"));LocalDate date=ScheduleCalendar.date(lecture.get("classDate"));
-            if(f.lessonNo()!=null&&f.lessonNo()!=no||!teacherMatches(lecture,f))continue;
+            if(!matchesPeriod(lecture,f)||!teacherMatches(lecture,f))continue;
             var consumed=signs.stream().filter(r->Objects.equals(date,ScheduleCalendar.date(r.get("classDate")))&&no==number(r.get("lessonNo"))).toList();
-            int slot=number(lecture.get("membershipNo"));
-            boolean eligible=registrations.stream().anyMatch(r->number(r.get("startLesson"))<=slot&&(r.get("endLesson")==null||number(r.get("endLesson"))>=slot)&&(r.get("classDate")==null||Objects.equals(ScheduleCalendar.date(r.get("classDate")),date))&&inSnapshot(r,lecture));
+            boolean eligible=registrations.stream().anyMatch(r->activeRegistration(r,lecture));
             if(!eligible&&consumed.isEmpty())continue;
             var row=decorated(course,lecture);row.remove("rosterSnapshot");row.put("originalDate",text(ScheduleCalendar.date(lecture.get("originalDate"))));row.put("classDate",date==null?"":date.toString());row.put("recordKey",course.get("scheduleId")+"@lecture:"+no);row.put("personCount",personCount(consumed));row.put("consumed",!consumed.isEmpty());row.put("consumptionStatus",!consumed.isEmpty()?"已消课":yes(lecture.get("cancelled"))?"停课":"未消课");rows.add(row);
             for(var sign:consumed)included.add(text(sign.get("recordKey")));

@@ -28,6 +28,48 @@ test('file picker round trip preserves uploaded proofs and changing accounts cle
  const h=harness();h.setDetail({refundStatus:'WAIT_ARCHIVE',version:1});await h.p.onShow();h.p.setData({evidence:[{key:'proof',name:'退款记录'}]});h.p._choosing=true;h.p.onHide();await h.p.onShow();assert.equal(h.p.data.evidence.length,1)
  h.store.set('token','other');h.p.onHide();await h.p.onShow();assert.equal(h.p.data.evidence.length,0);assert.equal(h.p.data.uploading,false)
 })
+test('refund evidence supports album, camera and chat file selection',async()=>{
+ for(const index of [0,1,2]){
+  const h=harness();h.setDetail({refundStatus:'WAIT_ARCHIVE',version:1});await h.p.onShow()
+  h.p.setData({evidence:[{key:'existing',name:'原凭证'}]})
+  let picker,uploaded
+  h.wx.showActionSheet=options=>{assert.equal(options.itemList.length,3);options.success({tapIndex:index})}
+  h.wx.chooseMedia=options=>{assert.notEqual(index,2);picker=options}
+  h.wx.chooseMessageFile=options=>{assert.equal(index,2);picker=options}
+  h.wx.uploadFile=options=>{
+   uploaded=options
+   options.success({statusCode:200,data:JSON.stringify({code:200,data:{evidenceKey:'new-proof'}})})
+  }
+  h.p.chooseEvidence()
+  assert.equal(picker.count,index===1?1:5)
+  if(index!==2){
+   assert.equal(picker.sourceType[0],index===0?'album':'camera')
+   assert.equal(picker.mediaType[0],'image')
+  }else assert.ok(picker.extension.includes('pdf'))
+  h.p.onHide()
+  await picker.success({tempFiles:[index===2?{path:'/tmp/refund.pdf',name:'退款.pdf',size:500}:{tempFilePath:'/tmp/photo.jpg',size:500}]})
+  await h.p.onShow()
+  assert.equal(uploaded.filePath,index===2?'/tmp/refund.pdf':'/tmp/photo.jpg')
+  assert.equal(uploaded.url,'http://localhost'+base+'/9007199254740993/evidence')
+  assert.equal(h.p.data.evidence[1].key,'new-proof')
+  assert.equal(h.p.data.uploading,false)
+ }
+})
+test('picker cancellation, oversized photos and late selections after switching accounts do not upload',async()=>{
+ const h=harness();h.setDetail({refundStatus:'WAIT_ARCHIVE',version:1});await h.p.onShow()
+ let picker,uploads=0
+ h.wx.showActionSheet=options=>options.success({tapIndex:0})
+ h.wx.chooseMedia=options=>{picker=options}
+ h.wx.uploadFile=()=>{uploads++}
+ h.p.chooseEvidence();picker.fail({errMsg:'chooseMedia:fail cancel'})
+ assert.equal(h.p.data.error,'')
+ h.p.chooseEvidence();await picker.success({tempFiles:[{tempFilePath:'/tmp/photo.jpg',size:10*1024*1024+1}]})
+ assert.match(h.p.data.error,/10MB/)
+ h.p.chooseEvidence();h.p.onHide();h.store.set('token','other');await h.p.onShow()
+ await picker.success({tempFiles:[{tempFilePath:'/tmp/photo.jpg',size:800}]})
+ assert.equal(h.p.data.evidence.length,0)
+ assert.equal(uploads,0)
+})
 test('a late response from a previous session cannot restore refund actions',async()=>{
  let finish;const h=harness('education',o=>o.url===base+'/9007199254740993'?new Promise(r=>finish=r):undefined);const loading=h.p.onShow();await new Promise(r=>setImmediate(r));h.store.set('token','changed');finish({data:{courseRefundId:'9007199254740993',refundStatus:'WAIT_ARCHIVE',amount:'100.00'}});await loading;assert.equal(h.p.data.detail,null)
 })

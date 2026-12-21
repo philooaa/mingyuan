@@ -139,7 +139,6 @@ Page({
         ratePrimary1on1: cfg ? cfg.ratePrimary1on1 : '',
         rateJunior1on1: cfg ? cfg.rateJunior1on1 : '',
         rateSenior1on1: cfg ? cfg.rateSenior1on1 : '',
-        classHoursPerSession: cfg ? cfg.classHoursPerSession : '',
         remark: cfg ? (cfg.remark || '') : ''
       }
     })
@@ -157,7 +156,7 @@ Page({
       teacherName: f.saveName || f.teacherName,
       status: '0'
     }
-    const map = { baseSalary: 'baseSalary', ratePrimaryClass: 'ratePrimaryClass', rateJhClass: 'rateJhClass', rateSpecialClass: 'rateSpecialClass', ratePrimary1on1: 'ratePrimary1on1', rateJunior1on1: 'rateJunior1on1', rateSenior1on1: 'rateSenior1on1', classHoursPerSession: 'classHoursPerSession' }
+    const map = { baseSalary: 'baseSalary', ratePrimaryClass: 'ratePrimaryClass', rateJhClass: 'rateJhClass', rateSpecialClass: 'rateSpecialClass', ratePrimary1on1: 'ratePrimary1on1', rateJunior1on1: 'rateJunior1on1', rateSenior1on1: 'rateSenior1on1' }
     let hasVal = false
     Object.keys(map).forEach((k) => { if (f[k] !== '' && f[k] != null) { payload[map[k]] = num(f[k]); hasVal = true } })
     payload.classAttendanceUnitPrice=Number(attendancePrice || 0)

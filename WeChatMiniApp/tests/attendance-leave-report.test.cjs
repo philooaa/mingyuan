@@ -127,8 +127,7 @@ test('custom mode validates fields and submits a single custom payload while bus
  await p.submitMakeup();assert.ok(notices.at(-1).includes('日期'))
  Object.assign(p.data,{makeupDate:'2026-12-01',makeupStartTime:'10:00',makeupEndTime:'09:00',makeupLocation:'教室'})
  await p.submitMakeup();assert.ok(notices.at(-1).includes('结束时间'))
- p.data.makeupEndTime='11:00';p.data.makeupLocation=' ';await p.submitMakeup();assert.ok(notices.at(-1).includes('地点'))
- p.data.makeupLocation=' 一号教室 ';p.data.makeupRemark='x'.repeat(501);await p.submitMakeup();assert.ok(notices.at(-1).includes('500'))
+ p.data.makeupEndTime='11:00';p.data.makeupLocation=' 一号教室 ';p.data.makeupRemark='x'.repeat(501);await p.submitMakeup();assert.ok(notices.at(-1).includes('500'))
  p.data.makeupRemark=' 备注 ';const pending=p.submitMakeup();await new Promise(r=>setImmediate(r));await p.submitMakeup();p.chooseMakeupType({currentTarget:{dataset:{type:'CLASS'}}});assert.equal(p.data.makeupType,'CUSTOM')
  const posts=calls.filter(o=>o.method==='POST');assert.equal(posts.length,1);assert.deepEqual(JSON.parse(JSON.stringify(posts[0].data)),{signInId:101,mode:'CUSTOM',classDate:'2026-12-01',startTime:'10:00',endTime:'11:00',location:'一号教室',remark:'备注'})
  write.resolve({data:{}});await pending
@@ -140,15 +139,6 @@ test('mode switches clear stale targets and custom fields and invalidate old opt
  await p.chooseMakeupVenue({detail:{value:'1'}});assert.equal(p.data.makeupLocation,'线上')
  p.chooseMakeupType({currentTarget:{dataset:{type:'CLASS'}}});assert.equal(p.data.makeupLocation,'');assert.equal(p.data.makeupCourseIndex,-1);assert.equal(p.data.makeupLessonIndex,-1)
  await p.submitMakeup();assert.ok(!calls.some(o=>o.method==='POST'))
-})
-
-test('custom start accepts later today and rejects current or past start',async()=>{
- const {p,calls,notices}=harness(async o=>({data:o.url.endsWith('/options')?{}:report}),'teacher','2026-11-23T10:00:00+08:00')
- await p.onShow();await p.openMakeup(event(101));p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
- Object.assign(p.data,{makeupDate:'2026-11-23',makeupStartTime:'10:00',makeupEndTime:'12:00',makeupLocation:'教室'})
- await p.submitMakeup();assert.ok(notices.at(-1).includes('当前时间'));assert.ok(!calls.some(o=>o.method==='POST'))
- p.data.makeupDate='2026-11-22';await p.submitMakeup();assert.ok(!calls.some(o=>o.method==='POST'))
- p.data.makeupDate='2026-11-23';p.data.makeupStartTime='11:00';await p.submitMakeup();assert.equal(calls.filter(o=>o.method==='POST').length,1)
 })
 
 test('mixed-role accounts expose actions only in the selected teacher workspace',async()=>{
@@ -163,15 +153,21 @@ test('missing server report permission leaves teacher actions read-only',async()
  const {p}=harness(async()=>({data:{rows:report.rows,total:1}}));await p.onShow();await p.openMakeup(event(101));assert.equal(p.data.readOnly,true);assert.equal(p.data.makeupOpen,false)
 })
 
-test('custom China time uses China today and rejects past times independently of device timezone',async()=>{
- const {p,calls,notices}=harness(async o=>({data:o.url.endsWith('/options')?{}:report}),'teacher','2026-11-23T00:30:00+08:00')
- await p.onShow();await p.openMakeup(event(101));assert.equal(p.data.makeupToday,'2026-11-23')
- p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
- Object.assign(p.data,{makeupDate:'2026-11-23',makeupStartTime:'00:29',makeupEndTime:'01:00',makeupLocation:'教室'})
- await p.submitMakeup();assert.ok(notices.at(-1).includes('当前时间'));assert.ok(!calls.some(o=>o.method==='POST'))
- p.data.makeupStartTime='00:31';await p.submitMakeup();assert.equal(calls.filter(o=>o.method==='POST').length,1)
+test('custom makeup accepts a past date without a classroom',async()=>{
+ const {p,calls}=harness(async o=>{
+  if(o.url.endsWith('/classrooms'))throw new Error('教室列表未加载')
+  return {data:o.url.endsWith('/options')?{}:report}
+ },'teacher','2026-11-23T00:30:00+08:00')
+ await p.onShow();await p.openMakeup(event(101))
+ await p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
+ Object.assign(p.data,{makeupDate:'2026-11-22',makeupStartTime:'16:00',makeupEndTime:'17:23'})
+ await p.submitMakeup()
+ const post=calls.find(o=>o.method==='POST')
+ assert.equal(post.data.classDate,'2026-11-22')
+ assert.equal(post.data.location,'线下')
+ assert.equal(post.data.classroomId,undefined)
  const markup=fs.readFileSync(path.join(__dirname,'../pages/attendance-leave-report/attendance-leave-report.wxml'),'utf8')
- assert.match(markup,/mode="date"[^>]*start="{{makeupToday}}"/)
+ assert.doesNotMatch(markup,/start="{{makeupToday}}"/)
 })
 
 test('confirmation rechecks refreshed write permission and plan identity before sending',async()=>{
@@ -201,28 +197,24 @@ test('teachers open the exact scheduled makeup lesson from the leave report',asy
  assert.deepEqual(staff.routes,[])
 })
 
-test('custom makeup refreshes rooms when time changes and supports an online session',async()=>{
- const first=deferred(),second=deferred()
+test('classroom choices are independent of the date and stale responses do not switch the venue',async()=>{
+ const rooms=deferred()
  const {p,calls}=harness(async o=>{
-  if(o.url.endsWith('/classrooms'))return o.data.endTime==='11:00'?first.promise:second.promise
+  if(o.url.endsWith('/classrooms'))return rooms.promise
   return {data:o.url.endsWith('/options')?{}:report}
  },'teacher','2026-11-23T00:00:00+08:00')
  await p.onShow()
  await p.openMakeup(event(101))
- p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
+ const loading=p.chooseMakeupType({currentTarget:{dataset:{type:'CUSTOM'}}})
  const change=(field,value)=>p.makeupCustomInput({currentTarget:{dataset:{field}},detail:{value}})
- await change('makeupDate','2026-11-24')
- await change('makeupStartTime','10:00')
- const stale=change('makeupEndTime','11:00')
- const newer=change('makeupEndTime','11:30')
- second.resolve({data:[{classroomId:2,campusName:'万达',classroomName:'教室二'}]})
- await newer
- first.resolve({data:[{classroomId:1,classroomName:'过时教室'}]})
- await stale
- assert.equal(p.data.makeupRooms[0].classroomId,2)
- p.chooseMakeupRoom({detail:{value:'0'}})
- assert.equal(p.data.makeupLocation,'万达 · 教室二')
- p.chooseMakeupVenue({detail:{value:'1'}})
+ change('makeupDate','2026-11-22')
+ change('makeupStartTime','10:00')
+ change('makeupEndTime','11:30')
+ assert.deepEqual(Object.keys(calls.find(o=>o.url.endsWith('/classrooms')).data),['signInId'])
+ await p.chooseMakeupVenue({detail:{value:'1'}})
+ rooms.resolve({data:[{classroomId:2,campusName:'万达',classroomName:'教室二'}]})
+ await loading
+ assert.equal(p.data.makeupRooms.length,0)
  await p.submitMakeup()
  const post=calls.find(o=>o.method==='POST')
  assert.equal(post.data.location,'线上')

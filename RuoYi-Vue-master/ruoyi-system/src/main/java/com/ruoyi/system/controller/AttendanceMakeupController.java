@@ -15,9 +15,8 @@ public class AttendanceMakeupController {
             @RequestParam(required=false) Long scheduleId,@RequestParam(defaultValue="") String keyword) {
         return AjaxResult.success(service.options(signInId,scheduleId,keyword));
     }
-    @GetMapping("/classrooms") public AjaxResult classrooms(@RequestParam long signInId,
-            @RequestParam String classDate,@RequestParam String startTime,@RequestParam String endTime) {
-        return AjaxResult.success(service.classrooms(signInId,classDate,startTime,endTime));
+    @GetMapping("/classrooms") public AjaxResult classrooms(@RequestParam long signInId) {
+        return AjaxResult.success(service.classrooms(signInId));
     }
     @PostMapping public AjaxResult arrange(@RequestBody AttendanceMakeupService.ArrangeRequest input) {
         return AjaxResult.success(service.arrange(input));
