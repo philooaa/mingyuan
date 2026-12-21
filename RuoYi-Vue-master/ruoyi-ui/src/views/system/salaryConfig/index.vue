@@ -93,12 +93,6 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="班课时长" align="center" width="95">
-        <template slot-scope="scope">
-          <span v-if="scope.row.configId">{{ scope.row.classHoursPerSession || 2 }} 时/次</span>
-          <span v-else class="muted">2 时/次</span>
-        </template>
-      </el-table-column>
 
       <el-table-column label="状态" align="center" width="80">
         <template slot-scope="scope">
@@ -241,29 +235,12 @@
         </el-form-item>
 
         <el-divider content-position="left">其他</el-divider>
-        <el-row>
-          <el-col :span="12">
-            <el-form-item label="班课时长(时/次)">
-              <el-input-number
-                v-model="form.classHoursPerSession"
-                :min="0.5"
-                :max="6"
-                :precision="1"
-                :step="0.5"
-                controls-position="right"
-                style="width: 160px"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="状态">
-              <el-radio-group v-model="form.status">
-                <el-radio label="0">正常</el-radio>
-                <el-radio label="1">停用</el-radio>
-              </el-radio-group>
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <el-form-item label="状态">
+          <el-radio-group v-model="form.status">
+            <el-radio label="0">正常</el-radio>
+            <el-radio label="1">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" placeholder="请输入备注" />
         </el-form-item>
@@ -337,7 +314,6 @@ export default {
         ratePrimary1on1: 0,
         rateJunior1on1: 0,
         rateSenior1on1: 0,
-        classHoursPerSession: 2.0,
         commissionAmount: 0,
         classAttendanceUnitPrice: 0,
         status: "0",
@@ -360,7 +336,6 @@ export default {
         this.form.ratePrimary1on1 = 0
         this.form.rateJunior1on1 = 0
         this.form.rateSenior1on1 = 0
-        this.form.classHoursPerSession = 2.0
         this.form.commissionAmount = 0
         this.form.classAttendanceUnitPrice = 0
         this.form.status = "0"
@@ -385,7 +360,6 @@ export default {
           ratePrimary1on1: this.form.ratePrimary1on1,
           rateJunior1on1: this.form.rateJunior1on1,
           rateSenior1on1: this.form.rateSenior1on1,
-          classHoursPerSession: this.form.classHoursPerSession,
           commissionAmount: this.form.commissionAmount,
           classAttendanceUnitPrice: this.form.classAttendanceUnitPrice == null ? 0 : this.form.classAttendanceUnitPrice,
           status: this.form.status,

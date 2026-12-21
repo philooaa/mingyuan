@@ -5,8 +5,8 @@
   <view class="card statistics-filter">
    <view class="statistics-filter-head"><text>统计筛选</text><text class="back" bindtap="resetStatistics">重置</text></view>
    <view wx:if="{{statsOptionsLoading}}" class="muted">筛选项加载中…</view>
-   <view class="statistics-fields"><picker wx:for="{{statsFields}}" wx:key="key" range="{{item.options}}" range-key="label" value="{{item.index}}" data-key="{{item.key}}" bindchange="statisticsChange" disabled="{{statsOptionsLoading}}"><view class="statistics-field"><view class="muted">{{item.label}}</view><view class="statistics-selection">{{item.current}} ▾</view></view></picker></view>
-   <view class="muted">按课程年份、季度统计；两个数据使用相同筛选条件。</view>
+   <view class="statistics-fields"><picker wx:for="{{statsFields}}" wx:key="key" range="{{item.options}}" range-key="label" value="{{item.index}}" data-key="{{item.key}}" bindchange="statisticsChange" disabled="{{statsOptionsLoading || item.disabled}}"><view class="statistics-field {{item.disabled ? 'statistics-field-disabled' : ''}}"><view class="muted">{{item.label}}</view><view class="statistics-selection">{{item.current}} ▾</view></view></picker></view>
+   <view class="muted">{{statsWeekRange ? '统计周 ' + statsWeekRange : statsFilter.courseYear ? '按课程年份统计，可选季度或周次。' : '当前统计全部时间段。'}}</view>
   </view>
   <view wx:if="{{statsLoading}}" class="muted">统计中…</view><view wx:if="{{statsError}}" class="card" bindtap="retryStatistics">{{statsError}} · 点击重试</view>
   <view class="statistics-totals">

@@ -7,7 +7,7 @@ const initial = () => ({keyword:'',year:'',termName:'',teacherName:'',gradeName:
 const venues = ['线下教室','线上']
 const customFields = () => ({
   makeupDate:'',makeupStartTime:'',makeupEndTime:'',makeupLocation:'',
-  makeupVenue:0,makeupRooms:[],makeupRoomId:null,makeupRoomError:''
+  makeupVenue:0,makeupRooms:[],makeupRoomId:null,makeupRoomLoading:false,makeupRoomError:''
 })
 Page({
   data:{venues,readOnly:true,query:initial(),...filters.state([],{},false,true),fields:[{key:'year',label:'年份'},{key:'termName',label:'季度'},{key:'teacherName',label:'教师'},{key:'gradeName',label:'年级'}],stateOptions:['未完成（含待补课）','待补课','已补课','全部'],stateIndex:0,rows:[],report:{},pageNum:1,loading:false,error:'',more:false,makeupOpen:false,makeupMode:'arrange',makeupType:'CLASS',makeupToday:'',...customFields(),makeupSource:{},makeupCourses:[],makeupLessons:[],makeupHistory:[],makeupCourseIndex:-1,makeupLessonIndex:-1,makeupKeyword:'',makeupRemark:'',makeupReason:'',makeupLoading:false,makeupWriting:false,makeupError:'',makeupUncertain:false},
@@ -100,12 +100,12 @@ Page({
     if(this._writing||!this.current()||this.data.readOnly||!this.data.makeupOpen||this.data.makeupMode!=='arrange'||!['CLASS','CUSTOM'].includes(type)||type===this.data.makeupType)return
     this._makeupVersion=(this._makeupVersion||0)+1
     this.setData({makeupType:type,makeupCourseIndex:-1,makeupLessonIndex:-1,makeupLessons:[],makeupKeyword:'',...customFields(),makeupRemark:'',makeupLoading:false,makeupError:''})
+    if(type==='CUSTOM')return this.loadMakeupRooms()
   },
   makeupCustomInput(e){
     const field=e.currentTarget.dataset.field
     if(this._writing||!['makeupDate','makeupStartTime','makeupEndTime'].includes(field))return
     this.setData({[field]:e.detail.value})
-    return this.loadMakeupRooms()
   },
   chooseMakeupVenue(e){
     if(this._writing)return
@@ -114,24 +114,24 @@ Page({
   },
   chooseMakeupRoom(e){
     const room=this.data.makeupRooms[Number(e.detail.value)]
-    if(!this._writing&&!this.data.makeupVenue&&room)this.setData({makeupRoomId:room.classroomId,makeupLocation:room.label})
+    if(!this._writing&&!this.data.makeupVenue&&room)this.setData({makeupRoomId:room.classroomId,makeupLocation:room.classroomId ? room.label : ''})
   },
   async loadMakeupRooms(){
     if(!this.current()||this._writing||!this.data.makeupOpen||this.data.makeupType!=='CUSTOM')return
     const version=this._makeupVersion=(this._makeupVersion||0)+1
-    const {makeupDate:classDate,makeupStartTime:startTime,makeupEndTime:endTime,makeupVenue,makeupSource}=this.data
-    const querying=!makeupVenue&&!!classDate&&!!startTime&&endTime>startTime
-    this.setData({makeupRooms:[],makeupRoomId:null,makeupLocation:makeupVenue?'线上':'',makeupRoomError:'',makeupLoading:querying})
+    const {makeupVenue,makeupSource}=this.data
+    const querying=!makeupVenue
+    this.setData({makeupRooms:[],makeupRoomId:null,makeupLocation:makeupVenue?'线上':'',makeupRoomError:'',makeupRoomLoading:querying})
     if(!querying)return
     try{
-      const response=await request({url:'/miniapp/attendance/leave-report/makeup/classrooms',data:{signInId:makeupSource.signInId,classDate,startTime,endTime}})
-      if(this.makeupCurrent(version))this.setData({makeupRooms:(response.data||[]).map(room=>({
+      const response=await request({url:'/miniapp/attendance/leave-report/makeup/classrooms',data:{signInId:makeupSource.signInId}})
+      if(this.makeupCurrent(version))this.setData({makeupRooms:[{classroomId:null,label:'不登记教室'},...(response.data||[]).map(room=>({
         ...room,label:[room.campusName,room.classroomName].filter(Boolean).join(' · ')
-      }))})
+      }))]})
     }catch(e){
-      if(this.makeupCurrent(version))this.setData({makeupRoomError:e.message||'空闲教室加载失败'})
+      if(this.makeupCurrent(version))this.setData({makeupRoomError:e.message||'教室列表加载失败'})
     }finally{
-      if(this.makeupCurrent(version))this.setData({makeupLoading:false})
+      if(this.makeupCurrent(version))this.setData({makeupRoomLoading:false})
     }
   },
   makeupRemarkInput(e){if(!this._writing)this.setData({makeupRemark:e.detail.value.slice(0,500)})},
@@ -141,15 +141,13 @@ Page({
     const source=this.data.makeupSource,lesson=this.findLesson(source.signInId),cancel=this.data.makeupMode==='cancel'
     if(!lesson||this.data.makeupMode==='history'||cancel&&!lesson.canCancel||!cancel&&!lesson.canArrange)return
     const target=this.data.makeupLessons[this.data.makeupLessonIndex],reason=this.data.makeupReason.trim(),custom=this.data.makeupType==='CUSTOM',remark=this.data.makeupRemark.trim()
-    const {makeupDate:classDate,makeupStartTime:startTime,makeupEndTime:endTime,makeupRoomId}=this.data,location=this.data.makeupLocation.trim()
+    const {makeupDate:classDate,makeupStartTime:startTime,makeupEndTime:endTime,makeupRoomId}=this.data,location=this.data.makeupLocation.trim()||'线下'
     if(cancel&&!reason){wx.showToast({title:'请填写取消原因',icon:'none'});return}
     if(!cancel&&!custom&&(!target||this.data.makeupCourseIndex<0)){wx.showToast({title:'请选择补课班级和讲次',icon:'none'});return}
     if(!cancel&&custom){
       const parsed=new Date(classDate+'T00:00:00Z')
       if(!/^\d{4}-\d{2}-\d{2}$/.test(classDate)||!Number.isFinite(parsed.getTime())||parsed.getUTCFullYear()!==Number(classDate.slice(0,4))||parsed.getUTCMonth()+1!==Number(classDate.slice(5,7))||parsed.getUTCDate()!==Number(classDate.slice(8,10))){wx.showToast({title:'请选择有效补课日期',icon:'none'});return}
       if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)||endTime<=startTime){wx.showToast({title:'结束时间须晚于开始时间',icon:'none'});return}
-      if(new Date(classDate+'T'+startTime+':00+08:00').getTime()<=Date.now()){wx.showToast({title:'补课开始时间须晚于当前时间',icon:'none'});return}
-      if(!location){wx.showToast({title:'请选择补课地点',icon:'none'});return}
     }
     if(!cancel&&remark.length>500){wx.showToast({title:'安排备注最多500字',icon:'none'});return}
     const payload=cancel?{planId:lesson.makeup.planId,reason}:custom?{signInId:source.signInId,mode:'CUSTOM',classDate,startTime,endTime,location,...(makeupRoomId?{classroomId:makeupRoomId}:{}),remark}:{signInId:source.signInId,mode:'CLASS',targetLessonId:target.lessonId,remark}

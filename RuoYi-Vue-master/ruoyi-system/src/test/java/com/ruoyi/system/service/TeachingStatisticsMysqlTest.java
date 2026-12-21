@@ -5,6 +5,7 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.system.shop.ShopRepository;
 import java.math.BigDecimal;
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -134,6 +135,29 @@ class TeachingStatisticsMysqlTest {
                 assertEquals(0,service.studentDetails(courseFilter,"consumed","studentId:1",1,30).get("total"));
                 assertTrue(((List<Map<String,Object>>)service.options().get("lessons")).stream().noneMatch(o->"6".equals(o.get("value"))));
                 assertEquals(10,j.queryForObject("SELECT COUNT(*) FROM edu_class_sign_in",Integer.class)); // data is excluded, never erased
+
+                // A calendar week can include courses whose course year differs from the actual class year.
+                j.execute("""
+                    INSERT INTO edu_class_sign_in(sign_in_id,schedule_id,student_id,student_name,class_date,sign_status,review_stage,review_status)
+                    VALUES(21,5,1,'跨年到课','2025-12-29','1','FINAL','1'),
+                          (22,5,1,'跨年到课','2025-12-29','1','FINAL','1'),
+                          (23,4,8,'一对一到课','2026-01-04','1','FINAL','1'),
+                          (24,5,1,'下一周到课','2026-01-05','1','FINAL','1'),
+                          (25,4,8,'尚未终审','2026-01-03','1','PENDING_FINAL','1')
+                    """);
+                var monday=LocalDate.parse("2025-12-29");
+                var crossYear=new TeachingStatisticsService.Filter(2026,"","","",null,null,null,monday);
+                var weeklyTotal=service.weeklyLessons(monday).stream()
+                    .map(row->(BigDecimal)row.get("consumptionCount")).reduce(BigDecimal.ZERO,BigDecimal::add);
+                assertEquals(new BigDecimal("2.5"),weeklyTotal);
+                assertEquals(weeklyTotal,service.courseStatistics(crossYear,1,30).get("consumedCount"));
+                assertEquals(1,service.lessonDetails(5L,monday).size());
+                assertEquals(weeklyTotal,service.weeklyHistory(monday,monday.plusWeeks(1)).get(0).get("consumptionCount"));
+                var selectedCourse=new TeachingStatisticsService.Filter(2026,"","","",null,null,4L,monday);
+                assertEquals(new BigDecimal("1.5"),service.courseStudents(selectedCourse,1,30).get("consumedCount"));
+                assertEquals(1,service.courseStudentLessons(selectedCourse,"studentId:8",1,30).get("total"));
+                assertThrows(ServiceException.class,()->new TeachingStatisticsService.Filter(null,"","","",null,null,null,monday));
+                assertThrows(ServiceException.class,()->new TeachingStatisticsService.Filter(2026,"","","",null,null,null,monday.plusDays(1)));
 
             } finally { admin.createStatement().execute("DROP DATABASE "+schema); }
         }

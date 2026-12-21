@@ -473,6 +473,22 @@ for (const assigned of [['admin', 'business_admin', 'education'], ['business_adm
   })
 }
 
+test('teacher roll call stays available without fetching an attendance badge', async () => {
+  let badgeRequests=0
+  const h=harness('index',['teacher'],['*:*:*'],request=>{
+    if(request.url==='/miniapp/attendance/todos'||request.url==='/miniapp/attendance/pending-review-count')badgeRequests++
+  })
+  h.p.onLoad()
+  h.p._visible=true
+  await h.p.applyLoginRole()
+  await h.p.loadSignReviewPending()
+  const action=h.p.data.quickActions.find(item=>item.key==='teacherAttendance')
+  assert.equal(action.route,'/pages/attendance-todos/attendance-todos')
+  assert.equal(action.badgeText,undefined)
+  assert.equal(badgeRequests,0)
+  h.p.onUnload()
+})
+
 test('attendance reminder moves from education to business admin and disappears after final approval', async () => {
   let stage = 'PENDING_FIRST'
   const h = harness('index', ['education', 'business_admin'], ['*:*:*'], request => {

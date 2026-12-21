@@ -49,37 +49,31 @@ class AttendanceTeacherMakeupMysqlTest {
             f.db.jdbc().update("DELETE FROM edu_class_sign_in WHERE sign_in_id=?",source);
         }
     }
-    @Test void customMakeupOnlyOffersAndReservesAvailableClassrooms() {
+    @Test void pastCustomMakeupCanUseAnOccupiedClassroomAndOpenTheRoster() {
         f.db.transactions().execute(status->{
+            LocalDate past=day.minusDays(12);
             f.db.jdbc().update("INSERT INTO edu_classroom VALUES(51,'万达','已占用','0'),(52,'万达','空闲','0'),(53,'万达','已停用','1')");
             f.db.jdbc().update("""
                     INSERT INTO edu_course_schedule(course_class_name,course_year,term_name,period_name,class_pattern,
                         start_date,end_date,start_time,end_time,teacher_id,class_mode,classroom_id)
-                    VALUES('教室占用',?,'秋季','周一','DAILY',?,?,'17:30','18:30',11,'2',52)
-                    """,day.getYear(),day,day.plusDays(1));
-            f.db.jdbc().update("""
-                INSERT INTO edu_room_assignment(schedule_id,effective_date,classroom_id,from_classroom_id)
-                SELECT schedule_id,?,52,51 FROM edu_course_schedule WHERE course_class_name='教室占用'
-                """,day.plusDays(1));
+                    VALUES('教室占用',?,'秋季','周一','DAILY',?,?,'17:30','18:30',11,'2',51)
+                    """,past.getYear(),past,past);
             long source=leave(3);
             actor(10,"teacher");
-            var rooms=service.classrooms(source,day.toString(),"17:00","18:00");
-            assertEquals(List.of(52L),rooms.stream().map(row->id(row,"classroomId")).toList());
-            assertEquals(List.of(51L),service.classrooms(source,day.plusDays(1).toString(),"17:00","18:00")
-                .stream().map(row->id(row,"classroomId")).toList());
-            assertThrows(ServiceException.class,()->service.arrange(custom(source,"17:00","18:00","已占用")));
-            assertThrows(ServiceException.class,()->service.arrange(new AttendanceMakeupService.ArrangeRequest(
-                source,null,"","CUSTOM",day.toString(),"17:00","18:00",null,51L)));
-            var plan=service.arrange(new AttendanceMakeupService.ArrangeRequest(
-                source,null,"","CUSTOM",day.toString(),"17:00","18:00",null,52L));
+            assertEquals(Set.of(51L,52L),new HashSet<>(service.classrooms(source).stream()
+                .map(row->id(row,"classroomId")).toList()));
+            var input=new AttendanceMakeupService.ArrangeRequest(
+                source,null,"","CUSTOM",past.toString(),"17:00","18:00",null,51L);
+            var plan=service.arrange(input);
+            assertEquals(id(plan,"planId"),id(service.arrange(input),"planId"));
             var course=f.db.one("""
-                SELECT c.classroom_id,c.lesson_location FROM edu_course_schedule c
+                SELECT c.schedule_id,c.classroom_id,c.lesson_location FROM edu_course_schedule c
                 JOIN edu_attendance_lesson l ON l.schedule_id=c.schedule_id WHERE l.lesson_id=?
                 """,plan.get("targetLessonId"));
-            assertEquals(52L,id(course,"classroomId"));
-            assertEquals("万达 · 空闲",course.get("lessonLocation"));
-            assertEquals(List.of(52L),service.classrooms(source,day.toString(),"17:00","18:00")
-                .stream().map(row->id(row,"classroomId")).toList(),"同一补课可继续加入学员");
+            assertEquals(51L,id(course,"classroomId"));
+            assertEquals("万达 · 已占用",course.get("lessonLocation"));
+            assertEquals(List.of("3"),rosters.teacherRoster(id(course,"scheduleId"),past.toString())
+                .stream().map(row->row.get("studentId").toString()).toList());
             status.setRollbackOnly();
             return null;
         });

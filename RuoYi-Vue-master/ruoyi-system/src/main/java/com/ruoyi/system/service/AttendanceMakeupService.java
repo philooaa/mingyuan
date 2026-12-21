@@ -13,9 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AttendanceMakeupService {
     private final ShopRepository db;
     private final AttendanceLessonRosterService rosters;
-    private final ScheduleAvailabilityService availability;
-    private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
-    public AttendanceMakeupService(ShopRepository db,AttendanceLessonRosterService rosters) { this.db=db;this.rosters=rosters;this.availability=new ScheduleAvailabilityService(db); }
+    public AttendanceMakeupService(ShopRepository db,AttendanceLessonRosterService rosters) { this.db=db;this.rosters=rosters; }
     public record ArrangeRequest(Long signInId,Long targetLessonId,String remark,String mode,String classDate,String startTime,String endTime,String location,Long classroomId) {
         public ArrangeRequest(Long signInId,Long targetLessonId,String remark) { this(signInId,targetLessonId,remark,"CLASS",null,null,null,null,null); }
         public ArrangeRequest(Long signInId,Long targetLessonId,String remark,String mode,String classDate,String startTime,String endTime,String location) {
@@ -84,10 +82,10 @@ public class AttendanceMakeupService {
         if("0".equals(text(initial.get("targetStatus")))&&"0".equals(text(initial.get("targetDeleted"))))rosters.makeupLessons(id(initial.get("scheduleId")));
         return db.one("SELECT l.*,c.status target_status,c.del_flag target_deleted FROM edu_attendance_lesson l JOIN edu_course_schedule c ON c.schedule_id=l.schedule_id WHERE l.lesson_id=? FOR UPDATE",lessonId);
     }
-    private boolean futureEditable(Map<String,Object> lesson) {
+    private boolean editable(Map<String,Object> lesson) {
         if(yes(lesson.get("cancelled"))||yes(lesson.get("locked"))||lesson.get("classDate")==null||lesson.get("startTime")==null||lesson.get("endTime")==null)return false;
         LocalTime start=LocalTime.parse(text(lesson.get("startTime"))),end=LocalTime.parse(text(lesson.get("endTime")));
-        return end.isAfter(start)&&LocalDateTime.of(ScheduleCalendar.date(lesson.get("classDate")),start).isAfter(LocalDateTime.now(ZONE))
+        return end.isAfter(start)
                 &&db.rows("SELECT sign_in_id FROM edu_class_sign_in WHERE schedule_id=? AND class_date=? AND del_flag='0' LIMIT 1",lesson.get("scheduleId"),lesson.get("classDate")).isEmpty();
     }
     private boolean contains(Map<String,Object> lesson,long student) {
@@ -112,7 +110,7 @@ public class AttendanceMakeupService {
         var choices=new ArrayList<Map<String,Object>>();
         if(canManage&&schedule!=null&&courses.stream().anyMatch(c->id(c.get("scheduleId"))==schedule)) {
             syncStudentCourses(student);
-            for(var l:rosters.makeupLessons(schedule))if(futureEditable(l)&&id(l.get("lessonId"))!=origin&&!contains(l,student)&&!overlap(l,student,origin)) {
+            for(var l:rosters.makeupLessons(schedule))if(editable(l)&&id(l.get("lessonId"))!=origin&&!contains(l,student)&&!overlap(l,student,origin)) {
                 var choice=new LinkedHashMap<String,Object>();for(String field:List.of("lessonId","lessonNo","classDate","startTime","endTime"))choice.put(field,l.get(field));
                 choice.put("lessonNo",l.get("displayLessonNo"));
                 choice.put("label","第"+choice.get("lessonNo")+"讲 · "+l.get("classDate")+" "+l.get("startTime")+"-"+l.get("endTime"));choices.add(choice);
@@ -142,33 +140,21 @@ public class AttendanceMakeupService {
         try {
             require(text(date).matches("\\d{4}-\\d{2}-\\d{2}")&&text(startTime).matches("\\d{2}:\\d{2}")&&text(endTime).matches("\\d{2}:\\d{2}"),"请输入有效日期和起止时间");
             var day=LocalDate.parse(date);var start=LocalTime.parse(startTime);var end=LocalTime.parse(endTime);
-            require(day.getYear()<=2100&&end.isAfter(start)&&day.atTime(start).isAfter(LocalDateTime.now(ZONE)),"请选择未来有效的起止时间");
+            require(day.getYear()>=1000&&day.getYear()<=2100&&end.isAfter(start),"请选择有效日期，结束时间须晚于开始时间");
         } catch(java.time.DateTimeException ex) { throw new ServiceException("请输入有效日期和起止时间"); }
     }
 
     @Transactional(readOnly=true)
-    public List<Map<String,Object>> classrooms(long signIn,String date,String start,String end) {
+    public List<Map<String,Object>> classrooms(long signIn) {
         authorized(signIn,true);
-        validateTime(date,start,end);
-        var shared = db.rows("""
-                SELECT ms.schedule_id FROM edu_class_sign_in r
-                JOIN edu_attendance_lesson origin ON origin.schedule_id=r.schedule_id AND origin.class_date=r.class_date
-                JOIN edu_attendance_makeup_session ms ON ms.source_lesson_id=origin.lesson_id
-                JOIN edu_attendance_lesson l ON l.schedule_id=ms.schedule_id
-                WHERE r.sign_in_id=? AND ms.teacher_id=? AND l.class_date=? AND l.start_time=? AND l.end_time=?
-                    AND l.cancelled=0 AND l.locked=0 AND NOT EXISTS(SELECT 1 FROM edu_class_sign_in s
-                        WHERE s.schedule_id=ms.schedule_id AND s.class_date=l.class_date AND s.del_flag='0')
-                """,signIn,SecurityUtils.getUserId(),date,start,end);
-        Set<Long> sharedSchedules = new HashSet<>();
-        for (var session : shared) sharedSchedules.add(id(session.get("scheduleId")));
-        return availability.makeupClassrooms(LocalDate.parse(date),LocalTime.parse(start),LocalTime.parse(end),sharedSchedules,null);
+        return db.rows("SELECT classroom_id,campus_name,classroom_name FROM edu_classroom WHERE status='0' ORDER BY campus_name,classroom_name,classroom_id");
     }
 
     private Long resolveClassroom(ArrangeRequest input) {
         if (input.classroomId()!=null) return input.classroomId();
         String place=text(input.location()).trim();
         if (place.isEmpty() || "线上".equals(place)) return null;
-        // Older clients send the display name. Known classrooms still reserve the same resource.
+        // Older clients may send the display name instead of an ID.
         var rooms=db.rows("""
                 SELECT classroom_id FROM edu_classroom
                 WHERE classroom_name=? OR CONCAT_WS(' · ',NULLIF(campus_name,''),classroom_name)=?
@@ -186,7 +172,10 @@ public class AttendanceMakeupService {
     }
 
     private String location(ArrangeRequest input, Map<String,Object> room) {
-        if (room.isEmpty()) return text(input.location()).trim();
+        if (room.isEmpty()) {
+            String place=text(input.location()).trim();
+            return place.isEmpty() ? "线下" : place;
+        }
         String name=text(room.get("classroomName")), campus=text(room.get("campusName"));
         return campus.isBlank() ? name : campus+" · "+name;
     }
@@ -202,15 +191,10 @@ public class AttendanceMakeupService {
         Map<String,Object> existing=null;
         for (var candidate:shared) {
             var candidateLesson=lesson(id(candidate.get("lessonId")));
-            if (futureEditable(candidateLesson)) {
+            if (editable(candidateLesson)) {
                 existing=candidateLesson;
                 break;
             }
-        }
-        if (input.classroomId()!=null) {
-            var exclude=existing==null ? Set.<Long>of() : Set.of(id(existing.get("scheduleId")));
-            require(!availability.makeupClassrooms(LocalDate.parse(input.classDate()),LocalTime.parse(input.startTime()),
-                LocalTime.parse(input.endTime()),exclude,input.classroomId()).isEmpty(),"该时段教室已被占用，请重新选择");
         }
         if (existing!=null) return existing;
         // Materialize the teacher's ordinary calendars before comparing stable occurrences.
@@ -247,7 +231,7 @@ public class AttendanceMakeupService {
         }
         var room=custom ? lockClassroom(input.classroomId()) : Map.<String,Object>of();
         String place=location(input,room);
-        if (custom) require(!place.isBlank()&&place.length()<=200,"请输入200字以内的上课地点");
+        if (custom) require(place.length()<=200,"请输入200字以内的上课地点");
         // Match course-planning lock order: classroom, teacher, then student and lessons.
         db.one("SELECT user_id FROM sys_user WHERE user_id=? FOR UPDATE",SecurityUtils.getUserId());
         require(text(input.remark()).length()<=500,"备注不能超过500字");var source=source(input.signInId());require(!MakeupEligibility.closed(source),"该课程已退课、退款或移出名单，不再安排补课");recheckOwner(input.signInId());
@@ -263,7 +247,7 @@ public class AttendanceMakeupService {
         var course=db.one("SELECT * FROM edu_course_schedule WHERE schedule_id=? AND del_flag='0'",target.get("scheduleId"));
         require(custom||db.rows("SELECT schedule_id FROM edu_attendance_makeup_session WHERE schedule_id=?",target.get("scheduleId")).isEmpty(),"自定义补课不能作为插班目标");
         require("0".equals(text(course.get("status")))&&!"2".equals(text(course.get("classMode"))),"请选择启用的班课");
-        require(submissions(target).isEmpty()&&futureEditable(target),"请选择未来未提交、未锁定且未取消的补课讲次");
+        require(submissions(target).isEmpty()&&editable(target),"请选择未提交、未锁定且未取消的补课讲次");
         require(!contains(target,student),"学生已在目标讲次名单中");
         require(!overlap(target,student,origin),"补课时间与学生其他课程冲突");
         require(db.rows("SELECT guest_id FROM edu_attendance_lesson_guest WHERE source_lesson_id=? AND student_id=? FOR UPDATE",origin,student).isEmpty(),"原讲次已有临时调课安排，请先核对");

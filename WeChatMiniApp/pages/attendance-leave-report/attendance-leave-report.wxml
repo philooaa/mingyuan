@@ -57,14 +57,14 @@
         <view wx:if="{{!makeupLoading && makeupCourseIndex >= 0 && !makeupLessons.length}}" class="meta">该班级暂无可安排讲次。</view>
         </view>
         <view wx:else>
-          <view class="field-label">补课日期</view><picker mode="date" value="{{makeupDate}}" start="{{makeupToday}}" data-field="makeupDate" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupDate || '请选择日期'}} ▾</view></picker>
+          <view class="field-label">补课日期</view><picker mode="date" value="{{makeupDate || makeupToday}}" start="1900-01-01" end="2100-12-31" data-field="makeupDate" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupDate || '请选择日期'}} ▾</view></picker>
           <view class="time-fields"><view><view class="field-label">开始时间</view><picker mode="time" value="{{makeupStartTime}}" data-field="makeupStartTime" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupStartTime || '请选择时间'}} ▾</view></picker></view><view><view class="field-label">结束时间</view><picker mode="time" value="{{makeupEndTime}}" data-field="makeupEndTime" bindchange="makeupCustomInput" disabled="{{makeupWriting}}"><view class="choice">{{makeupEndTime || '请选择时间'}} ▾</view></picker></view></view>
           <view class="field-label">上课方式</view>
           <picker range="{{venues}}" value="{{makeupVenue}}" bindchange="chooseMakeupVenue" disabled="{{makeupWriting}}"><view class="choice">{{venues[makeupVenue]}} ▾</view></picker>
           <block wx:if="{{!makeupVenue}}">
-            <view class="field-label">空闲教室</view>
-            <picker range="{{makeupRooms}}" range-key="label" bindchange="chooseMakeupRoom" disabled="{{makeupWriting || makeupLoading || !makeupRooms.length}}">
-              <view class="choice">{{makeupLocation || (makeupLoading ? '正在查询' : !makeupDate || !makeupStartTime || !makeupEndTime ? '请先选择日期和起止时间' : makeupEndTime <= makeupStartTime ? '结束时间须晚于开始时间' : makeupRooms.length ? '请选择教室' : makeupRoomError ? '查询失败' : '该时段无空闲教室')}} ▾</view>
+            <view class="field-label">补课教室（选填）</view>
+            <picker range="{{makeupRooms}}" range-key="label" bindchange="chooseMakeupRoom" disabled="{{makeupWriting || makeupRoomLoading || !makeupRooms.length}}">
+              <view class="choice">{{makeupLocation || (makeupRoomLoading ? '正在加载教室' : '不登记教室')}} ▾</view>
             </picker>
             <view wx:if="{{makeupRoomError}}" class="meta">{{makeupRoomError}} <text bindtap="loadMakeupRooms">重新查询</text></view>
           </block>

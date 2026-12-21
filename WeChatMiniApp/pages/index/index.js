@@ -366,13 +366,13 @@ Page({
     const actions = this.data.quickActions.filter(a => a.route !== '/pages/admin-finance/admin-finance')
     if (financeAllowed && ['admin', 'education'].includes(role)) actions.push({ key:'tuitionFinance', title: '财务', icon: '财', tone: 'gold', route: '/pages/admin-finance/admin-finance' })
     this.setData({ quickActions: access.actions(actions, role) })
-    this.loadSignReviewPending()
     if(['admin','education'].includes(role)) {
       this.loadFinancePending()
       if(role==='admin'){this.loadReferralPending();this.loadAdminHomeStats()}
       this._accountTimer=setInterval(()=>{this.loadFinancePending();if(role==='admin'){this.loadReferralPending();this.loadAdminHomeStats()}},30000)
     }
     if(this._visible && ['education','admin','business_admin'].includes(role)){
+      this.loadSignReviewPending()
       this._signReviewTimer=setInterval(()=>this.loadSignReviewPending(),30000)
     }
 
@@ -404,21 +404,18 @@ Page({
 
   async loadSignReviewPending() {
     const role=this.data.currentRole
-    if(this._signReviewLoading||this._unloaded||!this._visible||!['admin','education','business_admin','teacher'].includes(role)||getRoleFromStorage()!==role)return
+    if(this._signReviewLoading||this._unloaded||!this._visible||!['admin','education','business_admin'].includes(role)||getRoleFromStorage()!==role)return
     const token=wx.getStorageSync('token'),roleVersion=this._roleLoadVersion,version=this._signReviewVersion=(this._signReviewVersion||0)+1
     this._signReviewLoading=true
     try {
-      const url=role==='teacher'?'/miniapp/attendance/todos':'/miniapp/attendance/pending-review-count'
-      const r=await request({url,data:{role},timeout:15000})
+      const r=await request({url:'/miniapp/attendance/pending-review-count',data:{role},timeout:15000})
       if(this._unloaded||!this._visible||version!==this._signReviewVersion||roleVersion!==this._roleLoadVersion||this.data.currentRole!==role||getRoleFromStorage()!==role||wx.getStorageSync('token')!==token)return
-      const data=r.data||{}
-      const count=role==='teacher'?(data.items||[]).filter(item=>item.stage==='UNSUBMITTED'&&!item.upcoming).length:Number(data.count||0)
-      const actionKey = role === 'teacher' ? 'teacherAttendance' : 'studentSignReview'
-      const canOpenReview = role !== 'teacher' && this.data.quickActions.some(action => action.key === actionKey)
+      const count=Number((r.data||{}).count||0)
+      const canOpenReview=this.data.quickActions.some(action=>action.key==='studentSignReview')
       this.setData({
         attendanceReviewCount: canOpenReview ? count : 0,
         quickActions: this.data.quickActions.map(action =>
-          action.key === actionKey ? { ...action, badgeText: courseState.badgeText(count) } : action)
+          action.key === 'studentSignReview' ? { ...action, badgeText: courseState.badgeText(count) } : action)
       })
     }catch(e){}finally{if(version===this._signReviewVersion)this._signReviewLoading=false}
   },
@@ -442,7 +439,7 @@ Page({
   startCoursePendingRefresh() {
     if (!this._visible || this._unloaded || this.data.currentRole !== 'teacher') return
     clearInterval(this._coursePendingTimer)
-    this._coursePendingTimer = setInterval(()=>{this.loadCoursePending();this.loadLeavePending();this.loadTeacherData();this.loadSignReviewPending()},30000)
+    this._coursePendingTimer = setInterval(()=>{this.loadCoursePending();this.loadLeavePending();this.loadTeacherData()},30000)
   },
   stopCoursePendingRefresh() {
     clearInterval(this._coursePendingTimer)

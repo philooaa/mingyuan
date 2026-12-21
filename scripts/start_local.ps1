@@ -29,7 +29,34 @@ function Launch([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [
     Start-Process -FilePath $Exe -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logs "$Name.out.log") -RedirectStandardError (Join-Path $logs "$Name.err.log") | Out-Null
 }
 
+function Stop-ProjectBackend {
+    if (!(Test-Port 8080)) { return }
+    $listeners = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.LocalAddress -in '127.0.0.1', '0.0.0.0', '::' } |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    $projectPath = [regex]::Escape($app)
+    $jarArgument = '\s-jar\s+"?' + $projectPath + '\\target\\[^"]*ruoyi-admin\.jar(?:"|\s|$)'
+    if ($listeners.Count -ne 1) { throw 'Could not identify the local backend on port 8080.' }
+    $backendProcess = Get-CimInstance Win32_Process -Filter "ProcessId = $($listeners[0])"
+    if ($backendProcess.Name -ne 'java.exe' -or $backendProcess.CommandLine -notmatch $jarArgument) {
+        throw "Port 8080 belongs to another process (PID $($listeners[0])). No process was stopped."
+    }
+    Write-Host "Stopping the previous project backend (PID $($listeners[0]))..."
+    Stop-Process -Id $listeners[0]
+    Wait-For { !(Test-Port 8080) } 'Port 8080 release' 15
+}
+
 try {
+    if ($BuildBackend -and !$Java) {
+        $localJdk = Join-Path $env:USERPROFILE 'Documents\Codex\2026-07-17\ge\jdk-17.0.14.7-hotspot\bin\java.exe'
+        if ($env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin\java.exe') -PathType Leaf)) {
+            $Java = Join-Path $env:JAVA_HOME 'bin\java.exe'
+        } elseif (Test-Path -LiteralPath $localJdk -PathType Leaf) {
+            $Java = $localJdk
+        } else {
+            $Java = (Get-Command java.exe -ErrorAction Stop).Source
+        }
+    }
     $mysql = Join-Path $MySqlHome 'bin\mysql.exe'
     $mysqld = Join-Path $MySqlHome 'bin\mysqld.exe'
     $redis = Join-Path $RedisHome 'redis-server.exe'
@@ -65,18 +92,32 @@ try {
     if ($LASTEXITCODE -ne 0 -or $pong -ne 'PONG') { throw 'Redis is not responding to PING on port 6379.' }
     Write-Host 'Redis: ready'
 
+    $jarPath = $null
     if ($BuildBackend) {
-        if (Test-Port 8080) { throw 'Backend is already running. Stop it before building and starting a replacement.' }
-        & (Join-Path $PSScriptRoot 'build_backend_local.ps1')
+        $javaHomeForBuild = Split-Path -Parent (Split-Path -Parent (Resolve-Path -LiteralPath $Java).Path)
+        Write-Host 'Building backend from the current checkout...'
+        # Keep the old server alive until Maven has produced a complete replacement.
+        & (Join-Path $PSScriptRoot 'build_backend_local.ps1') -JavaHome $javaHomeForBuild |
+            Tee-Object -Variable buildOutput
+        $artifact = $buildOutput | Where-Object { $_ -like 'Verified backend artifact: *' } | Select-Object -Last 1
+        if (!$artifact) { throw 'The backend build did not report an artifact.' }
+        $jarPath = $artifact.Substring('Verified backend artifact: '.Length)
+        if (!(Test-Path -LiteralPath $jarPath -PathType Leaf)) { throw 'The built backend JAR is missing.' }
+        Stop-ProjectBackend
     }
     if (!(Test-Port 8080)) {
         if (!$Java) { $Java = (Get-Command java.exe -ErrorAction Stop).Source }
-        $jar = Get-ChildItem (Join-Path $app 'target') -Filter 'ruoyi-admin.jar' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 50000000 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if (!$jar) { throw 'No packaged backend found. Build it using scripts\build_backend_local.ps1 first.' }
-        Write-Host "Starting backend from $($jar.FullName)"
-        Launch $Java @('-jar', "`"$($jar.FullName)`"", '--spring.profiles.active=druid,local', '--server.address=127.0.0.1') $app 'backend'
+        if (!$jarPath) {
+            $jar = Get-ChildItem (Join-Path $app 'target') -Filter 'ruoyi-admin.jar' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 50000000 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (!$jar) { throw 'No packaged backend found. Build it using scripts\build_backend_local.ps1 first.' }
+            $jarPath = $jar.FullName
+        }
+        Write-Host "Starting backend from $jarPath"
+        Launch $Java @('-jar', "`"$jarPath`"", '--spring.profiles.active=druid,local', '--server.address=127.0.0.1') $app 'backend'
         Wait-For { Test-Http 'http://127.0.0.1:8080/captchaImage' } 'Backend' $TimeoutSeconds
-    } elseif (!(Test-Http 'http://127.0.0.1:8080/captchaImage')) { throw 'Port 8080 is occupied but the backend health check failed.' }
+    } elseif ($BuildBackend -or !(Test-Http 'http://127.0.0.1:8080/captchaImage')) {
+        throw 'Port 8080 is occupied. Could not start the requested backend.'
+    }
     Write-Host 'Backend: ready at http://localhost:8080/'
 
     if (!(Test-Port 8081)) {
@@ -89,6 +130,15 @@ try {
         Wait-For { Test-Http 'http://127.0.0.1:8081/' } 'Frontend' $TimeoutSeconds
     } elseif (!(Test-Http 'http://127.0.0.1:8081/')) { throw 'Port 8081 is occupied but the frontend health check failed.' }
     Write-Host 'Frontend: ready at http://localhost:8081/'
+    if ($BuildBackend) {
+        Wait-For {
+            try {
+                $response = Invoke-WebRequest 'http://127.0.0.1:8081/dev-api/captchaImage' -UseBasicParsing -TimeoutSec 3
+                return ($response.StatusCode -eq 200 -and ($response.Content | ConvertFrom-Json).code -eq 200)
+            } catch { return $false }
+        } 'Frontend API proxy' 20
+        Write-Host 'Frontend API proxy: ready'
+    }
     Write-Host "Logs: $logs"
 } catch {
     Write-Error $_

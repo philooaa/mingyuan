@@ -30,14 +30,15 @@ function setup(configId, send) {
   return { p, requests, type }
 }
 for (const configId of [null, 12]) {
-  test(`salary ${configId ? 'edit' : 'create'} submits hourly rates and fractional hours from input events`, async () => {
+  test(`salary ${configId ? 'edit' : 'create'} submits rates without legacy lesson hours`, async () => {
     const { p, requests, type } = setup(configId)
     for (const field of ['baseSalary','ratePrimaryClass','rateJhClass','rateSpecialClass','ratePrimary1on1','rateJunior1on1','rateSenior1on1']) type(field, '100.50')
-    type('classHoursPerSession', '1.5'); type('remark', '按小时计薪');type('classAttendanceUnitPrice','2.35')
+    p.data.editForm.classHoursPerSession = '1.5'
+    type('remark', '按小时计薪');type('classAttendanceUnitPrice','2.35')
     await p.saveEdit()
     assert.equal(requests.length, 1)
     assert.equal(requests[0].method, configId ? 'PUT' : 'POST')
-    assert.equal(requests[0].data.classHoursPerSession, 1.5)
+    assert.equal(Object.hasOwn(requests[0].data, 'classHoursPerSession'), false)
     assert.equal(requests[0].data.ratePrimaryClass, 100.5)
     assert.equal(requests[0].data.rateSpecialClass, 100.5)
     assert.equal(requests[0].data.rateSenior1on1, 100.5)
@@ -53,6 +54,7 @@ test('teacher management retains unit price without monthly count editing or att
  type('baseSalary','100');type('classAttendanceUnitPrice','');await p.saveEdit()
  assert.equal(requests[0].data.classAttendanceUnitPrice,0)
  const markup=fs.readFileSync(path.join(pageDir,'admin-teachers.wxml'),'utf8')
+ assert.doesNotMatch(markup, /每节课时数|classHoursPerSession/)
  assert.doesNotMatch(markup,/bindtap="(?:saveAttendance|resetAttendance)"|bindinput="attendanceInputChange"/)
  assert.equal(typeof p.saveAttendance,'undefined')
  assert.match(markup,/教学数据看板/)
