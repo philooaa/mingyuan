@@ -25,7 +25,7 @@ class TeacherStudentFiltersTest {
             .getBoundSql(Map.of("teacherId",10L,"scheduleId",5L,"gradeName","初一","campusName","万达",
                 "termName","秋季","courseStatus","0","keyword","管","courseYear",2026));
         String sql=bound.getSql();
-        assertTrue(sql.contains("s.teacher_id=?") && sql.contains("s.schedule_id=?") && sql.contains("m.source='OFFLINE'"));
+        assertTrue(sql.contains("s.teacher_id=?") && sql.contains("s.schedule_id=?") && sql.contains("m.source in ('OFFLINE','LINKED_OFFLINE')"));
         assertTrue(sql.contains("m.enrollment_id is null") && sql.contains("bill.pay_status") && sql.contains("s.grade_name=?"));
     }
     @Test void combinedSearchFiltersStayInsideTheTeachersCourses() throws Exception {

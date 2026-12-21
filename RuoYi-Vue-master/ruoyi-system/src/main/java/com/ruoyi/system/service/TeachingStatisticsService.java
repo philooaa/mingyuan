@@ -104,7 +104,8 @@ public class TeachingStatisticsService {
             """+scope+" ORDER BY r.class_date DESC,r.schedule_id,r.sign_in_id",values.toArray());
 
         var result=new LinkedHashMap<String,Map<String,Object>>();
-        for(var row:rows) {
+        for(var source:rows) {
+            var row=new LinkedHashMap<>(source);
             String date=ScheduleCalendar.date(row.get("classDate")).toString();
             String key=text(row.get("scheduleId"))+"@"+date+"@"+identity(row);
             row.put("classDate",date);
